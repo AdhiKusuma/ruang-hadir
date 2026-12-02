@@ -1,0 +1,288 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Attendance;
+use App\Models\AttendanceRequest;
+use App\Models\GeofenceLog;
+use App\Models\Setting;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+class AttendanceService
+{
+    public function __construct(private readonly OfficeResolver $offices)
+    {
+    }
+
+    public function state(User $user, Carbon $date): array
+    {
+        $rows = Attendance::query()
+            ->where('employee_id', $user->employee_id)
+            ->whereDate('attendance_date', $date->toDateString())
+            ->orderBy('logged_at')
+            ->get()
+            ->keyBy('action');
+
+        return [
+            'date' => $date->toDateString(),
+            'check_in' => $rows->get('CHECK_IN'),
+            'check_out' => $rows->get('CHECK_OUT'),
+        ];
+    }
+
+    public function record(User $user, string $action, float $latitude, float $longitude, ?float $accuracy, ?string $userAgent): Attendance
+    {
+        $action = $this->normalizeAction($action);
+        $now = Carbon::now(config('attendance.timezone'));
+        $officeMatch = $this->offices->nearest($user, $latitude, $longitude);
+        $geofenceEnabled = $this->geofenceEnabled();
+        $office = $officeMatch['office'] ?? null;
+        $distance = $officeMatch['distance_m'] ?? null;
+        $radius = $office ? (int) ($office->radius_m ?: config('attendance.default_radius_m')) : null;
+        $status = $geofenceEnabled ? 'WITHIN_RADIUS' : 'RADIUS_DISABLED';
+
+        if ($geofenceEnabled && !$office) {
+            throw new RuntimeException('Koordinat kantor untuk branch Anda belum tersedia. Hubungi admin untuk melengkapi pemetaan kantor.');
+        }
+
+        if ($geofenceEnabled && $distance > $radius) {
+            $this->logGeofence($user, $action, $latitude, $longitude, $accuracy, $office, $distance, $radius, 'OUTSIDE_RADIUS', $userAgent);
+            throw new RuntimeException(sprintf(
+                'Lokasi Anda berada %.0f meter dari %s. Batas absensi %d meter.',
+                $distance,
+                $office->office_name,
+                $radius,
+            ));
+        }
+
+        if (!$geofenceEnabled) {
+            $this->logGeofence($user, $action, $latitude, $longitude, $accuracy, $office, $distance, $radius, $status, $userAgent);
+        }
+
+        $existing = Attendance::query()
+            ->whereDate('attendance_date', $now->toDateString())
+            ->where('employee_id', $user->employee_id)
+            ->where('action', $action)
+            ->first();
+
+        if ($existing) {
+            throw new RuntimeException('Absensi ' . ($action === 'CHECK_IN' ? 'masuk' : 'pulang') . ' untuk tanggal ini sudah tercatat.');
+        }
+
+        try {
+            return Attendance::create([
+                'attendance_date' => $now->toDateString(),
+                'logged_at' => $now,
+                'employee_id' => $user->employee_id,
+                'employee_name' => $user->name,
+                'department' => $user->department,
+                'action' => $action,
+                'note' => null,
+                'latitude' => $latitude,
+                'longitude' => $longitude,
+                'accuracy_m' => $accuracy,
+                'source' => 'browser-geolocation',
+                'user_agent' => $userAgent,
+                'attendance_status' => $action === 'CHECK_IN'
+                    ? ($now->format('H:i') <= config('attendance.default_clock_in') ? 'ON_TIME' : 'LATE')
+                    : null,
+                'office_id' => $office?->id,
+                'distance_m' => $distance,
+                'geofence_status' => $status,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            throw new RuntimeException('Absensi ini baru saja tercatat di perangkat lain. Muat ulang halaman.');
+        }
+    }
+
+    public function applyCorrection(AttendanceRequest $request): void
+    {
+        DB::transaction(function () use ($request) {
+            $existingIn = $this->findAttendance($request->employee_id, $request->attendance_date, 'CHECK_IN');
+            $existingOut = $this->findAttendance($request->employee_id, $request->attendance_date, 'CHECK_OUT');
+            $action = strtoupper((string) $request->correction_action);
+
+            if (!in_array($action, ['CHECK_IN', 'CHECK_OUT', 'BOTH'], true)) {
+                $action = !$existingIn || $this->isLate($existingIn) ? 'CHECK_IN' : 'CHECK_OUT';
+            }
+            if ($action === 'CHECK_OUT' && !$existingIn) {
+                $action = 'BOTH';
+            }
+            if ($action === 'BOTH' && $existingIn && !$this->isLate($existingIn)) {
+                $action = 'CHECK_OUT';
+            }
+
+            if (in_array($action, ['CHECK_IN', 'BOTH'], true)) {
+                $time = $request->correction_time_in ?: config('attendance.default_clock_in');
+                $this->upsertCorrection($request, 'CHECK_IN', $time, $existingIn);
+            }
+            if (in_array($action, ['CHECK_OUT', 'BOTH'], true)) {
+                $time = $request->correction_time_out ?: config('attendance.default_clock_out');
+                $this->upsertCorrection($request, 'CHECK_OUT', $time, $existingOut);
+            }
+        });
+    }
+
+    public function upsertImported(array $data): string
+    {
+        $key = Attendance::query()
+            ->whereDate('attendance_date', $data['attendance_date'])
+            ->where('employee_id', $data['employee_id'])
+            ->where('action', $data['action']);
+        $existing = $key->orderByDesc('id')->first();
+        $incomingCorrection = $this->isCorrectionSource($data['source'] ?? '', $data['note'] ?? '');
+
+        if ($existing && $existing->isCorrection() && !$incomingCorrection) {
+            return 'skipped';
+        }
+        if ($existing && !$incomingCorrection && $existing->logged_at && Carbon::parse($existing->logged_at)->greaterThan(Carbon::parse($data['logged_at']))) {
+            return 'skipped';
+        }
+
+        $values = [
+            'attendance_date' => $data['attendance_date'],
+            'logged_at' => $data['logged_at'],
+            'employee_id' => $data['employee_id'],
+            'employee_name' => $data['employee_name'],
+            'department' => $data['department'] ?? null,
+            'action' => $data['action'],
+            'note' => $data['note'] ?? null,
+            'latitude' => $data['latitude'] ?? null,
+            'longitude' => $data['longitude'] ?? null,
+            'accuracy_m' => $data['accuracy_m'] ?? null,
+            'source' => $data['source'] ?? 'imported-excel',
+            'user_agent' => $data['user_agent'] ?? null,
+            'attendance_status' => $data['attendance_status'] ?? null,
+            'office_id' => $data['office_id'] ?? null,
+            'distance_m' => $data['distance_m'] ?? null,
+            'geofence_status' => $data['geofence_status'] ?? null,
+        ];
+
+        if ($existing) {
+            $existing->update($values);
+            return 'updated';
+        }
+
+        Attendance::create($values);
+        return 'inserted';
+    }
+
+    public function geofenceEnabled(): bool
+    {
+        $setting = Setting::query()->where('key', 'geofence_enabled')->value('value');
+        if ($setting === null) {
+            return (bool) config('attendance.geofence_enabled');
+        }
+
+        return !in_array(strtolower(trim((string) $setting)), ['0', 'false', 'off', 'no', 'nonaktif'], true);
+    }
+
+    public function setGeofenceEnabled(bool $enabled): void
+    {
+        Setting::updateOrCreate(['key' => 'geofence_enabled'], ['value' => $enabled ? 'true' : 'false']);
+    }
+
+    private function upsertCorrection(AttendanceRequest $request, string $action, string $time, ?Attendance $current): void
+    {
+        $existingRows = Attendance::query()
+            ->whereDate('attendance_date', $request->attendance_date)
+            ->where('employee_id', $request->employee_id)
+            ->where('action', $action)
+            ->lockForUpdate()
+            ->orderByDesc('id')
+            ->get();
+
+        $target = $existingRows->first(fn (Attendance $row) => $row->isCorrection())
+            ?: $existingRows->first()
+            ?: $current;
+        $loggedAt = Carbon::parse($request->attendance_date->format('Y-m-d') . ' ' . $this->normalizeTime($time), config('attendance.timezone'));
+        $values = [
+            'attendance_date' => $request->attendance_date,
+            'logged_at' => $loggedAt,
+            'employee_id' => $request->employee_id,
+            'employee_name' => $request->employee_name,
+            'department' => $request->department,
+            'action' => $action,
+            'note' => 'Koreksi ' . strtolower($action === 'CHECK_IN' ? 'clock in' : 'clock out') . ' disetujui admin: ' . $request->reason,
+            'source' => 'attendance-error-approved',
+            'attendance_status' => $action === 'CHECK_IN' ? 'ON_TIME' : null,
+        ];
+
+        if ($target) {
+            // Lokasi lama tetap dipertahankan saat koreksi hanya memperbaiki jam.
+            $target->update($values);
+        } else {
+            Attendance::create($values);
+        }
+
+        $targetId = $target?->id;
+        $existingRows->filter(fn (Attendance $row) => $row->id !== $targetId)->each->delete();
+    }
+
+    private function findAttendance(string $employeeId, $date, string $action): ?Attendance
+    {
+        return Attendance::query()
+            ->whereDate('attendance_date', $date)
+            ->where('employee_id', $employeeId)
+            ->where('action', $action)
+            ->first();
+    }
+
+    private function isLate(Attendance $attendance): bool
+    {
+        return $attendance->attendance_status === 'LATE'
+            || $attendance->logged_at?->format('H:i') > config('attendance.default_clock_in');
+    }
+
+    private function normalizeAction(string $action): string
+    {
+        $action = strtoupper(trim($action));
+        return match ($action) {
+            'CHECK_IN', 'CLOCK_IN', 'MASUK' => 'CHECK_IN',
+            'CHECK_OUT', 'CLOCK_OUT', 'PULANG' => 'CHECK_OUT',
+            default => throw new RuntimeException('Action absensi tidak valid.'),
+        };
+    }
+
+    private function normalizeTime(string $time): string
+    {
+        $time = trim(str_replace('.', ':', $time));
+        foreach (['H:i', 'H:i:s', 'G:i', 'G:i:s'] as $format) {
+            try {
+                return Carbon::createFromFormat($format, $time)->format('H:i:s');
+            } catch (\Throwable) {
+                // Lanjut ke format berikutnya.
+            }
+        }
+        throw new RuntimeException('Format jam koreksi tidak valid. Gunakan HH:MM.');
+    }
+
+    private function isCorrectionSource(string $source, string $note): bool
+    {
+        return strtolower(trim($source)) === 'attendance-error-approved'
+            || str_starts_with(strtolower(trim($note)), 'koreksi clock');
+    }
+
+    private function logGeofence(User $user, string $action, float $latitude, float $longitude, ?float $accuracy, $officeMatch, ?float $distance, ?int $radius, string $status, ?string $userAgent): void
+    {
+        GeofenceLog::create([
+            'logged_at' => Carbon::now(config('attendance.timezone')),
+            'employee_id' => $user->employee_id,
+            'expected_action' => $action,
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'accuracy_m' => $accuracy,
+            'office_id' => $officeMatch?->id,
+            'office_name' => $officeMatch?->office_name,
+            'distance_m' => $distance,
+            'radius_m' => $radius,
+            'status' => $status,
+            'source' => 'browser-geolocation',
+            'user_agent' => $userAgent,
+        ]);
+    }
+}
