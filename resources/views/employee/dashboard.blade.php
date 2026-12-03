@@ -247,7 +247,7 @@
             <p class="muted" id="face-sheet-description">Wajah perlu didaftarkan satu kali sebelum Anda dapat mencatat kehadiran.</p>
             <div class="face-camera"><video id="face-video" autoplay muted playsinline></video><span class="face-camera-guide" aria-hidden="true"></span></div>
             <p class="face-status" id="face-status" role="status" aria-live="polite">Menyiapkan kamera…</p>
-            <label class="face-consent" id="face-consent-wrap"><input type="checkbox" id="face-consent"><span>Saya menyetujui penyimpanan foto referensi wajah secara terenkripsi untuk verifikasi absensi.</span></label>
+            <label class="face-consent" id="face-consent-wrap"><input type="checkbox" id="face-consent"><span id="face-consent-text">Saya menyetujui penyimpanan foto referensi wajah secara terenkripsi untuk verifikasi absensi.</span></label>
             <button class="primary" id="face-action" type="button" disabled>Ambil sampel wajah</button>
         </form>
     </dialog>
@@ -300,6 +300,7 @@
     const faceAction = document.querySelector('#face-action');
     const faceConsent = document.querySelector('#face-consent');
     const faceConsentWrap = document.querySelector('#face-consent-wrap');
+    const faceConsentText = document.querySelector('#face-consent-text');
     const faceTitle = document.querySelector('#face-sheet-title');
     const faceDescription = document.querySelector('#face-sheet-description');
     const faceRegistrationLabel = document.querySelector('#face-registration-label');
@@ -532,11 +533,14 @@
         faceMode = mode;
         pendingFaceCapture = null;
         if (faceConsent) faceConsent.checked = false;
-        if (faceConsentWrap) faceConsentWrap.hidden = mode !== 'enroll';
+        if (faceConsentWrap) faceConsentWrap.hidden = false;
+        if (faceConsentText) faceConsentText.textContent = mode === 'enroll'
+            ? 'Saya menyetujui penyimpanan foto referensi wajah secara terenkripsi untuk verifikasi absensi.'
+            : 'Saya menyetujui penggunaan foto wajah ini untuk verifikasi absensi.';
         if (faceTitle) faceTitle.textContent = mode === 'enroll' ? 'Daftarkan wajah' : 'Verifikasi wajah';
         if (faceDescription) faceDescription.textContent = mode === 'enroll'
             ? 'Wajah perlu didaftarkan satu kali sebelum Anda dapat mencatat kehadiran.'
-            : 'Foto wajah akan dicocokkan di server dengan model YuNet + SFace. Minimal kecocokan {{ number_format($faceMatchThreshold, 0) }}%.';
+            : 'Posisikan wajah Anda di tengah bingkai agar verifikasi berjalan lancar.';
         if (faceAction) { faceAction.textContent = mode === 'enroll' ? 'Ambil sampel wajah' : 'Verifikasi & absen'; faceAction.disabled = true; }
         setFaceStatus('Menyiapkan kamera…');
     };
@@ -565,6 +569,10 @@
     };
     const scanFace = async () => {
         if (faceBusy) return;
+        if (faceMode === 'verify' && !faceConsent?.checked) {
+            setFaceStatus('Centang persetujuan terlebih dahulu untuk melanjutkan.', 'is-error');
+            return;
+        }
         faceBusy = true;
         faceAction.disabled = true;
         faceAction.innerHTML = '<span class="button-spinner" aria-hidden="true"></span> Memindai';
@@ -605,13 +613,10 @@
         if (faceSheet && !faceSheet.open) faceSheet.showModal();
         try {
             await startFaceCamera();
-            setFaceStatus(mode === 'enroll' ? 'Posisikan satu wajah di dalam bingkai.' : 'Kamera siap. Posisikan satu wajah di dalam bingkai…');
-            if (mode === 'verify') {
-                await new Promise((resolve) => setTimeout(resolve, 350));
-                await scanFace();
-            } else if (faceAction) {
-                faceAction.disabled = false;
-            }
+            setFaceStatus(mode === 'enroll'
+                ? 'Posisikan satu wajah di dalam bingkai.'
+                : 'Centang persetujuan, lalu posisikan satu wajah di dalam bingkai.');
+            if (faceAction) faceAction.disabled = mode === 'verify' ? !faceConsent?.checked : false;
         } catch (error) {
             setFaceStatus(error.message || 'Kamera tidak dapat digunakan.', 'is-error');
             faceAction && (faceAction.disabled = false);
@@ -732,9 +737,13 @@
     attendanceConfirmButton?.addEventListener('click', confirmAttendance);
     document.querySelectorAll('[data-cancel-attendance-confirm]').forEach((button) => button.addEventListener('click', () => closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.')));
     faceConsent?.addEventListener('change', () => {
-        if (faceMode === 'enroll' && pendingFaceCapture && faceAction) {
+        if (!faceAction) return;
+        if (faceMode === 'enroll' && pendingFaceCapture) {
             faceAction.disabled = !faceConsent.checked;
-            setFaceStatus(faceConsent.checked ? 'Wajah terdeteksi. Lanjutkan pendaftaran.' : 'Centang persetujuan untuk melanjutkan.');
+            setFaceStatus(faceConsent.checked ? 'Foto siap. Lanjutkan pendaftaran.' : 'Centang persetujuan untuk melanjutkan.');
+        } else if (faceMode === 'verify') {
+            faceAction.disabled = !faceConsent.checked;
+            setFaceStatus(faceConsent.checked ? 'Persetujuan diterima. Posisikan wajah di dalam bingkai.' : 'Centang persetujuan untuk melanjutkan.');
         }
     });
     document.querySelector('[data-close-face]')?.addEventListener('click', () => {

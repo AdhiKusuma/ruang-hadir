@@ -708,6 +708,7 @@ summary { cursor: pointer; font-weight: 700; }
 .employee-screen .face-status { min-height: 22px; color: var(--muted); font-size: 13px; text-align: center; }
 .employee-screen .face-status.is-error { color: var(--err); }
 .employee-screen .face-consent { display: flex; align-items: flex-start; gap: 10px; color: var(--muted-strong); font-size: 12px; line-height: 1.45; }
+.employee-screen .face-consent[hidden] { display: none !important; }
 .employee-screen .face-consent input { width: 16px; min-height: 16px; margin: 2px 0 0; flex: 0 0 16px; accent-color: var(--ink); }
 .employee-screen .face-score { display: flex; align-items: center; justify-content: space-between; padding: 11px 13px; border-radius: 12px; color: var(--muted-strong); background: var(--surface-soft); font-size: 13px; }
 .employee-screen .face-score b { color: var(--ok); font-size: 18px; font-weight: 650; }
