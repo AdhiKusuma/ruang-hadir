@@ -699,6 +699,8 @@ summary { cursor: pointer; font-weight: 700; }
 .employee-screen .sheet .seg button[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); font-weight: 500; }
 .employee-screen .primary { display: flex; height: 50px; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 12px; color: #fff; background: var(--ink); font-size: 16px; font-weight: 500; }
 .employee-screen .primary:hover { opacity: .88; }
+.employee-screen .primary:disabled,
+.employee-screen .primary:disabled:hover { opacity: .48; cursor: not-allowed; }
 .employee-screen dialog.face-sheet { width: min(520px, calc(100% - 32px)); }
 .employee-screen .face-form { gap: 14px; }
 .employee-screen .face-form .eyebrow { margin-bottom: 4px; font-size: 10px; letter-spacing: .16em; }
@@ -709,7 +711,44 @@ summary { cursor: pointer; font-weight: 700; }
 .employee-screen .face-status.is-error { color: var(--err); }
 .employee-screen .face-consent { display: flex; align-items: flex-start; gap: 10px; color: var(--muted-strong); font-size: 12px; line-height: 1.45; }
 .employee-screen .face-consent[hidden] { display: none !important; }
-.employee-screen .face-consent input { width: 16px; min-height: 16px; margin: 2px 0 0; flex: 0 0 16px; accent-color: var(--ink); }
+.employee-screen .face-consent input {
+    width: 18px;
+    height: 18px;
+    min-height: 18px;
+    margin: 1px 0 0;
+    padding: 0;
+    flex: 0 0 18px;
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid #c7c8ce;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: none;
+    outline: none;
+    cursor: pointer;
+}
+.employee-screen .face-consent input:checked {
+    border-color: var(--ink);
+    background: var(--ink);
+}
+.employee-screen .face-consent input:checked::after {
+    display: block;
+    width: 5px;
+    height: 9px;
+    margin: 2px 0 0 5px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    content: '';
+    transform: rotate(45deg);
+}
+.employee-screen .face-consent input:focus,
+.employee-screen .face-consent input:focus-visible {
+    border-color: #c7c8ce;
+    box-shadow: none;
+    outline: none;
+}
+.employee-screen .face-consent input:checked:focus,
+.employee-screen .face-consent input:checked:focus-visible { border-color: var(--ink); }
 .employee-screen .face-score { display: flex; align-items: center; justify-content: space-between; padding: 11px 13px; border-radius: 12px; color: var(--muted-strong); background: var(--surface-soft); font-size: 13px; }
 .employee-screen .face-score b { color: var(--ok); font-size: 18px; font-weight: 650; }
 .employee-screen dialog.attendance-confirm-sheet { width: min(520px, calc(100% - 32px)); }

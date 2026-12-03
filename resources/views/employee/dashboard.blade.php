@@ -569,7 +569,7 @@
     };
     const scanFace = async () => {
         if (faceBusy) return;
-        if (faceMode === 'verify' && !faceConsent?.checked) {
+        if (!faceConsent?.checked) {
             setFaceStatus('Centang persetujuan terlebih dahulu untuk melanjutkan.', 'is-error');
             return;
         }
@@ -614,12 +614,12 @@
         try {
             await startFaceCamera();
             setFaceStatus(mode === 'enroll'
-                ? 'Posisikan satu wajah di dalam bingkai.'
+                ? 'Centang persetujuan, lalu posisikan satu wajah di dalam bingkai.'
                 : 'Centang persetujuan, lalu posisikan satu wajah di dalam bingkai.');
-            if (faceAction) faceAction.disabled = mode === 'verify' ? !faceConsent?.checked : false;
+            if (faceAction) faceAction.disabled = !faceConsent?.checked;
         } catch (error) {
             setFaceStatus(error.message || 'Kamera tidak dapat digunakan.', 'is-error');
-            faceAction && (faceAction.disabled = false);
+            faceAction && (faceAction.disabled = !faceConsent?.checked);
             if (mode === 'verify') failFaceAttendance(error.message || 'Verifikasi wajah gagal.');
         }
     };
@@ -738,11 +738,11 @@
     document.querySelectorAll('[data-cancel-attendance-confirm]').forEach((button) => button.addEventListener('click', () => closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.')));
     faceConsent?.addEventListener('change', () => {
         if (!faceAction) return;
+        faceAction.disabled = !faceConsent.checked;
         if (faceMode === 'enroll' && pendingFaceCapture) {
-            faceAction.disabled = !faceConsent.checked;
+            faceAction.textContent = 'Daftarkan wajah';
             setFaceStatus(faceConsent.checked ? 'Foto siap. Lanjutkan pendaftaran.' : 'Centang persetujuan untuk melanjutkan.');
-        } else if (faceMode === 'verify') {
-            faceAction.disabled = !faceConsent.checked;
+        } else {
             setFaceStatus(faceConsent.checked ? 'Persetujuan diterima. Posisikan wajah di dalam bingkai.' : 'Centang persetujuan untuk melanjutkan.');
         }
     });
