@@ -86,6 +86,53 @@
                     @endif
                     @yield('content')
             </main>
+            @if(auth()->user()->isAdmin())
+                <nav class="admin-mobile-tabbar" aria-label="Navigasi admin mobile">
+                    <a class="{{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}" href="{{ route('admin.dashboard') }}" @if(request()->routeIs('admin.dashboard')) aria-current="page" @endif>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9Zm10 7h6v-9h-6v9ZM4 20h6v-3H4v3Zm10-12h6V4h-6v4Z"/></svg>
+                        <span>Ringkasan</span>
+                    </a>
+                    <a class="{{ request()->routeIs('admin.employees') ? 'is-active' : '' }}" href="{{ route('admin.employees') }}" @if(request()->routeIs('admin.employees')) aria-current="page" @endif>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a2.5 2.5 0 0 1 0 5M16 14a4.5 4.5 0 0 1 4.5 5"/></svg>
+                        <span>Pegawai</span>
+                    </a>
+                    <a class="{{ request()->routeIs('admin.approvals') ? 'is-active' : '' }}" href="{{ route('admin.approvals') }}" @if(request()->routeIs('admin.approvals')) aria-current="page" @endif>
+                        <span class="admin-mobile-icon-wrap">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="m8 9 1.5 1.5L12 8M8 14h8M8 17h5"/></svg>
+                            @if(($pendingCount ?? 0) > 0)<b class="admin-mobile-nav-count">{{ $pendingCount > 99 ? '99+' : $pendingCount }}</b>@endif
+                        </span>
+                        <span>Persetujuan</span>
+                    </a>
+                    <button type="button" data-open-admin-mobile-menu aria-label="Buka menu admin">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                        <span>Menu</span>
+                    </button>
+                </nav>
+                <div class="admin-mobile-menu" id="admin-mobile-menu" role="dialog" aria-modal="true" aria-labelledby="admin-mobile-menu-title" hidden>
+                    <div class="admin-mobile-menu-panel">
+                        <div class="admin-mobile-menu-head">
+                            <strong id="admin-mobile-menu-title">Menu admin</strong>
+                            <button class="icon-btn" type="button" data-close-admin-mobile-menu aria-label="Tutup menu admin">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                            </button>
+                        </div>
+                        <nav aria-label="Menu admin lainnya">
+                            <a class="{{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 16v-3M12 16V8M16 16v-6"/></svg>
+                                <span><b>Monitoring kantor</b><small>Pantau koordinat dan status lokasi</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+                                <span><b>Kantor &amp; radius</b><small>Atur titik kantor dan radius absensi</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
+                                <span><b>Import data</b><small>Kelola data absensi, pengajuan, dan kantor</small></span>
+                            </a>
+                        </nav>
+                    </div>
+                </div>
+            @endif
         </div>
     @else
         <div class="guest-shell">
@@ -106,10 +153,113 @@
             accountMenu.classList.remove('open');
             accountMenuToggle.setAttribute('aria-expanded', 'false');
         });
+
+        const adminMobileMenu = document.querySelector('#admin-mobile-menu');
+        const setAdminMobileMenu = (open) => {
+            if (!adminMobileMenu) return;
+            adminMobileMenu.hidden = !open;
+            adminMobileMenu.classList.toggle('is-open', open);
+        };
+        document.querySelector('[data-open-admin-mobile-menu]')?.addEventListener('click', () => setAdminMobileMenu(true));
+        document.querySelector('[data-close-admin-mobile-menu]')?.addEventListener('click', () => setAdminMobileMenu(false));
+        adminMobileMenu?.addEventListener('click', (event) => {
+            if (event.target === adminMobileMenu) setAdminMobileMenu(false);
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') setAdminMobileMenu(false);
+        });
+
+        const closeSelectMenus = (except = null) => {
+            document.querySelectorAll('.select-control.is-open').forEach((control) => {
+                if (control !== except) {
+                    control.classList.remove('is-open');
+                    control.querySelector('.select-trigger')?.setAttribute('aria-expanded', 'false');
+                    const menu = control.querySelector('.select-menu');
+                    if (menu) menu.hidden = true;
+                }
+            });
+        };
+
+        document.querySelectorAll('select:not([data-native-select])').forEach((select, index) => {
+            if (select.closest('.select-control')) return;
+
+            const control = document.createElement('div');
+            control.className = 'select-control';
+            const trigger = document.createElement('button');
+            trigger.type = 'button';
+            trigger.className = 'select-trigger';
+            trigger.setAttribute('aria-haspopup', 'listbox');
+            trigger.setAttribute('aria-expanded', 'false');
+            trigger.setAttribute('aria-controls', `custom-select-menu-${index}`);
+            const menu = document.createElement('div');
+            menu.id = `custom-select-menu-${index}`;
+            menu.className = 'select-menu';
+            menu.setAttribute('role', 'listbox');
+            menu.hidden = true;
+
+            select.classList.add('select-native');
+            select.parentNode.insertBefore(control, select);
+            control.append(select, trigger, menu);
+
+            const syncSelected = () => {
+                const selected = select.options[select.selectedIndex];
+                trigger.textContent = selected?.textContent?.trim() || 'Pilih opsi';
+                menu.querySelectorAll('.select-option').forEach((option) => {
+                    option.setAttribute('aria-selected', String(option.dataset.value === select.value));
+                });
+            };
+
+            Array.from(select.options).forEach((option) => {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'select-option';
+                item.setAttribute('role', 'option');
+                item.dataset.value = option.value;
+                item.textContent = option.textContent?.trim() || '';
+                item.addEventListener('click', () => {
+                    select.value = option.value;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                    syncSelected();
+                    control.classList.remove('is-open');
+                    trigger.setAttribute('aria-expanded', 'false');
+                    menu.hidden = true;
+                    trigger.focus();
+                });
+                menu.appendChild(item);
+            });
+
+            trigger.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const open = !control.classList.contains('is-open');
+                closeSelectMenus(control);
+                control.classList.toggle('is-open', open);
+                trigger.setAttribute('aria-expanded', String(open));
+                menu.hidden = !open;
+            });
+            trigger.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape') {
+                    closeSelectMenus();
+                    trigger.focus();
+                }
+                if ((event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') && menu.hidden) {
+                    event.preventDefault();
+                    trigger.click();
+                    menu.querySelector(`[data-value="${CSS.escape(select.value)}"]`)?.focus();
+                }
+            });
+            select.addEventListener('change', syncSelected);
+            syncSelected();
+        });
+
+        document.addEventListener('click', (event) => {
+            if (!event.target.closest('.select-control')) closeSelectMenus();
+        });
+
         document.querySelectorAll('form').forEach((form) => {
             form.addEventListener('submit', (event) => {
                 if (event.defaultPrevented) return;
-                const submit = form.querySelector('button[type="submit"]');
+                if (form.hasAttribute('data-download-form')) return;
+                const submit = event.submitter || form.querySelector('button[type="submit"]');
                 if (submit && !submit.disabled) {
                     submit.dataset.label = submit.textContent;
                     submit.disabled = true;

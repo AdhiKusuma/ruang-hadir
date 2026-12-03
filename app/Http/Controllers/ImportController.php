@@ -2,11 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Attendance;
+use App\Models\AttendanceRequest;
+use App\Models\GeofenceLog;
 use App\Models\ImportBatch;
+use App\Models\Office;
+use App\Models\Setting;
+use App\Models\User;
 use App\Services\SpreadsheetImportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ImportController extends Controller
 {
@@ -34,5 +44,185 @@ class ImportController extends Controller
         );
 
         return back()->with('import_batch', $batch);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $validated = $request->validate([
+            'dataset' => ['required', 'in:offices,attendance,attendance_requests'],
+            'date' => ['nullable', 'date'],
+        ]);
+
+        $dataset = $validated['dataset'];
+        $date = $validated['date'] ?? null;
+        $filename = 'ruang-hadir-' . $dataset . '-' . now(config('attendance.timezone'))->format('Ymd-His') . '.csv';
+
+        return response()->streamDownload(function () use ($dataset, $date): void {
+            $handle = fopen('php://output', 'wb');
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            match ($dataset) {
+                'employees' => $this->exportEmployees($handle),
+                'offices' => $this->exportOffices($handle),
+                'branch_map' => $this->exportBranchMap($handle),
+                'attendance' => $this->exportAttendance($handle, $date),
+                'geofence_logs' => $this->exportGeofenceLogs($handle, $date),
+                'attendance_requests' => $this->exportAttendanceRequests($handle, $date),
+                'settings' => $this->exportSettings($handle),
+            };
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    public function template(Request $request): StreamedResponse
+    {
+        $dataset = $request->validate([
+            'dataset' => ['required', 'in:offices,attendance,attendance_requests'],
+        ])['dataset'];
+        $filename = 'template-import-' . $dataset . '.xlsx';
+
+        return response()->streamDownload(function () use ($dataset): void {
+            $workbook = new Spreadsheet();
+            $importSheet = $workbook->getActiveSheet();
+            $importSheet->setTitle('Import');
+            $this->fillTemplateSheet($importSheet, $this->templateHeaders($dataset));
+
+            $exampleSheet = $workbook->createSheet();
+            $exampleSheet->setTitle('Contoh pengisian');
+            $this->fillTemplateSheet($exampleSheet, $this->templateHeaders($dataset), $this->templateExamples($dataset));
+
+            (new Xlsx($workbook))->save('php://output');
+            $workbook->disconnectWorksheets();
+            unset($workbook);
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    private function exportEmployees($handle): void
+    {
+        $this->csv($handle, ['employee_id', 'name', 'department', 'branch', 'role', 'active']);
+
+        foreach (User::query()->select(['employee_id', 'name', 'department', 'branch', 'role', 'active'])->orderBy('name')->cursor() as $user) {
+            $this->csv($handle, [$user->employee_id, $user->name, $user->department, $user->branch, $user->role, $user->active ? 1 : 0]);
+        }
+    }
+
+    private function exportOffices($handle): void
+    {
+        $this->csv($handle, $this->templateHeaders('offices'));
+
+        foreach (Office::query()->orderBy('office_name')->cursor() as $office) {
+            $this->csv($handle, [$office->office_name, $office->office_type, $office->branch_code, $office->branch_name, $office->latitude, $office->longitude, $office->radius_m, $office->active ? 1 : 0]);
+        }
+    }
+
+    private function exportBranchMap($handle): void
+    {
+        $this->csv($handle, ['employee_id', 'name', 'branch']);
+
+        foreach (User::query()->select(['employee_id', 'name', 'branch'])->whereNotNull('employee_id')->orderBy('name')->cursor() as $user) {
+            $this->csv($handle, [$user->employee_id, $user->name, $user->branch]);
+        }
+    }
+
+    private function exportAttendance($handle, ?string $date): void
+    {
+        $this->csv($handle, $this->templateHeaders('attendance'));
+
+        $officeNames = Office::query()->pluck('office_name', 'id');
+
+        Attendance::query()
+            ->when($date, fn ($query) => $query->whereDate('attendance_date', $date))
+            ->orderBy('logged_at')
+            ->cursor()
+            ->each(fn (Attendance $row) => $this->csv($handle, [$row->attendance_date?->format('Y-m-d'), $row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->action, $row->note, $row->latitude, $row->longitude, $row->accuracy_m, $row->source, $row->user_agent, $row->attendance_status, $row->office_id, $officeNames->get($row->office_id), $row->distance_m, $row->geofence_status]));
+    }
+
+    private function exportGeofenceLogs($handle, ?string $date): void
+    {
+        $this->csv($handle, ['logged_at', 'employee_id', 'employee_name', 'department', 'branch', 'expected_action', 'latitude', 'longitude', 'accuracy_m', 'office_id', 'office_name', 'distance_m', 'radius_m', 'status', 'source', 'user_agent']);
+
+        GeofenceLog::query()
+            ->when($date, fn ($query) => $query->whereDate('logged_at', $date))
+            ->orderBy('logged_at')
+            ->cursor()
+            ->each(fn (GeofenceLog $row) => $this->csv($handle, [$row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->branch, $row->expected_action, $row->latitude, $row->longitude, $row->accuracy_m, $row->office_id, $row->office_name, $row->distance_m, $row->radius_m, $row->status, $row->source, $row->user_agent]));
+    }
+
+    private function exportAttendanceRequests($handle, ?string $date): void
+    {
+        $this->csv($handle, $this->templateHeaders('attendance_requests'));
+
+        AttendanceRequest::query()
+            ->when($date, fn ($query) => $query->whereDate('attendance_date', $date))
+            ->orderBy('submitted_at')
+            ->cursor()
+            ->each(fn (AttendanceRequest $row) => $this->csv($handle, [$row->request_id, $row->submitted_at?->format('Y-m-d H:i:s'), $row->attendance_date?->format('Y-m-d'), $row->employee_id, $row->employee_name, $row->department, $row->request_type, $row->correction_action, $row->correction_time_in, $row->correction_time_out, $row->reason, $row->attachment_path, $row->status, $row->admin_note, $row->reviewed_at?->format('Y-m-d H:i:s'), $row->reviewed_by]));
+    }
+
+    private function exportSettings($handle): void
+    {
+        $this->csv($handle, ['key', 'value']);
+
+        Setting::query()
+            ->whereIn('key', ['geofence_enabled', 'default_radius_m'])
+            ->orderBy('key')
+            ->cursor()
+            ->each(fn (Setting $setting) => $this->csv($handle, [$setting->key, $setting->value]));
+    }
+
+    private function csv($handle, array $fields): void
+    {
+        // Titik koma mengikuti regional Excel Indonesia/Mac sehingga setiap
+        // field langsung terbaca sebagai kolom saat CSV dibuka.
+        fputcsv($handle, $fields, ';');
+    }
+
+    private function templateHeaders(string $dataset): array
+    {
+        return match ($dataset) {
+            'offices' => ['Nama kantor', 'Jenis kantor', 'Kode cabang', 'Nama cabang', 'Latitude kantor', 'Longitude kantor', 'Radius (meter)', 'Aktif'],
+            'attendance' => ['Tanggal absensi', 'Jam tercatat', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Aksi absensi', 'Catatan', 'Latitude', 'Longitude', 'Akurasi (m)', 'Sumber', 'User agent', 'Status absensi', 'ID kantor', 'Nama kantor', 'Jarak (m)', 'Status radius'],
+            'attendance_requests' => ['ID pengajuan', 'Diajukan pada', 'Tanggal absensi', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Jenis pengajuan', 'Bagian koreksi', 'Jam clock in', 'Jam clock out', 'Alasan', 'Lampiran', 'Status', 'Catatan admin', 'Ditinjau pada', 'Ditinjau oleh'],
+        };
+    }
+
+    private function templateExamples(string $dataset): array
+    {
+        return match ($dataset) {
+            'offices' => [[
+                'Kantor Contoh', 'Kantor Pusat', 'PUSAT', 'Kantor Pusat',
+                '-6.2000000', '106.8166667', 100, 1,
+            ]],
+            'attendance' => [[
+                '2026-12-03', '2026-12-03 07:45:00', 'EMP-001', 'Contoh Pegawai',
+                'Keuangan', 'CHECK_IN', 'Contoh absensi', '-6.2000000', '106.8166667',
+                10, 'WEB', 'Mozilla/5.0', 'ON_TIME', 1, 'Kantor Contoh', 10,
+                'WITHIN_RADIUS',
+            ]],
+            'attendance_requests' => [[
+                'REQ-CONTOH-001', '2026-12-03 08:00:00', '2026-12-03', 'EMP-001',
+                'Contoh Pegawai', 'Keuangan', 'IZIN', '', '', '',
+                'Contoh alasan pengajuan', 'contoh.pdf', 'PENDING', '', '', '',
+            ]],
+        };
+    }
+
+    private function fillTemplateSheet(Worksheet $sheet, array $headers, array $rows = []): void
+    {
+        $sheet->fromArray([$headers, ...$rows], null, 'A1');
+        $lastColumn = $sheet->getHighestColumn();
+        $lastRow = max(1, $sheet->getHighestRow());
+
+        $sheet->freezePane('A2');
+        $sheet->setAutoFilter('A1:' . $lastColumn . $lastRow);
+        $sheet->getDefaultColumnDimension()->setWidth(20);
+        $sheet->getStyle('A1:' . $lastColumn . '1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:' . $lastColumn . $lastRow)->getAlignment()->setVertical('center')->setWrapText(true);
+        $sheet->getRowDimension(1)->setRowHeight(30);
     }
 }

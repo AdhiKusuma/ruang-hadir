@@ -288,7 +288,7 @@ class AdminController extends Controller
 
         return response()->streamDownload(function () use ($rows, $date): void {
             $handle = fopen('php://output', 'wb');
-            fputcsv($handle, ['Tanggal', 'ID pegawai', 'Nama', 'Kantor', 'Departemen', 'Status', 'Kedatangan', 'Masuk', 'Pulang']);
+            fputcsv($handle, ['Tanggal', 'ID pegawai', 'Nama', 'Kantor', 'Departemen', 'Status', 'Kedatangan', 'Masuk', 'Pulang'], ';');
 
             foreach ($rows as $row) {
                 $user = $row['user'];
@@ -302,7 +302,7 @@ class AdminController extends Controller
                     $row['arrival'],
                     $row['check_in']?->logged_at?->format('H:i:s') ?: '',
                     $row['check_out']?->logged_at?->format('H:i:s') ?: '',
-                ]);
+                ], ';');
             }
 
             fclose($handle);

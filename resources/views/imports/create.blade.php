@@ -12,33 +12,50 @@
     <div class="import-admin-grid">
         <section class="admin-card import-upload-card">
             <div class="admin-card-heading">
-                <div><span class="eyebrow">UNGGAH DATA</span><h2>Mulai import</h2></div>
-                <span>CSV / Excel</span>
+                <div><span class="eyebrow">MIGRASI DATA</span><h2 id="data-operation-title">Mulai import</h2></div>
+                <span>Excel / CSV</span>
             </div>
-            <p class="admin-card-description">Pilih jenis data dan sheet yang ingin dimasukkan. Data yang sama akan diperbarui, bukan digandakan.</p>
-            <form method="post" action="{{ route('admin.imports.store') }}" enctype="multipart/form-data" class="admin-import-form">
-                @csrf
-                <label>Jenis data
-                    <select name="dataset" required>
-                        <option value="attendance">Attendance</option>
-                        <option value="employees">Employees / Pegawai</option>
-                        <option value="branch_map">BranchMap / penempatan pegawai</option>
-                        <option value="offices">OfficeLocations / kantor</option>
-                        <option value="geofence_logs">GeofenceLogs / riwayat lokasi</option>
-                        <option value="attendance_requests">OvernightRequests / pengajuan</option>
-                        <option value="pin_reset_requests">PinResetRequests</option>
-                        <option value="admins">Admins</option>
-                        <option value="settings">Config / pengaturan</option>
+            <p class="admin-card-description" id="data-operation-description">Pilih jenis data dan sheet yang ingin dimasukkan. Unduh template terlebih dahulu jika belum punya formatnya.</p>
+            <div class="admin-import-controls">
+                <label>Operasi
+                    <select id="data-operation">
+                        <option value="import">Import data</option>
+                        <option value="export">Export data</option>
                     </select>
                 </label>
-                <label>Nama sheet <span class="muted">(opsional)</span>
-                    <input name="sheet_name" placeholder="Otomatis jika kosong">
+                <label>Jenis data
+                    <select id="data-dataset" required>
+                        <option value="attendance">Rekap absensi · menu Pegawai</option>
+                        <option value="attendance_requests">Pengajuan · menu Persetujuan</option>
+                        <option value="offices">Daftar lokasi kantor · Kantor &amp; radius</option>
+                    </select>
                 </label>
-                <label>File Excel atau CSV
-                    <input class="admin-file-input" type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required>
-                </label>
-                <button class="admin-import-button" type="submit">Mulai import</button>
-            </form>
+            </div>
+            <div id="data-import-panel">
+                <form id="data-import-form" method="post" action="{{ route('admin.imports.store') }}" enctype="multipart/form-data" class="admin-import-form">
+                    @csrf
+                    <input type="hidden" name="dataset" id="import-dataset" value="{{ old('dataset', 'attendance') }}">
+                    <label>File Excel atau CSV
+                        <input class="admin-file-input" type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required>
+                    </label>
+                </form>
+                <div class="admin-import-actions">
+                    <button class="admin-import-button" type="submit" form="data-import-form">Mulai import</button>
+                    <form method="get" action="{{ route('admin.imports.template') }}" class="admin-template-form" data-download-form>
+                        <input type="hidden" name="dataset" id="template-dataset" value="attendance">
+                        <button class="admin-template-button" type="submit">Unduh template import</button>
+                    </form>
+                </div>
+            </div>
+            <div id="data-export-panel" hidden>
+                <form method="get" action="{{ route('admin.imports.export') }}" class="admin-import-form" data-download-form>
+                    <input type="hidden" name="dataset" id="export-dataset" value="attendance">
+                    <label id="export-date-field">Tanggal <span class="muted">(opsional)</span>
+                        <input type="date" name="date">
+                    </label>
+                    <button class="admin-import-button" type="submit">Unduh CSV untuk Excel</button>
+                </form>
+            </div>
         </section>
 
         <section class="admin-card import-guide-card">
@@ -46,12 +63,11 @@
                 <div><span class="eyebrow">PANDUAN</span><h2>Urutan yang disarankan</h2></div>
             </div>
             <div class="admin-import-steps">
-                <div><span>01</span><div><strong>Employees</strong><p>Pastikan data pegawai dan branch sudah tersedia.</p></div></div>
-                <div><span>02</span><div><strong>BranchMap</strong><p>Hubungkan pegawai dengan penempatan cabangnya.</p></div></div>
-                <div><span>03</span><div><strong>OfficeLocations</strong><p>Isi koordinat kantor, radius, dan status aktif.</p></div></div>
-                <div><span>04</span><div><strong>Attendance</strong><p>Masukkan riwayat absensi setelah master siap.</p></div></div>
+                <div><span>01</span><div><strong>Rekap absensi</strong><p>Data yang ditampilkan pada menu Pegawai.</p></div></div>
+                <div><span>02</span><div><strong>Pengajuan</strong><p>Data yang ditinjau pada menu Persetujuan.</p></div></div>
+                <div><span>03</span><div><strong>Daftar lokasi kantor</strong><p>Koordinat, radius, dan status dari Kantor &amp; radius.</p></div></div>
             </div>
-            <p class="admin-import-note">PIN disimpan sebagai hash. Kesalahan per baris akan dicatat pada riwayat batch import.</p>
+            <p class="admin-import-note">Template Excel memiliki sheet pertama untuk data import dan sheet kedua berisi contoh pengisian. Sistem hanya membaca sheet pertama. Kolom wajib, tipe data, relasi, dan struktur tabel akan diperiksa; baris yang tidak valid ditolak dan dicatat per baris, sedangkan data valid tetap diproses.</p>
         </section>
     </div>
 
@@ -87,4 +103,34 @@
         </section>
     @endif
 </section>
+
+<script>
+(() => {
+    const operation = document.querySelector('#data-operation');
+    const dataset = document.querySelector('#data-dataset');
+    const importDataset = document.querySelector('#import-dataset');
+    const exportDataset = document.querySelector('#export-dataset');
+    const templateDataset = document.querySelector('#template-dataset');
+    const importPanel = document.querySelector('#data-import-panel');
+    const exportPanel = document.querySelector('#data-export-panel');
+    const title = document.querySelector('#data-operation-title');
+    const description = document.querySelector('#data-operation-description');
+    const exportDateField = document.querySelector('#export-date-field');
+    const dateDatasets = new Set(['attendance', 'attendance_requests']);
+    const sync = () => {
+        const isExport = operation.value === 'export';
+        importDataset.value = dataset.value;
+        exportDataset.value = dataset.value;
+        templateDataset.value = dataset.value;
+        importPanel.hidden = isExport;
+        exportPanel.hidden = !isExport;
+        title.textContent = isExport ? 'Mulai export' : 'Mulai import';
+        description.textContent = isExport ? 'Unduh data terpilih sebagai CSV yang langsung terbaca per kolom di Excel.' : 'Pilih jenis data dan sheet yang ingin dimasukkan. Unduh template terlebih dahulu jika belum punya formatnya.';
+        exportDateField.hidden = !dateDatasets.has(dataset.value);
+    };
+    operation?.addEventListener('change', sync);
+    dataset?.addEventListener('change', sync);
+    sync();
+})();
+</script>
 @endsection

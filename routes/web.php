@@ -47,5 +47,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/requests/{attendanceRequest}/reject', [AttendanceRequestController::class, 'reject'])->name('admin.requests.reject');
         Route::get('/imports', [ImportController::class, 'create'])->name('admin.imports.create');
         Route::post('/imports', [ImportController::class, 'store'])->name('admin.imports.store');
+        Route::get('/imports/export', [ImportController::class, 'export'])->name('admin.imports.export');
+        Route::get('/imports/template', [ImportController::class, 'template'])->name('admin.imports.template');
     });
 });
