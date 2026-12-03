@@ -261,6 +261,7 @@
             <p class="muted">Pastikan posisi Anda sesuai dengan kantor yang terdaftar sebelum absensi dikirim.</p>
             <div class="attendance-location-status" id="attendance-location-status" role="status" aria-live="polite"><i></i><span id="attendance-location-status-label">Memeriksa posisi…</span></div>
             <div class="attendance-map-shell">
+                <img class="attendance-map-static-base" id="attendance-map-static-base" alt="" aria-hidden="true" hidden>
                 <div class="attendance-map" id="attendance-map" role="img" aria-label="Peta posisi absensi dan radius kantor"></div>
                 <div class="attendance-map-offline" id="attendance-map-offline" hidden aria-label="Peta lokal posisi absensi dan radius kantor"></div>
                 <div class="attendance-map-legend"><span><i class="is-user"></i>Posisi Anda</span><span><i class="is-office"></i>Kantor</span><span><i class="is-radius"></i>Radius kantor</span></div>
@@ -314,6 +315,7 @@
     const attendanceDistanceValue = document.querySelector('#attendance-distance-value');
     const attendanceRadiusValue = document.querySelector('#attendance-radius-value');
     const attendanceMapElement = document.querySelector('#attendance-map');
+    const attendanceMapStaticBase = document.querySelector('#attendance-map-static-base');
     const attendanceMapOffline = document.querySelector('#attendance-map-offline');
     const circumference = 2 * Math.PI * 82;
     const holdDuration = 1000;
@@ -332,8 +334,12 @@
     let pendingLocationStatus = null;
     let attendanceMap = null;
     let attendanceMapOverlay = null;
-    let attendanceTileLayer = null;
-    let attendanceTileFallbackTimer = null;
+    let attendanceMapImageTimer = null;
+    let attendanceMapImageAttempt = 0;
+    let attendanceMapImageLoaded = false;
+    let attendanceMapImageUrl = '';
+    const attendanceMapImageCache = new Map();
+    const attendanceMapImageCacheLimit = 8;
     let faceBusy = false;
     let faceSubmitInProgress = false;
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -380,12 +386,9 @@
         if (!response.ok) throw new Error(result.message || 'Status lokasi gagal diperiksa.');
         return result;
     };
-    const attendanceTileSources = [
-        { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '&copy; OpenStreetMap contributors' },
-        { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attribution: 'Tiles &copy; Esri' },
-        { url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', attribution: '&copy; OpenStreetMap contributors &copy; CARTO' },
-    ];
-    const renderOfflineMap = (visible = false) => {
+    const attendanceMapImageEndpoint = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/export';
+    const attendanceMapImageTimeout = 6000;
+    const renderOfflineMap = (visible = false, note = 'Peta dasar offline · posisi dan radius tetap terlihat') => {
         if (!attendanceMapOffline) return;
         const position = pendingAttendancePosition;
         const status = pendingLocationStatus || {};
@@ -428,35 +431,85 @@
         const radiusPx = Math.min(44, Math.max(8, (radius / extent) * 43));
         const line = office ? `<line x1="${office.x.toFixed(2)}" y1="${office.y.toFixed(2)}" x2="${user.x.toFixed(2)}" y2="${user.y.toFixed(2)}" />` : '';
         const officeMarker = office ? `<circle class="offline-office" cx="${office.x.toFixed(2)}" cy="${office.y.toFixed(2)}" r="4.2" /><text x="${(office.x + 5).toFixed(2)}" y="${(office.y - 5).toFixed(2)}">Kantor</text>` : '';
-        attendanceMapOffline.innerHTML = `<span class="attendance-map-offline-note">Peta dasar offline · posisi dan radius tetap terlihat</span><svg viewBox="0 0 100 100" role="img" aria-label="Posisi Anda, kantor, dan radius absensi"><defs><pattern id="offline-map-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="#dfe5e8" stroke-width=".55" /></pattern></defs><rect width="100" height="100" fill="url(#offline-map-grid)" />${office ? `<circle class="offline-radius" cx="${office.x.toFixed(2)}" cy="${office.y.toFixed(2)}" r="${radiusPx.toFixed(2)}" />` : ''}${line}<circle class="offline-user" cx="${user.x.toFixed(2)}" cy="${user.y.toFixed(2)}" r="4.2" /><text x="${(user.x + 5).toFixed(2)}" y="${(user.y - 5).toFixed(2)}">Anda</text>${officeMarker}</svg>`;
+        attendanceMapOffline.innerHTML = `<span class="attendance-map-offline-note">${note}</span><svg viewBox="0 0 100 100" role="img" aria-label="Posisi Anda, kantor, dan radius absensi"><defs><pattern id="offline-map-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="#dfe5e8" stroke-width=".55" /></pattern></defs><rect width="100" height="100" fill="url(#offline-map-grid)" />${office ? `<circle class="offline-radius" cx="${office.x.toFixed(2)}" cy="${office.y.toFixed(2)}" r="${radiusPx.toFixed(2)}" />` : ''}${line}<circle class="offline-user" cx="${user.x.toFixed(2)}" cy="${user.y.toFixed(2)}" r="4.2" /><text x="${(user.x + 5).toFixed(2)}" y="${(user.y - 5).toFixed(2)}">Anda</text>${officeMarker}</svg>`;
         attendanceMapOffline.hidden = !visible;
     };
     const hideOfflineMap = () => {
         if (attendanceMapOffline) attendanceMapOffline.hidden = true;
     };
-    const loadAttendanceTiles = (sourceIndex = 0) => {
+    const buildAttendanceMapImageUrl = (bounds) => {
+        const southWest = bounds.getSouthWest();
+        const northEast = bounds.getNorthEast();
+        const width = Math.min(900, Math.max(520, Math.round(attendanceMapElement?.clientWidth || 640) * 2));
+        const height = Math.min(600, Math.max(380, Math.round(attendanceMapElement?.clientHeight || 220) * 2));
+        const params = new URLSearchParams({
+            bbox: [southWest.lng, southWest.lat, northEast.lng, northEast.lat].map((value) => Number(value).toFixed(7)).join(','),
+            bboxSR: '4326',
+            imageSR: '4326',
+            size: `${width},${height}`,
+            format: 'png32',
+            transparent: 'false',
+            f: 'image',
+        });
+        return `${attendanceMapImageEndpoint}?${params.toString()}`;
+    };
+    const loadAttendanceMapImage = (bounds) => {
         if (!attendanceMap) return;
-        clearTimeout(attendanceTileFallbackTimer);
-        const source = attendanceTileSources[sourceIndex];
-        if (!source) {
+        clearTimeout(attendanceMapImageTimer);
+        const attempt = ++attendanceMapImageAttempt;
+        const imageUrl = buildAttendanceMapImageUrl(bounds);
+        const cached = attendanceMapImageCache.get(imageUrl);
+        const rememberAttendanceMapImage = () => {
+            attendanceMapImageCache.delete(imageUrl);
+            attendanceMapImageCache.set(imageUrl, true);
+            while (attendanceMapImageCache.size > attendanceMapImageCacheLimit) {
+                const oldestUrl = attendanceMapImageCache.keys().next().value;
+                if (!oldestUrl) break;
+                attendanceMapImageCache.delete(oldestUrl);
+            }
+        };
+        const markImageLoaded = () => {
+            if (attempt !== attendanceMapImageAttempt) return;
+            attendanceMapImageLoaded = true;
+            if (attendanceMapStaticBase) attendanceMapStaticBase.hidden = false;
+            attendanceMapElement?.classList.remove('is-unavailable');
+            hideOfflineMap();
+            rememberAttendanceMapImage();
+        };
+        const markImageFailed = () => {
+            if (attempt !== attendanceMapImageAttempt) return;
+            attendanceMapImageLoaded = false;
             attendanceMapElement?.classList.add('is-unavailable');
-            renderOfflineMap(true);
+            if (attendanceMapStaticBase) attendanceMapStaticBase.hidden = true;
+            renderOfflineMap(true, 'Peta online tidak tersedia · posisi dan radius tetap terlihat');
+        };
+
+        if (attendanceMapImageUrl === imageUrl && attendanceMapStaticBase?.complete && attendanceMapStaticBase.naturalWidth > 0) {
+            attendanceMapImageLoaded = true;
+            hideOfflineMap();
             return;
         }
+
+        attendanceMapImageLoaded = false;
+        renderOfflineMap(true, 'Memuat peta…');
         attendanceMapElement?.classList.remove('is-unavailable');
-        if (attendanceTileLayer) attendanceMap.removeLayer(attendanceTileLayer);
-        attendanceTileLayer = L.tileLayer(source.url, { maxZoom: 19, attribution: source.attribution }).addTo(attendanceMap);
-        let tileLoaded = false;
-        let tileFailed = false;
-        attendanceTileLayer.once('tileload', () => { tileLoaded = true; hideOfflineMap(); });
-        attendanceTileLayer.once('tileerror', () => {
-            if (tileLoaded || tileFailed) return;
-            tileFailed = true;
-            loadAttendanceTiles(sourceIndex + 1);
-        });
-        attendanceTileFallbackTimer = setTimeout(() => {
-            if (!tileLoaded && !tileFailed) loadAttendanceTiles(sourceIndex + 1);
-        }, 2500);
+        if (attendanceMapStaticBase) {
+            attendanceMapStaticBase.hidden = false;
+            attendanceMapStaticBase.onload = markImageLoaded;
+            attendanceMapStaticBase.onerror = markImageFailed;
+            attendanceMapStaticBase.decoding = 'async';
+            attendanceMapStaticBase.loading = 'eager';
+            attendanceMapImageUrl = imageUrl;
+            attendanceMapStaticBase.src = imageUrl;
+        }
+        if (cached === true || (attendanceMapStaticBase?.complete && attendanceMapStaticBase.naturalWidth > 0)) {
+            markImageLoaded();
+            return;
+        }
+        attendanceMapImageTimer = setTimeout(() => {
+            if (attempt !== attendanceMapImageAttempt || attendanceMapImageLoaded) return;
+            markImageFailed();
+        }, attendanceMapImageTimeout);
     };
     const renderAttendanceMap = () => {
         if (!attendanceMapElement) return;
@@ -473,7 +526,7 @@
         if (!attendanceMap) {
             attendanceMap = L.map(attendanceMapElement, { zoomControl: false, attributionControl: true, dragging: true, scrollWheelZoom: false });
             L.control.zoom({ position: 'topright' }).addTo(attendanceMap);
-            loadAttendanceTiles();
+            attendanceMap.attributionControl.addAttribution('Map data &copy; Esri');
         }
         attendanceMapOverlay?.clearLayers();
         const layers = [];
@@ -485,15 +538,25 @@
             layers.push(officeMarker);
             bounds.extend(officeCoords);
             if (Number.isFinite(Number(status.radius_m)) && Number(status.radius_m) > 0) {
-                const radiusCircle = L.circle(officeCoords, { radius: Number(status.radius_m), color: '#198754', weight: 2, fillColor: '#198754', fillOpacity: .13 });
+                const radiusMeters = Number(status.radius_m);
+                const radiusCircle = L.circle(officeCoords, { radius: radiusMeters, color: '#198754', weight: 2, fillColor: '#198754', fillOpacity: .13 });
                 layers.push(radiusCircle);
-                bounds.extend(radiusCircle.getBounds());
+                bounds.extend(L.latLng(officeCoords).toBounds(radiusMeters));
             }
         }
         attendanceMapOverlay = L.layerGroup(layers).addTo(attendanceMap);
-        attendanceMap.fitBounds(bounds, { padding: [24, 24], maxZoom: hasOffice ? 17 : 16 });
-        renderOfflineMap(attendanceMapElement?.classList.contains('is-unavailable') === true);
-        setTimeout(() => attendanceMap?.invalidateSize(), 60);
+        const fitAttendanceMap = () => {
+            if (!attendanceMap) return;
+            attendanceMap.invalidateSize({ pan: false, animate: false });
+            attendanceMap.fitBounds(bounds, { padding: [24, 24], maxZoom: hasOffice ? 17 : 16, animate: false });
+        };
+        fitAttendanceMap();
+        loadAttendanceMapImage(attendanceMap.getBounds());
+        renderOfflineMap(!attendanceMapImageLoaded, 'Memuat peta…');
+        requestAnimationFrame(fitAttendanceMap);
+        setTimeout(fitAttendanceMap, 120);
+        setTimeout(fitAttendanceMap, 420);
+        setTimeout(fitAttendanceMap, 800);
     };
     const renderAttendanceConfirmation = () => {
         const position = pendingAttendancePosition;
@@ -518,7 +581,7 @@
             attendanceConfirmButton.textContent = canConfirm ? 'Konfirmasi & absen' : 'Tidak dapat absen';
         }
         if (attendanceConfirmSheet && !attendanceConfirmSheet.open) attendanceConfirmSheet.showModal();
-        renderAttendanceMap();
+        requestAnimationFrame(renderAttendanceMap);
     };
     const confirmAttendance = () => {
         if (!pendingFaceCapture || !pendingLocationStatus || !['within', 'disabled'].includes(pendingLocationStatus.status) || faceSubmitInProgress) return;
@@ -736,6 +799,9 @@
     faceAction?.addEventListener('click', () => faceMode === 'enroll' && pendingFaceCapture ? enrollFace() : scanFace());
     attendanceConfirmButton?.addEventListener('click', confirmAttendance);
     document.querySelectorAll('[data-cancel-attendance-confirm]').forEach((button) => button.addEventListener('click', () => closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.')));
+    attendanceConfirmSheet?.addEventListener('animationend', () => {
+        attendanceMap?.invalidateSize({ pan: false, animate: false });
+    });
     faceConsent?.addEventListener('change', () => {
         if (!faceAction) return;
         faceAction.disabled = !faceConsent.checked;
