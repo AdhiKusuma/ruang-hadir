@@ -29,6 +29,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/passkey/register', [AuthController::class, 'passkeyRegistration'])->name('passkey.register');
     Route::get('/portal', [EmployeeController::class, 'dashboard'])->name('employee.dashboard');
     Route::post('/attendance', [EmployeeController::class, 'record'])->middleware('throttle:attendance')->name('attendance.store');
+    Route::post('/location/status', [EmployeeController::class, 'locationStatus'])->middleware('throttle:location-status')->name('location.status');
     Route::post('/requests', [EmployeeController::class, 'requestGeneral'])->name('employee.requests.general');
     Route::post('/requests/attendance-correction', [EmployeeController::class, 'requestCorrection'])->name('employee.requests.correction');
 

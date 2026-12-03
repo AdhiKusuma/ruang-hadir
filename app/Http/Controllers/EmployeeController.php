@@ -6,6 +6,7 @@ use App\Models\AttendanceRequest;
 use App\Models\Attendance;
 use App\Services\AttendanceService;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -68,6 +69,20 @@ class EmployeeController extends Controller
         }
 
         return back()->with('success', 'Absensi berhasil dicatat.');
+    }
+
+    public function locationStatus(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'latitude' => ['required', 'numeric', 'between:-90,90'],
+            'longitude' => ['required', 'numeric', 'between:-180,180'],
+        ]);
+
+        return response()->json($this->attendance->locationStatus(
+            $request->user(),
+            (float) $validated['latitude'],
+            (float) $validated['longitude'],
+        ));
     }
 
     public function requestCorrection(Request $request): RedirectResponse

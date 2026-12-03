@@ -53,6 +53,38 @@ class AttendanceService
             : 'Libur';
     }
 
+    public function locationStatus(User $user, float $latitude, float $longitude): array
+    {
+        $radiusFallback = (int) config('attendance.default_radius_m');
+        if (!$this->geofenceEnabled()) {
+            return [
+                'status' => 'disabled',
+                'label' => 'Radius nonaktif · ' . $radiusFallback . ' m',
+            ];
+        }
+
+        $match = $this->offices->nearest($user, $latitude, $longitude);
+        if (!$match) {
+            return [
+                'status' => 'unmapped',
+                'label' => 'Kantor belum dipetakan',
+            ];
+        }
+
+        $office = $match['office'];
+        $distance = (float) $match['distance_m'];
+        $radius = (int) ($office->radius_m ?: $radiusFallback);
+        $within = $distance <= $radius;
+
+        return [
+            'status' => $within ? 'within' : 'outside',
+            'label' => ($within ? 'Dalam area · ' : 'Di luar area · ') . $radius . ' m',
+            'distance_m' => (int) round($distance),
+            'radius_m' => $radius,
+            'office_name' => $office->office_name,
+        ];
+    }
+
     public function record(User $user, string $action, float $latitude, float $longitude, ?float $accuracy, ?string $userAgent): Attendance
     {
         $action = $this->normalizeAction($action);

@@ -365,6 +365,8 @@ summary { cursor: pointer; font-weight: 700; }
 .employee-screen .meta svg { width: 16px; height: 16px; flex-shrink: 0; }
 .employee-screen .meta b { color: var(--ink); font-weight: 500; }
 .employee-screen .chip { padding: 3px 8px; border-radius: 999px; color: var(--ok); background: var(--ok-soft); font-size: 11px; font-weight: 500; }
+.employee-screen .chip-pending, .employee-screen .chip-disabled, .employee-screen .chip-unmapped { color: var(--muted); background: var(--surface-soft); }
+.employee-screen .chip-outside { color: var(--err); background: var(--err-soft); }
 .employee-screen .hold-zone { display: flex; flex-direction: column; align-items: center; gap: 9px; min-width: 176px; }
 .employee-screen .hold-actions { display: flex; padding: 3px; border-radius: 999px; background: #f1f1f4; }
 .employee-screen .hold-action { min-width: 67px; height: 28px; padding: 0 10px; border: 0; border-radius: 999px; color: var(--muted); background: transparent; font-size: 11px; font-weight: 500; }

@@ -57,7 +57,7 @@
                         <h2 id="presence-title">Kehadiran hari ini <small>Shift reguler</small></h2>
                         <div class="bigclock"><span id="live-clock">{{ now(config('attendance.timezone'))->format('H:i') }}</span><span>WIB</span></div>
                         <div class="meta">
-                            <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><b>{{ $officeName }}</b>@if($geofenceEnabled)<span class="chip">Dalam area · {{ $radius }} m</span>@endif</div>
+                            <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><b>{{ $officeName }}</b><span class="chip chip-pending" id="geofence-chip" data-enabled="{{ $geofenceEnabled ? '1' : '0' }}">{{ $geofenceEnabled ? 'Memeriksa lokasi…' : 'Radius nonaktif · ' . $radius . ' m' }}</span></div>
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Jadwal <b>{{ $scheduleLabel }}</b></span></div>
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span>Perangkat <b>terverifikasi</b></span></div>
                         </div>
@@ -243,6 +243,7 @@
 <script>
 (() => {
     const hold = document.querySelector('#hold');
+    const geofenceChip = document.querySelector('#geofence-chip');
     const progress = document.querySelector('#hold-progress');
     const label = document.querySelector('#hold-label');
     const toast = document.querySelector('#toast');
@@ -257,7 +258,23 @@
     let startedAt = 0;
     let animationFrame = 0;
     let toastTimer;
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const showToast = (message) => { toast.textContent = message; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), 4200); };
+    const renderGeofence = (status, label) => { if (!geofenceChip) return; geofenceChip.classList.remove('chip-pending', 'chip-within', 'chip-outside', 'chip-disabled', 'chip-unmapped'); geofenceChip.classList.add('chip-' + status); geofenceChip.textContent = label; };
+    const checkGeofence = () => {
+        if (!geofenceChip || geofenceChip.dataset.enabled !== '1') return;
+        if (!navigator.geolocation) { renderGeofence('unmapped', 'Lokasi tidak tersedia'); return; }
+        navigator.geolocation.getCurrentPosition(async (position) => {
+            try {
+                const response = await fetch('{{ route('location.status') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude }) });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || 'Status lokasi gagal diperiksa.');
+                renderGeofence(result.status, result.label);
+            } catch (error) {
+                renderGeofence('unmapped', 'Status lokasi belum tersedia');
+            }
+        }, () => renderGeofence('unmapped', 'Lokasi belum tersedia'), { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+    };
     const renderHold = (value) => { if (progress) progress.style.strokeDashoffset = String(circumference * (1 - value)); };
     const actionLabel = (action) => action === 'CHECK_OUT' ? 'Tahan untuk pulang' : 'Tahan untuk masuk';
     const setAction = (action) => {
@@ -343,6 +360,7 @@
     hold?.addEventListener('lostpointercapture', endHold);
     hold?.addEventListener('keydown', (event) => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) startHold(event); });
     hold?.addEventListener('keyup', (event) => { if (event.key === 'Enter' || event.key === ' ') endHold(event); });
+    checkGeofence();
     actionButtons.forEach((button) => button.addEventListener('click', () => setAction(button.dataset.holdAction)));
     setAction(selectedAction);
     renderHold(@json($phase === 'done' ? 1 : 0));

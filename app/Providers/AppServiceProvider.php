@@ -33,5 +33,9 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('attendance', function (Request $request) {
             return Limit::perMinute(12)->by(($request->user()?->employee_id ?? 'guest') . '|' . $request->ip());
         });
+
+        RateLimiter::for('location-status', function (Request $request) {
+            return Limit::perMinute(12)->by(($request->user()?->employee_id ?? 'guest') . '|' . $request->ip());
+        });
     }
 }
