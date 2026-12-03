@@ -15,7 +15,7 @@
                     <div class="field" id="id-field"><input id="employee_id" name="employee_id" value="{{ old('employee_id') }}" autocomplete="username" placeholder=" " required autofocus><label for="employee_id">Nomer Induk Pegawai</label><button class="go" id="id-next" type="button" aria-label="Lanjutkan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h13m-5-5 5 5-5 5"/></svg></button></div>
                     <p class="err" id="id-error"></p>
                     @error('employee_id')<p class="err server-error" role="alert">{{ $message }}</p>@enderror
-                    <div class="role" id="role-hint"><span class="dot"></span><span id="role-text">Peran dikenali otomatis</span></div>
+                    <div class="role" id="role-hint"><span class="dot"></span><span id="role-text">Peran belum dikenali</span></div>
                     <div class="divider">atau</div>
                     <button class="ghost" id="passkey-button" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2M9 9v1M15 9v1M12 9v4h-1M9 16c1.6 1.2 4.4 1.2 6 0"/></svg>Masuk dengan Passkey</button>
                     <p class="hint demo-hint">ID: pegawai <code>102-100</code> · admin <code>ADMIN-001</code></p>
@@ -40,8 +40,41 @@
     const form = document.querySelector('#login-form'), idInput = document.querySelector('#employee_id'), idNext = document.querySelector('#id-next'), idField = document.querySelector('#id-field'), idError = document.querySelector('#id-error'), roleHint = document.querySelector('#role-hint'), roleText = document.querySelector('#role-text'), loginType = document.querySelector('#login_type'), stepId = document.querySelector('#login-step-id'), stepPin = document.querySelector('#login-step-pin'), title = document.querySelector('#login-title'), subtitle = document.querySelector('#login-subtitle'), orb = document.querySelector('#login-orb'), progress = document.querySelector('#login-progress'), whoAvatar = document.querySelector('#who-avatar'), whoName = document.querySelector('#who-name'), whoTag = document.querySelector('#who-tag'), pin = document.querySelector('#pin'), pinError = document.querySelector('#pin-error');
     const circumference = 2 * Math.PI * 40;
     const detect = () => { const value = idInput.value.trim(); if (/^admin(?:-|$)/i.test(value)) return 'admin'; if (value.length >= 3) return 'employee'; return null; };
-    const updateRole = () => { const role = detect(); roleHint.classList.toggle('on', !!role); idNext.classList.toggle('ready', !!role); roleText.textContent = role === 'admin' ? 'Masuk sebagai Administrator' : (role === 'employee' ? 'Masuk sebagai Pegawai' : 'Peran dikenali otomatis'); };
-    const next = () => { const value = idInput.value.trim(); const role = detect(); if (!role) { idField.classList.add('invalid'); idError.textContent = 'Masukkan ID pegawai atau admin yang valid.'; return; } idField.classList.remove('invalid'); idError.textContent = ''; loginType.value = role; whoName.textContent = value.toUpperCase(); whoAvatar.textContent = role === 'admin' ? value.charAt(0).toUpperCase() : 'P'; whoTag.textContent = role === 'admin' ? 'Admin' : 'Pegawai'; title.textContent = role === 'admin' ? 'Halo, Administrator.' : 'Selamat datang kembali.'; subtitle.textContent = 'Masukkan kata sandi untuk melanjutkan.'; stepId.classList.remove('active'); stepPin.classList.add('active', 'pin-ready'); progress.style.strokeDashoffset = String(circumference * (role === 'admin' ? .67 : .5)); setTimeout(() => pin.focus(), 180); };
+    let identifyTimer = null, identifyController = null, identifiedRole = null, accountStatus = 'idle', identifySequence = 0;
+    const identifyCache = new Map();
+    const setRoleCopy = (label, role = null) => { roleHint.classList.toggle('on', !!role); idNext.classList.toggle('ready', !!role); roleText.textContent = label; };
+    const identifyAccount = () => {
+        const value = idInput.value.trim().toUpperCase();
+        const sequence = ++identifySequence;
+        clearTimeout(identifyTimer);
+        identifyController?.abort();
+        identifiedRole = null;
+        loginType.value = 'employee';
+        if (value.length < 3) { accountStatus = 'idle'; setRoleCopy('Peran belum dikenali'); return; }
+        const cached = identifyCache.get(value);
+        if (cached) { accountStatus = cached.status; identifiedRole = cached.role || null; loginType.value = identifiedRole || 'employee'; setRoleCopy(cached.label, identifiedRole); return; }
+        accountStatus = 'checking';
+        setRoleCopy('Memeriksa akun...');
+        identifyTimer = setTimeout(async () => {
+            const controller = new AbortController();
+            identifyController = controller;
+            try {
+                const response = await fetch('{{ route('login.identify') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ employee_id: value }), signal: controller.signal });
+                const result = await response.json();
+                if (sequence !== identifySequence) return;
+                if (!response.ok) throw new Error('Pengecekan akun gagal.');
+                if (result.status === 'recognized') { accountStatus = 'recognized'; identifiedRole = result.role; loginType.value = result.role; identifyCache.set(value, { status: accountStatus, role: result.role, label: result.label }); setRoleCopy(result.label, result.role); return; }
+                accountStatus = result.status === 'unverified' ? 'unverified' : 'idle';
+                identifyCache.set(value, { status: accountStatus, role: null, label: result.label || 'Peran belum dikenali' });
+                setRoleCopy(result.label || 'Peran belum dikenali');
+            } catch (error) {
+                if (error.name === 'AbortError' || sequence !== identifySequence) return;
+                accountStatus = 'error';
+                setRoleCopy('Pengecekan akun gagal');
+            }
+        }, 650);
+    };
+    const next = () => { const value = idInput.value.trim(); const role = identifiedRole || (accountStatus === 'idle' ? detect() : null); if (!role) { idField.classList.add('invalid'); idError.textContent = accountStatus === 'unverified' ? 'Akun belum terverifikasi.' : (accountStatus === 'error' ? 'Pengecekan akun gagal. Coba lagi.' : 'Tunggu sampai akun selesai diverifikasi.'); return; } idField.classList.remove('invalid'); idError.textContent = ''; loginType.value = role; whoName.textContent = value.toUpperCase(); whoAvatar.textContent = role === 'admin' ? value.charAt(0).toUpperCase() : 'P'; whoTag.textContent = role === 'admin' ? 'Admin' : 'Pegawai'; title.textContent = role === 'admin' ? 'Halo, Administrator.' : 'Selamat datang kembali.'; subtitle.textContent = 'Masukkan kata sandi untuk melanjutkan.'; stepId.classList.remove('active'); stepPin.classList.add('active', 'pin-ready'); progress.style.strokeDashoffset = String(circumference * (role === 'admin' ? .67 : .5)); setTimeout(() => pin.focus(), 180); };
     const back = () => { stepPin.classList.remove('active', 'pin-ready'); stepId.classList.add('active'); title.textContent = 'Satu akun untuk setiap kehadiran.'; subtitle.textContent = 'Masuk dengan Nomer Induk Pegawai kantor Anda.'; orb.classList.remove('done'); progress.style.strokeDashoffset = String(circumference); pin.value = ''; pinError.textContent = ''; setTimeout(() => idInput.focus(), 120); };
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const passkeyButton = document.querySelector('#passkey-button');
@@ -80,12 +113,12 @@
             passkeyButton.disabled = false; passkeyButton.textContent = label;
         }
     };
-    idInput.addEventListener('input', () => { idField.classList.remove('invalid'); idError.textContent = ''; updateRole(); }); idInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); next(); } }); idNext.addEventListener('click', next); document.querySelector('#change-id').addEventListener('click', back); passkeyButton.addEventListener('click', signInWithPasskey);
+    idInput.addEventListener('input', () => { idField.classList.remove('invalid'); idError.textContent = ''; identifyAccount(); }); idInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); next(); } }); idNext.addEventListener('click', next); document.querySelector('#change-id').addEventListener('click', back); passkeyButton.addEventListener('click', signInWithPasskey);
     document.querySelector('#toggle-pin').addEventListener('click', (event) => { const button = event.currentTarget; const visible = pin.type === 'text'; pin.type = visible ? 'password' : 'text'; button.setAttribute('aria-label', visible ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi'); button.setAttribute('aria-pressed', String(!visible)); });
     document.querySelector('#forgot-password').addEventListener('click', (event) => { event.preventDefault(); pinError.textContent = 'Hubungi administrator untuk reset PIN akun.'; if (stepPin.classList.contains('active')) pin.focus(); });
     form.addEventListener('submit', (event) => { if (!stepPin.classList.contains('active')) { event.preventDefault(); next(); return; } if (!pin.value.trim()) { event.preventDefault(); pinError.textContent = 'PIN wajib diisi.'; } });
-    if (form.dataset.initialStep === 'password' && idInput.value.trim()) { next(); }
-    const clock = document.querySelector('#login-clock'); const tick = () => { if (clock) { const now = new Date(); const date = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jakarta' }).format(now); const time = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).format(now); clock.textContent = date + ' · ' + time; } }; tick(); setInterval(tick, 30000); updateRole();
+    if (form.dataset.initialStep === 'password' && idInput.value.trim()) { accountStatus = 'recognized'; identifiedRole = detect(); next(); } else if (idInput.value.trim()) { identifyAccount(); }
+    const clock = document.querySelector('#login-clock'); const tick = () => { if (clock) { const now = new Date(); const date = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jakarta' }).format(now); const time = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).format(now); clock.textContent = date + ' · ' + time; } }; tick(); setInterval(tick, 30000);
 })();
 </script>
 @endsection

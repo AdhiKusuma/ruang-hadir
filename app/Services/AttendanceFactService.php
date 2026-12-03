@@ -1,0 +1,287 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Attendance;
+use App\Models\AttendanceDailyFact;
+use App\Models\AttendanceRequest;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
+
+/**
+ * Maintains the daily attendance fact table used by admin analytics.
+ *
+ * The transactional tables remain the source of truth. This read model has
+ * one row per employee and date, so dashboard queries stay bounded and use
+ * indexed aggregates instead of scanning raw attendance history.
+ */
+class AttendanceFactService
+{
+    public function refreshDate(Carbon|string $date): int
+    {
+        $date = $this->asDate($date);
+        $users = User::query()
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'active'])
+            ->where('role', 'employee')
+            ->get();
+
+        return $this->refreshForUsers($date, $users);
+    }
+
+    public function refreshEmployeeDate(string $employeeId, Carbon|string $date): int
+    {
+        $date = $this->asDate($date);
+        $user = User::query()
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'active'])
+            ->where('role', 'employee')
+            ->where('employee_id', $employeeId)
+            ->first();
+
+        if (!$user) {
+            AttendanceDailyFact::query()
+                ->where('attendance_date', $date->toDateString())
+                ->where('employee_id', $employeeId)
+                ->delete();
+
+            return 0;
+        }
+
+        return $this->refreshForUsers($date, collect([$user]));
+    }
+
+    /**
+     * Refresh the derived row without allowing analytics maintenance to break
+     * the transactional attendance flow.
+     */
+    public function refreshEmployeeDateSafely(string $employeeId, Carbon|string $date): void
+    {
+        try {
+            $this->refreshEmployeeDate($employeeId, $date);
+        } catch (\Throwable $error) {
+            report($error);
+        }
+    }
+
+    /**
+     * @param iterable<Carbon|string> $dates
+     */
+    public function refreshDates(iterable $dates): int
+    {
+        $total = 0;
+        $uniqueDates = collect($dates)
+            ->map(fn ($date) => $this->asDate($date)->toDateString())
+            ->unique()
+            ->sort()
+            ->values();
+
+        foreach ($uniqueDates as $date) {
+            $total += $this->refreshDate($date);
+        }
+
+        return $total;
+    }
+
+    /**
+     * Used after imports, where the source transaction has already committed.
+     */
+    public function refreshDatesSafely(iterable $dates): void
+    {
+        try {
+            $this->refreshDates($dates);
+        } catch (\Throwable $error) {
+            report($error);
+        }
+    }
+
+    public function refreshRange(Carbon|string $from, Carbon|string $to): int
+    {
+        $from = $this->asDate($from)->startOfDay();
+        $to = $this->asDate($to)->startOfDay();
+        $total = 0;
+
+        for ($date = $from->copy(); $date->lte($to); $date->addDay()) {
+            $total += $this->refreshDate($date);
+        }
+
+        return $total;
+    }
+
+    public function summaryForDate(Carbon|string $date): ?array
+    {
+        $date = $this->asDate($date);
+        $base = AttendanceDailyFact::query()
+            ->where('attendance_date', $date->toDateString())
+            ->where('employee_active', true);
+
+        if (!$base->exists()) {
+            return null;
+        }
+
+        $stats = (clone $base)
+            ->selectRaw('COUNT(*) as active_employees')
+            ->selectRaw('SUM(check_in_at IS NOT NULL) as checked_in')
+            ->selectRaw('SUM(check_out_at IS NOT NULL) as checked_out')
+            ->selectRaw("SUM(arrival_status = 'LATE') as late")
+            ->selectRaw("SUM(work_status = 'LEAVE') as leave_count")
+            ->selectRaw('AVG(NULLIF(late_minutes, 0)) as average_late_minutes')
+            ->first();
+
+        $activeEmployees = (int) $stats->active_employees;
+        $checkedIn = (int) $stats->checked_in;
+        $checkedOut = (int) $stats->checked_out;
+        $late = (int) $stats->late;
+        $leave = (int) $stats->leave_count;
+        $schedule = config('attendance.weekly_schedule.' . $date->isoWeekday());
+        $arrivalStart = $schedule['start'] ?? config('attendance.default_clock_in');
+        [$arrivalHour, $arrivalMinute] = array_map('intval', explode(':', $arrivalStart));
+
+        $arrivalBuckets = collect(range(0, 13))->map(function (int $offset) use ($date, $base, $arrivalHour, $arrivalMinute) {
+            $minutes = $arrivalHour * 60 + $arrivalMinute + ($offset * 10);
+            $start = $date->copy()->setTime(intdiv($minutes, 60), $minutes % 60);
+            $end = $start->copy()->addMinutes(10);
+            $bucket = (clone $base)
+                ->whereNotNull('check_in_at')
+                ->where('check_in_at', '>=', $start)
+                ->where('check_in_at', '<', $end)
+                ->selectRaw("SUM(arrival_status IN ('ON_TIME', 'CORRECTION')) as on_time")
+                ->selectRaw("SUM(arrival_status = 'LATE') as late")
+                ->first();
+
+            return [
+                'label' => $start->format('H.i'),
+                'on_time' => (int) ($bucket->on_time ?? 0),
+                'late' => (int) ($bucket->late ?? 0),
+            ];
+        })->values();
+
+        $unitRows = (clone $base)
+            ->select('department')
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw('SUM(check_in_at IS NOT NULL) as checked')
+            ->selectRaw("SUM(arrival_status = 'LATE') as late")
+            ->groupBy('department')
+            ->get()
+            ->map(function ($row) {
+                $total = (int) $row->total;
+                $checked = (int) $row->checked;
+                $late = (int) $row->late;
+
+                return [
+                    'name' => trim((string) $row->department) ?: 'Lainnya',
+                    'percentage' => $total > 0 ? (int) round(($checked / $total) * 100) : 0,
+                    'on_time_percentage' => $total > 0 ? (int) round((max(0, $checked - $late) / $total) * 100) : 0,
+                    'late_percentage' => $total > 0 ? (int) round(($late / $total) * 100) : 0,
+                ];
+            })
+            ->sortByDesc('percentage')
+            ->take(6)
+            ->values();
+
+        return [
+            'activeEmployees' => $activeEmployees,
+            'checkedIn' => $checkedIn,
+            'checkedOut' => $checkedOut,
+            'late' => $late,
+            'leave' => $leave,
+            'absent' => max(0, $activeEmployees - $checkedIn - $leave),
+            'averageLateMinutes' => (int) round((float) ($stats->average_late_minutes ?? 0)),
+            'arrivalBuckets' => $arrivalBuckets,
+            'unitRows' => $unitRows,
+        ];
+    }
+
+    private function refreshForUsers(Carbon $date, Collection $users): int
+    {
+        if ($users->isEmpty()) {
+            return 0;
+        }
+
+        $employeeIds = $users->pluck('employee_id')->filter()->values();
+        $attendanceByEmployee = Attendance::query()
+            ->select(['id', 'employee_id', 'logged_at', 'action', 'note', 'latitude', 'longitude', 'source', 'attendance_status', 'office_id'])
+            ->where('attendance_date', $date->toDateString())
+            ->whereIn('employee_id', $employeeIds)
+            ->get()
+            ->groupBy('employee_id');
+        $approvedRequests = AttendanceRequest::query()
+            ->select(['employee_id', 'request_type'])
+            ->where('status', 'APPROVED')
+            ->where('attendance_date', $date->toDateString())
+            ->whereNotIn('request_type', ['ATTENDANCE_ERROR', 'OVERNIGHT'])
+            ->whereIn('employee_id', $employeeIds)
+            ->get()
+            ->groupBy('employee_id');
+        $schedule = config('attendance.weekly_schedule.' . $date->isoWeekday());
+        $cutoff = $date->copy()->setTimeFromTimeString($schedule['start'] ?? config('attendance.default_clock_in'));
+        $timestamp = now();
+
+        $rows = $users->map(function (User $user) use ($date, $attendanceByEmployee, $approvedRequests, $cutoff, $timestamp) {
+            $records = $attendanceByEmployee->get($user->employee_id, collect());
+            $checkIn = $this->preferred($records->where('action', 'CHECK_IN'));
+            $checkOut = $this->preferred($records->where('action', 'CHECK_OUT'));
+            $approvedRequest = $approvedRequests->get($user->employee_id)?->first();
+            $arrivalStatus = match (true) {
+                !$checkIn => 'NONE',
+                $checkIn->isCorrection() => 'CORRECTION',
+                strtoupper((string) $checkIn->attendance_status) === 'LATE' => 'LATE',
+                default => 'ON_TIME',
+            };
+            $workStatus = $approvedRequest
+                ? 'LEAVE'
+                : ($checkIn || $checkOut ? 'PRESENT' : 'ABSENT');
+            $lateMinutes = $arrivalStatus === 'LATE' && $checkIn?->logged_at && $checkIn->logged_at->greaterThan($cutoff)
+                ? (int) round($cutoff->diffInMinutes($checkIn->logged_at))
+                : 0;
+
+            return [
+                'attendance_date' => $date->toDateString(),
+                'employee_id' => $user->employee_id,
+                'employee_name' => $user->name,
+                'department' => $user->department,
+                'branch' => $user->branch,
+                'employee_active' => (bool) $user->active,
+                'office_id' => $checkIn?->office_id ?: $checkOut?->office_id,
+                'office_name' => $user->branch,
+                'work_status' => $workStatus,
+                'arrival_status' => $arrivalStatus,
+                'request_type' => $approvedRequest?->request_type,
+                'check_in_at' => $checkIn?->logged_at,
+                'check_out_at' => $checkOut?->logged_at,
+                'late_minutes' => $lateMinutes,
+                'worked_minutes' => $checkIn?->logged_at && $checkOut?->logged_at
+                    ? max(0, (int) round($checkIn->logged_at->diffInMinutes($checkOut->logged_at)))
+                    : null,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ];
+        })->values()->all();
+
+        AttendanceDailyFact::query()->upsert(
+            $rows,
+            ['attendance_date', 'employee_id'],
+            [
+                'employee_name', 'department', 'branch', 'employee_active', 'office_id', 'office_name',
+                'work_status', 'arrival_status', 'request_type', 'check_in_at', 'check_out_at',
+                'late_minutes', 'worked_minutes', 'updated_at',
+            ],
+        );
+
+        return count($rows);
+    }
+
+    private function preferred(Collection $rows): ?Attendance
+    {
+        return $rows
+            ->sortByDesc(fn (Attendance $row) => $row->isCorrection() ? 1 : 0)
+            ->sortBy('logged_at')
+            ->first();
+    }
+
+    private function asDate(Carbon|string $date): Carbon
+    {
+        return $date instanceof Carbon
+            ? $date->copy()->startOfDay()
+            : Carbon::parse($date, config('attendance.timezone'))->startOfDay();
+    }
+}

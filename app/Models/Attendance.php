@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 
 class Attendance extends Model
 {
@@ -26,6 +27,17 @@ class Attendance extends Model
             'accuracy_m' => 'float',
             'distance_m' => 'float',
         ];
+    }
+
+    /**
+     * Application-level row-level security: admins may inspect all rows,
+     * employees may inspect only their own employee_id.
+     */
+    public function scopeVisibleTo(Builder $query, User $viewer): Builder
+    {
+        return $viewer->isAdmin()
+            ? $query
+            : $query->where('employee_id', $viewer->employee_id);
     }
 
     public function office()

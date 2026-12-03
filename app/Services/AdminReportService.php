@@ -8,6 +8,7 @@ use App\Models\Office;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Report read-models for the admin screen.
@@ -21,14 +22,15 @@ class AdminReportService
     public function attendanceRows(Carbon $date): Collection
     {
         $users = User::query()
+            ->select(['id', 'employee_id', 'name', 'department', 'branch'])
             ->where('role', 'employee')
             ->where('active', true)
             ->orderBy('name')
             ->get();
 
         $attendanceByEmployee = Attendance::query()
-            ->whereDate('attendance_date', $date->toDateString())
-            ->with('office')
+            ->select(['id', 'employee_id', 'logged_at', 'action', 'note', 'latitude', 'longitude', 'source', 'attendance_status'])
+            ->where('attendance_date', $date->toDateString())
             ->get()
             ->groupBy('employee_id');
 
@@ -62,6 +64,11 @@ class AdminReportService
     }
 
     public function samplingRows(): Collection
+    {
+        return Cache::remember('admin:sampling-rows:v1', now()->addMinutes(5), fn () => $this->buildSamplingRows());
+    }
+
+    private function buildSamplingRows(): Collection
     {
         $offices = Office::query()
             ->where('active', true)

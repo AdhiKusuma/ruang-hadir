@@ -2,12 +2,6 @@
 
 @section('content')
 @php
-    $now = now(config('attendance.timezone'));
-    $displayDate = $date->copy()->locale('id')->translatedFormat('l, d F Y');
-    $hour = (int) $now->format('G');
-    $greeting = $hour < 11 ? 'Selamat pagi' : ($hour < 15 ? 'Selamat siang' : ($hour < 18 ? 'Selamat sore' : 'Selamat malam'));
-    $activeCount = (int) ($summary['activeEmployees'] ?? 0);
-    $maxBucket = max(1, (int) $arrivalBuckets->max(fn (array $bucket) => $bucket['on_time'] + $bucket['late']));
     $requestLabel = static fn ($type) => match ($type) {
         'ATTENDANCE_ERROR' => 'Koreksi absensi',
         'OVERNIGHT' => 'Lintas hari',
@@ -18,7 +12,17 @@
     };
 @endphp
 
-<section class="admin-screen" id="summary">
+<section class="admin-screen" id="admin-shell">
+@if(($activeAdminTab ?? 'summary') === 'summary')
+<div class="admin-panel {{ ($activeAdminTab ?? 'summary') === 'summary' ? 'is-active' : '' }}" id="summary" data-admin-panel="summary">
+    @php
+        $now = now(config('attendance.timezone'));
+        $displayDate = $date->copy()->locale('id')->translatedFormat('l, d F Y');
+        $hour = (int) $now->format('G');
+        $greeting = $hour < 11 ? 'Selamat pagi' : ($hour < 15 ? 'Selamat siang' : ($hour < 18 ? 'Selamat sore' : 'Selamat malam'));
+        $activeCount = (int) ($summary['activeEmployees'] ?? 0);
+        $maxBucket = max(1, (int) $arrivalBuckets->max(fn (array $bucket) => $bucket['on_time'] + $bucket['late']));
+    @endphp
     <section class="admin-hero">
         <div>
             <p class="admin-date">{{ $displayDate }} · {{ $greeting }}, Admin</p>
@@ -26,6 +30,14 @@
         </div>
         <div class="admin-hero-actions">
             <span class="admin-live"><i></i> Langsung · {{ $now->format('H.i') }}</span>
+            <div class="admin-radius-inline">
+                <span class="admin-radius-state"><i class="{{ $geofenceEnabled ? 'is-on' : '' }}"></i> Radius {{ $geofenceEnabled ? 'aktif' : 'nonaktif' }}</span>
+                <form method="post" action="{{ route('admin.geofence.toggle') }}">
+                    @csrf
+                    <input type="hidden" name="enabled" value="{{ $geofenceEnabled ? 0 : 1 }}">
+                    <button class="admin-tool-button" type="submit">{{ $geofenceEnabled ? 'Nonaktifkan' : 'Aktifkan radius' }}</button>
+                </form>
+            </div>
             <a class="admin-export" href="{{ route('admin.export', ['date' => $date->toDateString()]) }}" aria-label="Ekspor laporan kehadiran">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
                 <span>Ekspor laporan</span>
@@ -107,7 +119,7 @@
         </article>
 
         <article class="admin-card approval-card">
-            <div class="admin-card-heading"><h2>Menunggu persetujuan</h2><a href="#requests">Lihat semua</a></div>
+            <div class="admin-card-heading"><h2>Menunggu persetujuan</h2><a href="{{ route('admin.approvals') }}">Lihat semua</a></div>
             <div class="approval-list">
                 @forelse($approvalPreview as $item)
                     <div class="approval-row"><span class="initial-avatar">{{ strtoupper(mb_substr(preg_replace('/[^\pL\pN]+/u', '', (string) $item->employee_name), 0, 2)) }}</span><div class="approval-copy"><strong>{{ $item->employee_name }} · {{ $requestLabel($item->request_type) }}</strong><span>{{ $item->attendance_date?->format('d M Y') }} · {{ $item->reason ?: 'Menunggu pemeriksaan admin' }}</span></div><form method="post" action="{{ route('admin.requests.reject', $item) }}">@csrf<input type="hidden" name="admin_note" value="Ditolak dari ringkasan admin"><button class="approval-reject" type="submit" aria-label="Tolak pengajuan">×</button></form><form method="post" action="{{ route('admin.requests.approve', $item) }}">@csrf<button class="approval-approve" type="submit">Setujui</button></form></div>
@@ -118,91 +130,215 @@
         </article>
     </section>
 
-    <section class="admin-tools">
-        <form class="admin-date-form" method="get"><label for="admin-date">Tanggal laporan</label><input id="admin-date" type="date" name="date" value="{{ $date->toDateString() }}"><button class="admin-tool-button" type="submit">Muat ulang</button></form>
-        <div class="admin-tool-actions"><span class="admin-radius-state"><i class="{{ $geofenceEnabled ? 'is-on' : '' }}"></i> Radius {{ $geofenceEnabled ? 'aktif' : 'nonaktif' }}</span><form method="post" action="{{ route('admin.geofence.toggle') }}">@csrf<input type="hidden" name="enabled" value="{{ $geofenceEnabled ? 0 : 1 }}"><button class="admin-tool-button" type="submit">{{ $geofenceEnabled ? 'Nonaktifkan radius' : 'Aktifkan radius' }}</button></form><a class="admin-tool-link" href="{{ route('admin.imports.create') }}">Import data</a></div>
-    </section>
+</div>
+@endif
 
-<section class="card attendance-report-card" id="attendance">
-    <div class="card-top">
-        <div><span class="eyebrow">ABSENSI HARIAN</span><h2>Rekap kehadiran</h2><p class="muted">{{ $date->translatedFormat('l, d F Y') }} · {{ $attendanceRows->total() }} pegawai tampil</p></div>
-        <span class="date-chip">{{ $attendanceRows->total() }} data</span>
+@if(($activeAdminTab ?? 'summary') === 'reports')
+<section class="admin-panel is-active" id="reports" data-admin-panel="reports" aria-label="Monitoring kantor">
+    <div class="admin-hero">
+        <div>
+            <p class="admin-date">{{ $samplingRows->total() }} kantor dipantau</p>
+            <h1>Monitoring kantor</h1>
+        </div>
+        <div class="admin-hero-actions">
+            <a class="admin-export" href="{{ route('admin.offices') }}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18"/></svg>
+                <span>Kelola kantor</span>
+            </a>
+        </div>
     </div>
-    <form class="report-filter-bar" method="get">
-        <input type="hidden" name="date" value="{{ $date->toDateString() }}">
-        <input name="attendance_search" value="{{ request('attendance_search') }}" placeholder="Cari nama atau ID...">
-        <select name="attendance_status"><option value="">Semua status</option><option value="present" @selected(request('attendance_status') === 'present')>Hadir</option><option value="complete" @selected(request('attendance_status') === 'complete')>Sudah pulang</option><option value="absent" @selected(request('attendance_status') === 'absent')>Belum absen</option></select>
-        <select name="arrival"><option value="">Semua kedatangan</option><option value="on_time" @selected(request('arrival') === 'on_time')>Tepat waktu</option><option value="late" @selected(request('arrival') === 'late')>Terlambat</option><option value="correction" @selected(request('arrival') === 'correction')>Koreksi absensi</option><option value="none" @selected(request('arrival') === 'none')>Belum masuk</option></select>
-        <select name="attendance_office"><option value="">Semua kantor</option>@foreach($attendanceOffices as $office)<option value="{{ $office }}" @selected(request('attendance_office') === $office)>{{ $office }}</option>@endforeach</select>
-        <button class="button button-secondary" type="submit">Terapkan</button>
-    </form>
-    <div class="table-wrap attendance-table-wrap">
-        <table class="attendance-table">
-            <thead><tr><th>Pegawai</th><th>Kantor</th><th>Departemen</th><th>Status</th><th>Kedatangan</th><th>Masuk</th><th>Lokasi masuk</th><th>Pulang</th><th>Lokasi pulang</th></tr></thead>
-            <tbody>
-            @forelse($attendanceRows as $row)
-                @php($user = $row['user'])
-                <tr>
-                    <td><strong>{{ $user->name }}</strong><small>{{ $user->employee_id }}</small></td>
-                    <td>{{ $row['office_name'] }}</td>
-                    <td>{{ $user->department ?: '—' }}</td>
-                    <td><span class="status {{ $row['status'] === 'absent' ? 'status-rejected' : ($row['status'] === 'complete' ? 'status-approved' : 'status-info') }}">{{ $row['status'] === 'absent' ? 'Belum absen' : 'Hadir' }}</span></td>
-                    <td><span class="status {{ $row['arrival'] === 'late' ? 'status-pending' : ($row['arrival'] === 'correction' ? 'status-rejected' : ($row['arrival'] === 'none' ? 'status-rejected' : 'status-info')) }}">{{ match($row['arrival']) { 'late' => 'Terlambat', 'correction' => 'Koreksi absensi', 'on_time' => 'Tepat waktu', default => '—' } }}</span></td>
-                    <td>{{ $row['check_in']?->logged_at?->format('H:i') ?: '—' }}</td>
-                    <td>@if($row['check_in']?->latitude !== null && $row['check_in']?->longitude !== null)<a class="location-link" href="https://www.google.com/maps?q={{ $row['check_in']->latitude }},{{ $row['check_in']->longitude }}" target="_blank" rel="noopener">Lihat peta ↗</a>@else—@endif</td>
-                    <td>{{ $row['check_out']?->logged_at?->format('H:i') ?: '—' }}</td>
-                    <td>@if($row['check_out']?->latitude !== null && $row['check_out']?->longitude !== null)<a class="location-link" href="https://www.google.com/maps?q={{ $row['check_out']->latitude }},{{ $row['check_out']->longitude }}" target="_blank" rel="noopener">Lihat peta ↗</a>@else—@endif</td>
-                </tr>
-            @empty
-                <tr><td colspan="9" class="empty-state">Tidak ada data absensi yang sesuai filter.</td></tr>
-            @endforelse
-            </tbody>
-        </table>
+
+    <article class="admin-card admin-monitor-card">
+        <div class="admin-card-heading">
+            <div><span class="eyebrow">KOREKSI KOORDINAT</span><h2>Monitoring titik kantor</h2></div>
+            <span>{{ $samplingRows->total() }} lokasi</span>
+        </div>
+        <p class="admin-card-description">Bandingkan koordinat resmi dengan sampel lokasi absensi sebelum memperbarui titik kantor.</p>
+        <form class="admin-monitor-filters" method="get">
+            <input name="sampling_search" value="{{ request('sampling_search') }}" placeholder="Cari nama kantor..." aria-label="Cari nama kantor">
+            <select name="sampling_status" aria-label="Filter status"><option value="">Semua status</option><option value="Kandidat koordinat" @selected(request('sampling_status') === 'Kandidat koordinat')>Kandidat koordinat</option><option value="Perlu verifikasi" @selected(request('sampling_status') === 'Perlu verifikasi')>Perlu verifikasi</option><option value="Data belum cukup" @selected(request('sampling_status') === 'Data belum cukup')>Data belum cukup</option><option value="Sesuai" @selected(request('sampling_status') === 'Sesuai')>Sesuai</option></select>
+            <button class="admin-filter-button" type="submit">Terapkan</button>
+        </form>
+        <div class="admin-monitor-list">
+        @forelse($samplingRows as $row)
+            <div class="admin-monitor-row">
+                <span class="admin-monitor-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span>
+                <div class="admin-monitor-copy">
+                    <strong>{{ $row['office_name'] }}</strong>
+                    <span>Resmi: {{ $row['official_latitude'] !== null ? number_format((float) $row['official_latitude'], 6, '.', '') . ', ' . number_format((float) $row['official_longitude'], 6, '.', '') : 'belum diisi' }}</span>
+                </div>
+                <div class="admin-monitor-stats">
+                    <span>Selisih <b>{{ $row['difference_m'] !== null ? number_format($row['difference_m'], 0, ',', '.') . ' m' : '—' }}</b></span>
+                    <span>Sampel <b>{{ $row['sample_count'] }} / {{ $row['employee_count'] }}</b></span>
+                </div>
+                <span class="status {{ $row['status'] === 'Kandidat koordinat' ? 'status-approved' : ($row['status'] === 'Sesuai' ? 'status-info' : 'status-pending') }}">{{ $row['status'] }}</span>
+                @if($row['recommended_latitude'] !== null && $row['recommended_longitude'] !== null)
+                    <a class="admin-monitor-link" href="https://www.google.com/maps?q={{ $row['recommended_latitude'] }},{{ $row['recommended_longitude'] }}" target="_blank" rel="noopener">Peta ↗</a>
+                @endif
+            </div>
+        @empty
+            <div class="admin-monitor-empty">Belum ada koordinat yang bisa dimonitor.</div>
+        @endforelse
+        </div>
+        @if($samplingRows->hasPages())<div class="pagination">{{ $samplingRows->links() }}</div>@endif
+    </article>
+
+</section>
+@endif
+
+@if(($activeAdminTab ?? 'summary') === 'employees')
+<section class="admin-panel {{ ($activeAdminTab ?? 'summary') === 'employees' ? 'is-active' : '' }}" id="employees" data-admin-panel="employees" aria-label="Pegawai">
+    <div class="admin-hero">
+        <div>
+            <p class="admin-date">{{ $employeeRows->count() }} pegawai · {{ $employeeUnitCount }} unit kerja</p>
+            <h1>Pegawai</h1>
+        </div>
     </div>
-    @if($attendanceRows->hasPages())<div class="pagination">{{ $attendanceRows->links() }}</div>@endif
+
+    <article class="admin-card admin-directory-card">
+        <div class="admin-directory-toolbar">
+            <input class="admin-directory-search" id="admin-employee-search" type="search" placeholder="Cari nama atau NIP" aria-label="Cari pegawai" autocomplete="off">
+            <div class="admin-directory-filter" id="admin-employee-filter" role="group" aria-label="Filter status pegawai">
+                <button type="button" data-filter="all" aria-pressed="true">Semua</button>
+                <button type="button" data-filter="ok" aria-pressed="false">Tepat</button>
+                <button type="button" data-filter="late" aria-pressed="false">Terlambat</button>
+                <button type="button" data-filter="leave" aria-pressed="false">Izin</button>
+                <button type="button" data-filter="none" aria-pressed="false">Belum</button>
+            </div>
+        </div>
+        <p class="admin-directory-count" id="admin-employee-count">{{ $employeeRows->count() }} pegawai ditampilkan</p>
+        <div class="admin-directory-table-wrap">
+            <table class="admin-directory-table">
+                <thead><tr><th>Pegawai</th><th>Masuk</th><th>Status</th><th>Unit</th><th>Lokasi</th></tr></thead>
+                <tbody id="admin-employee-body">
+                @forelse($employeeRows as $row)
+                    @php
+                        $user = $row['user'];
+                        $employeeId = (string) $user->employee_id;
+                        $employeeName = trim((string) $user->name);
+                        $nameParts = preg_split('/\s+/', $employeeName, -1, PREG_SPLIT_NO_EMPTY);
+                        $initials = collect($nameParts)->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode('');
+                        $hasApprovedLeave = in_array($employeeId, $approvedLeaveEmployeeIds, true);
+                        $employeeFilter = $hasApprovedLeave ? 'leave' : ($row['arrival'] === 'late' ? 'late' : ($row['arrival'] === 'none' ? 'none' : 'ok'));
+                        $lateFrom = $date->copy()->setTimeFromTimeString($schedule['start'] ?? config('attendance.default_clock_in'));
+                        $lateMinutes = $employeeFilter === 'late' && $row['check_in']?->logged_at ? $lateFrom->diffInMinutes($row['check_in']->logged_at) : 0;
+                    @endphp
+                    <tr data-admin-employee data-name="{{ strtolower($employeeName) }}" data-employee-id="{{ strtolower($employeeId) }}" data-status="{{ $employeeFilter }}">
+                        <td><div class="admin-person"><span class="admin-avatar" aria-hidden="true">{{ strtoupper($initials ?: '—') }}</span><div><b>{{ $employeeName }}</b><span>{{ $employeeId }}</span></div></div></td>
+                        <td class="{{ $row['check_in'] ? '' : 'muted' }}">{{ $row['check_in']?->logged_at?->format('H.i') ?: '—' }}</td>
+                        <td>
+                            @if($employeeFilter === 'leave')
+                                <span class="admin-directory-status admin-directory-status-leave">Izin</span>
+                            @elseif($employeeFilter === 'late')
+                                <span class="admin-directory-status admin-directory-status-late">+{{ $lateMinutes }} mnt</span>
+                            @elseif($employeeFilter === 'none')
+                                <span class="admin-directory-status admin-directory-status-none">Belum absen</span>
+                            @else
+                                <span class="admin-directory-status admin-directory-status-ok">Tepat waktu</span>
+                            @endif
+                        </td>
+                        <td class="muted">{{ $user->department ?: '—' }}</td>
+                        <td class="muted">{{ $row['office_name'] }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5" class="admin-directory-empty">Tidak ada pegawai yang cocok.</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+            <p class="admin-directory-empty" id="admin-employee-empty" hidden>Tidak ada pegawai yang cocok.</p>
+        </div>
+    </article>
+</section>
+@endif
+
+@if(($activeAdminTab ?? 'summary') === 'approvals')
+<section class="admin-panel {{ ($activeAdminTab ?? 'summary') === 'approvals' ? 'is-active' : '' }}" id="approvals" data-admin-panel="approvals" aria-label="Persetujuan">
+    <div class="admin-hero">
+        <div>
+            <p class="admin-date">{{ $pendingCount ? $pendingCount . ' pengajuan menunggu tinjauan Anda' : 'Tidak ada antrean' }}</p>
+            <h1>Persetujuan</h1>
+        </div>
+    </div>
+
+    <article class="admin-card admin-approval-card">
+        @php
+            $approvalTabs = [
+                ['key' => '', 'label' => 'Semua', 'count' => $approvalCounts['all'] ?? $pendingCount],
+                ['key' => 'ATTENDANCE_ERROR', 'label' => 'Koreksi absensi', 'count' => $approvalCounts['ATTENDANCE_ERROR'] ?? 0],
+                ['key' => 'OVERNIGHT', 'label' => 'Lintas hari', 'count' => $approvalCounts['OVERNIGHT'] ?? 0],
+                ['key' => 'SAKIT', 'label' => 'Izin', 'count' => $approvalCounts['SAKIT'] ?? 0],
+                ['key' => 'CUTI', 'label' => 'Cuti', 'count' => $approvalCounts['CUTI'] ?? 0],
+                ['key' => 'DINAS_LUAR', 'label' => 'Dinas', 'count' => $approvalCounts['DINAS_LUAR'] ?? 0],
+            ];
+        @endphp
+        <div class="admin-approval-toolbar">
+            <div class="admin-directory-filter admin-approval-filter" role="tablist" aria-label="Kategori pengajuan">
+                @foreach($approvalTabs as $tab)
+                    <a class="{{ ($approvalType ?? '') === $tab['key'] ? 'is-active' : '' }}" href="{{ $tab['key'] ? route('admin.approvals', ['approval_type' => $tab['key']]) : route('admin.approvals') }}" role="tab" aria-selected="{{ ($approvalType ?? '') === $tab['key'] ? 'true' : 'false' }}">
+                        {{ $tab['label'] }}
+                        @if($tab['count'] > 0)<span class="approval-tab-count">{{ $tab['count'] }}</span>@endif
+                    </a>
+                @endforeach
+            </div>
+        </div>
+        <div class="admin-approval-list">
+        @forelse($requests as $item)
+            @php
+                $approvalName = trim((string) $item->employee_name);
+                $approvalParts = preg_split('/\s+/', $approvalName, -1, PREG_SPLIT_NO_EMPTY);
+                $approvalInitials = collect($approvalParts)->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode('');
+                $approvalType = $requestLabel($item->request_type);
+                $approvalReason = trim((string) ($item->reason ?: 'Menunggu pemeriksaan admin'));
+            @endphp
+            <div class="admin-approval-row">
+                <span class="admin-avatar" aria-hidden="true">{{ strtoupper($approvalInitials ?: '—') }}</span>
+                <div class="admin-approval-copy"><b>{{ $approvalName }} · {{ $approvalType }}</b><span>{{ $item->attendance_date?->locale('id')->translatedFormat('d M Y') }} · {{ $approvalReason }}</span></div>
+                <div class="admin-approval-actions">
+                    <form method="post" action="{{ route('admin.requests.reject', $item) }}">@csrf<input type="hidden" name="admin_note" value="Ditolak dari halaman persetujuan"><button class="admin-approval-reject" type="submit" aria-label="Tolak {{ $approvalType }} {{ $approvalName }}">×</button></form>
+                    <form method="post" action="{{ route('admin.requests.approve', $item) }}">@csrf<button class="admin-approval-approve" type="submit">Setujui</button></form>
+                </div>
+            </div>
+        @empty
+            <p class="admin-approval-empty">Semua pengajuan sudah ditinjau.</p>
+        @endforelse
+        </div>
+    </article>
+    @if($requests->hasPages())<div class="pagination">{{ $requests->links() }}</div>@endif
+</section>
+@endif
 </section>
 
-<section class="card" id="requests"><div class="card-top"><div><span class="eyebrow">PENGAJUAN</span><h2>Menunggu persetujuan</h2></div><a href="{{ route('admin.imports.create') }}" class="button button-ghost">Import data</a></div>
-    <form class="filter-bar request-filter-bar" method="get"><input type="hidden" name="date" value="{{ $date->toDateString() }}"><input name="search" value="{{ request('search') }}" placeholder="Cari nama, ID, atau alasan"><select name="type"><option value="">Semua jenis</option><option value="ATTENDANCE_ERROR" @selected(request('type') === 'ATTENDANCE_ERROR')>Koreksi absensi</option><option value="OVERNIGHT" @selected(request('type') === 'OVERNIGHT')>Lintas hari</option><option value="SAKIT" @selected(request('type') === 'SAKIT')>Izin sakit</option><option value="DINAS_LUAR" @selected(request('type') === 'DINAS_LUAR')>Dinas</option></select><label>Tgl absensi<input type="date" name="attendance_date" value="{{ request('attendance_date') }}"></label><label>Tgl diajukan<input type="date" name="submitted_date" value="{{ request('submitted_date') }}"></label><button class="button button-secondary" type="submit">Terapkan filter</button></form>
-    <div class="request-list">
-    @forelse($requests as $item)
-        <article class="request-item"><div class="card-top"><div><h3>{{ $item->employee_name }}</h3><p class="muted">{{ $item->employee_id }} · {{ $item->attendance_date->format('d/m/Y') }} · {{ $item->request_type === 'ATTENDANCE_ERROR' ? 'Koreksi ' . ($item->correction_action ?: 'absensi') : $item->request_type }}</p></div><span class="status status-pending">Menunggu</span></div><p>{{ $item->reason ?: 'Tidak ada alasan.' }}</p><div class="request-actions"><form method="post" action="{{ route('admin.requests.approve', $item) }}">@csrf<button class="button button-primary" type="submit">Setujui</button></form><form method="post" action="{{ route('admin.requests.reject', $item) }}">@csrf<input name="admin_note" placeholder="Alasan penolakan" required><button class="button button-danger" type="submit">Tolak</button></form></div></article>
-    @empty
-        <div class="empty-state">Tidak ada pengajuan yang sesuai filter.</div>
-    @endforelse
-    </div>
-    <div class="pagination">{{ $requests->links() }}</div>
-</section>
-<section class="card sampling-card" id="sampling">
-    <div class="card-top"><div><span class="eyebrow">KOREKSI KOORDINAT</span><h2>Rekap sampling koordinat kantor</h2><p class="muted">Menggabungkan koordinat dari absensi historis dan GeofenceLogs. Rekomendasi tetap perlu diverifikasi admin sebelum titik resmi diubah.</p></div><span class="date-chip">{{ $samplingRows->total() }} kantor</span></div>
-    <form class="report-filter-bar sampling-filter-bar" method="get">
-        <input name="sampling_search" value="{{ request('sampling_search') }}" placeholder="Cari nama kantor...">
-        <select name="sampling_status"><option value="">Semua status</option><option value="Kandidat koordinat" @selected(request('sampling_status') === 'Kandidat koordinat')>Kandidat koordinat</option><option value="Perlu verifikasi" @selected(request('sampling_status') === 'Perlu verifikasi')>Perlu verifikasi</option><option value="Data belum cukup" @selected(request('sampling_status') === 'Data belum cukup')>Data belum cukup</option><option value="Sesuai" @selected(request('sampling_status') === 'Sesuai')>Sesuai</option></select>
-        <button class="button button-secondary" type="submit">Terapkan</button>
-    </form>
-    <div class="table-wrap sampling-table-wrap">
-        <table class="sampling-table">
-            <thead><tr><th>Kantor</th><th>Koordinat resmi</th><th>Rekomendasi</th><th>Selisih</th><th>Sampel / pegawai</th><th>Cluster</th><th>Sebaran</th><th>Status</th></tr></thead>
-            <tbody>
-            @forelse($samplingRows as $row)
-                <tr>
-                    <td><strong>{{ $row['office_name'] }}</strong><small>Terakhir {{ $row['sampled_at']?->format('d/m/Y H:i:s') ?: '—' }}</small></td>
-                    <td>{{ $row['official_latitude'] !== null ? number_format((float) $row['official_latitude'], 6, '.', '') . ', ' . number_format((float) $row['official_longitude'], 6, '.', '') : '—' }}</td>
-                    <td><a class="location-link" href="https://www.google.com/maps?q={{ $row['recommended_latitude'] }},{{ $row['recommended_longitude'] }}" target="_blank" rel="noopener">{{ number_format($row['recommended_latitude'], 6, '.', '') }}, {{ number_format($row['recommended_longitude'], 6, '.', '') }} ↗</a></td>
-                    <td><strong>{{ $row['difference_m'] !== null ? number_format($row['difference_m'], 0, ',', '.') . ' m' : '—' }}</strong></td>
-                    <td>{{ $row['sample_count'] }} / {{ $row['employee_count'] }}<small>di luar radius: {{ $row['outside_radius_count'] }}</small></td>
-                    <td>{{ $row['cluster_sample_count'] }} sampel / {{ $row['cluster_employee_count'] }} pegawai<small>di luar cluster: {{ $row['outlier_count'] }}</small></td>
-                    <td>{{ number_format($row['spread_m'], 0, ',', '.') }} m</td>
-                    <td><span class="status {{ $row['status'] === 'Kandidat koordinat' ? 'status-approved' : ($row['status'] === 'Sesuai' ? 'status-info' : 'status-pending') }}">{{ $row['status'] }}</span></td>
-                </tr>
-            @empty
-                <tr><td colspan="8" class="empty-state">Belum ada koordinat yang bisa direkap.</td></tr>
-            @endforelse
-            </tbody>
-        </table>
-    </div>
-    @if($samplingRows->hasPages())<div class="pagination">{{ $samplingRows->links() }}</div>@endif
-</section>
-<section class="card"><div class="card-top"><h2>Log lokasi terbaru</h2><span class="muted">20 terakhir</span></div><div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Pegawai</th><th>Aksi</th><th>Kantor</th><th>Jarak</th><th>Status</th></tr></thead><tbody>@forelse($geofenceLogs as $log)<tr><td>{{ $log->logged_at->format('d/m/Y H:i:s') }}</td><td>{{ $log->employee_id }}</td><td>{{ $log->expected_action }}</td><td>{{ $log->office_name ?: 'Belum terpetakan' }}</td><td>{{ $log->distance_m ? number_format($log->distance_m, 1, ',', '.') . ' m' : '—' }}</td><td>{{ $log->status }}</td></tr>@empty<tr><td colspan="6" class="muted">Belum ada log.</td></tr>@endforelse</tbody></table></div></section>
-</section>
+<script>
+(() => {
+    const search = document.querySelector('#admin-employee-search');
+    const filter = document.querySelector('#admin-employee-filter');
+    const count = document.querySelector('#admin-employee-count');
+    const empty = document.querySelector('#admin-employee-empty');
+    const rows = [...document.querySelectorAll('[data-admin-employee]')];
+    let activeFilter = 'all';
+
+    const renderEmployees = () => {
+        const query = search?.value.trim().toLowerCase() || '';
+        let visible = 0;
+        rows.forEach((row) => {
+            const matchesQuery = !query || `${row.dataset.name} ${row.dataset.employeeId}`.includes(query);
+            const matchesFilter = activeFilter === 'all' || row.dataset.status === activeFilter;
+            const show = matchesQuery && matchesFilter;
+            row.hidden = !show;
+            if (show) visible += 1;
+        });
+        if (count) count.textContent = `${visible} pegawai ditampilkan`;
+        if (empty) empty.hidden = visible > 0;
+    };
+
+    search?.addEventListener('input', renderEmployees);
+    filter?.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-filter]');
+        if (!button) return;
+        activeFilter = button.dataset.filter;
+        filter.querySelectorAll('button').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+        renderEmployees();
+    });
+})();
+</script>
 @endsection

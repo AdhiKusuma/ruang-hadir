@@ -19,6 +19,38 @@ class AuthController extends Controller
         return view('auth.login');
     }
 
+    public function identify(Request $request): JsonResponse
+    {
+        $payload = $request->validate([
+            'employee_id' => ['required', 'string', 'max:80'],
+        ]);
+
+        $employeeId = strtoupper(trim($payload['employee_id']));
+        if (mb_strlen($employeeId) < 3) {
+            return response()->json(['status' => 'pending']);
+        }
+
+        $user = \App\Models\User::query()
+            ->where('employee_id', $employeeId)
+            ->where('active', true)
+            ->first(['role']);
+
+        if (!$user) {
+            return response()->json([
+                'status' => 'unverified',
+                'label' => 'Akun belum terverifikasi',
+            ]);
+        }
+
+        $role = $user->isAdmin() ? 'admin' : 'employee';
+
+        return response()->json([
+            'status' => 'recognized',
+            'role' => $role,
+            'label' => $role === 'admin' ? 'Masuk sebagai Administrator' : 'Masuk sebagai Pegawai',
+        ]);
+    }
+
     public function confirmation(): View|RedirectResponse
     {
         if (!Auth::check()) return redirect()->route('login');
@@ -26,11 +58,50 @@ class AuthController extends Controller
         $now = now(config('attendance.timezone'));
         $hour = (int) $now->format('G');
         $greeting = $hour < 11 ? 'Selamat pagi.' : ($hour < 15 ? 'Selamat siang.' : ($hour < 18 ? 'Selamat sore.' : 'Selamat malam.'));
+        $twoFactorPending = Auth::user()->isAdmin() && request()->session()->get('admin_2fa_pending') === true;
 
         return view('auth.confirmation', [
             'greeting' => $greeting,
             'sessionTime' => $now->format('H.i'),
+            'twoFactorPending' => $twoFactorPending,
+            'demoCode' => $twoFactorPending && app()->environment('local') ? config('auth.admin_2fa_code') : null,
         ]);
+    }
+
+    public function verifyConfirmation(Request $request): RedirectResponse
+    {
+        if (!Auth::check()) return redirect()->route('login');
+        if (!Auth::user()->isAdmin() || $request->session()->get('admin_2fa_pending') !== true) {
+            return redirect()->route(Auth::user()->isAdmin() ? 'admin.dashboard' : 'employee.dashboard');
+        }
+
+        $digits = array_map('strval', (array) $request->input('otp', []));
+        $code = implode('', array_slice($digits, 0, 6));
+        if (!preg_match('/^\d{6}$/', $code)) {
+            return back()->withErrors(['otp' => 'Lengkapi 6 digit kode.'])->withInput();
+        }
+
+        $expected = (string) $request->session()->get('admin_2fa_code', config('auth.admin_2fa_code'));
+        if ($expected === '' || !hash_equals($expected, $code)) {
+            return back()->withErrors(['otp' => 'Kode tidak cocok. Coba lagi.'])->withInput();
+        }
+
+        $request->session()->forget(['admin_2fa_pending', 'admin_2fa_code']);
+        $request->session()->regenerate();
+
+        return redirect()->route('login.confirmation');
+    }
+
+    public function resendConfirmationCode(Request $request): RedirectResponse
+    {
+        if (!Auth::check()) return redirect()->route('login');
+        if (!Auth::user()->isAdmin() || $request->session()->get('admin_2fa_pending') !== true) {
+            return redirect()->route(Auth::user()->isAdmin() ? 'admin.dashboard' : 'employee.dashboard');
+        }
+
+        $request->session()->put('admin_2fa_code', config('auth.admin_2fa_code'));
+
+        return back()->with('two_factor_status', 'Kode verifikasi sudah dikirim ulang.');
     }
 
     public function store(Request $request): RedirectResponse
@@ -43,7 +114,6 @@ class AuthController extends Controller
 
         $employeeId = strtoupper(trim($credentials['employee_id']));
         $loginType = $credentials['login_type'] ?? 'employee';
-
         $user = \App\Models\User::query()
             ->where('employee_id', $employeeId)
             ->where('active', true)
@@ -91,6 +161,7 @@ class AuthController extends Controller
         }
 
         $request->session()->regenerate();
+        $this->beginAdminTwoFactor($request);
 
         return redirect()->route('login.confirmation');
     }
@@ -114,6 +185,7 @@ class AuthController extends Controller
         $user = $passkeys->login($request, $payload);
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
+        $this->beginAdminTwoFactor($request);
 
         return response()->json([
             'success' => true,
@@ -160,5 +232,17 @@ class AuthController extends Controller
 
         $digest = base64_encode(hash('sha256', $parts[1] . ':' . $candidate, true));
         return hash_equals($parts[2], $digest);
+    }
+
+    private function beginAdminTwoFactor(Request $request): void
+    {
+        if (Auth::user()?->isAdmin()) {
+            $request->session()->put([
+                'admin_2fa_pending' => true,
+                'admin_2fa_code' => config('auth.admin_2fa_code'),
+            ]);
+        } else {
+            $request->session()->forget(['admin_2fa_pending', 'admin_2fa_code']);
+        }
     }
 }

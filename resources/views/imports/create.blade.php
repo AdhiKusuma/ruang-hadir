@@ -1,16 +1,90 @@
 @extends('layouts.app', ['title' => 'Import data · Ruang Hadir'])
 
 @section('content')
-<section class="page-heading"><div><span class="eyebrow">MIGRASI DATA</span><h1>Import dari Excel.</h1><p class="muted">Pilih satu sheet dari workbook. Import aman diulang karena data yang sama diperbarui, bukan digandakan.</p></div></section>
-<section class="grid-2">
-    <div class="card"><h2>Upload workbook</h2><form method="post" action="{{ route('admin.imports.store') }}" enctype="multipart/form-data" class="stack-lg">@csrf<label>Jenis data<select name="dataset" required><option value="attendance">Attendance</option><option value="employees">Employees / Pegawai</option><option value="branch_map">BranchMap / penempatan pegawai</option><option value="offices">OfficeLocations / kantor</option><option value="geofence_logs">GeofenceLogs / riwayat lokasi</option><option value="attendance_requests">OvernightRequests / pengajuan</option><option value="pin_reset_requests">PinResetRequests</option><option value="admins">Admins</option><option value="settings">Config / pengaturan</option></select></label><label>Nama sheet <span class="muted">(opsional, otomatis jika kosong)</span><input name="sheet_name" placeholder="Contoh: Attendance"></label><label>File Excel/CSV<input type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required></label><button class="button button-primary" type="submit">Mulai import</button></form></div>
-    <div class="card"><h2>Aturan import</h2><ul class="clean-list"><li>Attendance memakai kunci unik <strong>tanggal + ID pegawai + action</strong>.</li><li>Sumber <strong>attendance-error-approved</strong> tetap diprioritaskan.</li><li>OfficeLocations, Employees, BranchMap, GeofenceLogs, pengajuan, Admins, dan Config dapat diimpor terpisah.</li><li>PIN disimpan sebagai hash. Hash PIN lama dari spreadsheet dapat dipakai sekali lalu dimigrasikan ke hash Laravel.</li><li>Kesalahan per baris dicatat pada riwayat batch import.</li></ul><p class="muted">Untuk workbook `absen.xlsx`, import yang disarankan: Employees, BranchMap, OfficeLocations, lalu Attendance. Sheet lain dapat diimpor jika riwayatnya juga diperlukan.</p></div>
+<section class="admin-screen import-screen">
+    <div class="admin-hero">
+        <div>
+            <p class="admin-date">Migrasi data terkontrol · Excel atau CSV</p>
+            <h1>Import data</h1>
+        </div>
+    </div>
+
+    <div class="import-admin-grid">
+        <section class="admin-card import-upload-card">
+            <div class="admin-card-heading">
+                <div><span class="eyebrow">UNGGAH DATA</span><h2>Mulai import</h2></div>
+                <span>CSV / Excel</span>
+            </div>
+            <p class="admin-card-description">Pilih jenis data dan sheet yang ingin dimasukkan. Data yang sama akan diperbarui, bukan digandakan.</p>
+            <form method="post" action="{{ route('admin.imports.store') }}" enctype="multipart/form-data" class="admin-import-form">
+                @csrf
+                <label>Jenis data
+                    <select name="dataset" required>
+                        <option value="attendance">Attendance</option>
+                        <option value="employees">Employees / Pegawai</option>
+                        <option value="branch_map">BranchMap / penempatan pegawai</option>
+                        <option value="offices">OfficeLocations / kantor</option>
+                        <option value="geofence_logs">GeofenceLogs / riwayat lokasi</option>
+                        <option value="attendance_requests">OvernightRequests / pengajuan</option>
+                        <option value="pin_reset_requests">PinResetRequests</option>
+                        <option value="admins">Admins</option>
+                        <option value="settings">Config / pengaturan</option>
+                    </select>
+                </label>
+                <label>Nama sheet <span class="muted">(opsional)</span>
+                    <input name="sheet_name" placeholder="Otomatis jika kosong">
+                </label>
+                <label>File Excel atau CSV
+                    <input class="admin-file-input" type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required>
+                </label>
+                <button class="admin-import-button" type="submit">Mulai import</button>
+            </form>
+        </section>
+
+        <section class="admin-card import-guide-card">
+            <div class="admin-card-heading">
+                <div><span class="eyebrow">PANDUAN</span><h2>Urutan yang disarankan</h2></div>
+            </div>
+            <div class="admin-import-steps">
+                <div><span>01</span><div><strong>Employees</strong><p>Pastikan data pegawai dan branch sudah tersedia.</p></div></div>
+                <div><span>02</span><div><strong>BranchMap</strong><p>Hubungkan pegawai dengan penempatan cabangnya.</p></div></div>
+                <div><span>03</span><div><strong>OfficeLocations</strong><p>Isi koordinat kantor, radius, dan status aktif.</p></div></div>
+                <div><span>04</span><div><strong>Attendance</strong><p>Masukkan riwayat absensi setelah master siap.</p></div></div>
+            </div>
+            <p class="admin-import-note">PIN disimpan sebagai hash. Kesalahan per baris akan dicatat pada riwayat batch import.</p>
+        </section>
+    </div>
+
+    @if(session('import_batch'))
+        @php($batch = session('import_batch'))
+        <section class="admin-card import-result-card">
+            <div class="admin-card-heading"><div><span class="eyebrow">HASIL TERAKHIR</span><h2>Import selesai</h2></div><span>{{ $batch->filename }}</span></div>
+            <div class="admin-import-result-grid">
+                <div><span>Dibaca</span><strong>{{ $batch->rows_read }}</strong></div>
+                <div><span>Baru</span><strong>{{ $batch->rows_inserted }}</strong></div>
+                <div><span>Diperbarui</span><strong>{{ $batch->rows_updated }}</strong></div>
+                <div><span>Error</span><strong>{{ $batch->rows_skipped + $batch->error_count }}</strong></div>
+            </div>
+            @if($batch->errors)
+                <details class="admin-import-errors"><summary>Lihat pesan baris</summary><ul>@foreach($batch->errors as $error)<li>{{ $error }}</li>@endforeach</ul></details>
+            @endif
+        </section>
+    @endif
+
+    @if(isset($batches) && $batches->isNotEmpty())
+        <section class="admin-card import-history-card">
+            <div class="admin-card-heading"><div><span class="eyebrow">RIWAYAT</span><h2>Import terbaru</h2></div><span>{{ $batches->count() }} batch</span></div>
+            <div class="admin-import-history">
+                @foreach($batches as $item)
+                    <div class="admin-import-history-row">
+                        <span class="admin-import-history-icon">↗</span>
+                        <div><strong>{{ $item->dataset }}</strong><span>{{ $item->filename }} · {{ $item->finished_at?->format('d/m/Y H.i') ?: 'Berjalan/gagal' }}</span></div>
+                        <div class="admin-import-history-stats"><span>{{ $item->rows_read }} dibaca</span><b>{{ $item->rows_inserted }} baru · {{ $item->rows_updated }} diperbarui</b></div>
+                        <span class="status {{ $item->error_count ? 'status-pending' : 'status-approved' }}">{{ $item->error_count ? $item->error_count . ' error' : 'Selesai' }}</span>
+                    </div>
+                @endforeach
+            </div>
+        </section>
+    @endif
 </section>
-@if(session('import_batch'))
-    @php($batch = session('import_batch'))
-    <section class="card"><h2>Hasil import</h2><div class="metric-grid compact"><div class="metric"><span>Dibaca</span><strong>{{ $batch->rows_read }}</strong></div><div class="metric"><span>Baru</span><strong>{{ $batch->rows_inserted }}</strong></div><div class="metric"><span>Di-update</span><strong>{{ $batch->rows_updated }}</strong></div><div class="metric"><span>Dilewati/error</span><strong>{{ $batch->rows_skipped + $batch->error_count }}</strong></div></div>@if($batch->errors)<details><summary>Lihat pesan baris</summary><ul>@foreach($batch->errors as $error)<li>{{ $error }}</li>@endforeach</ul></details>@endif</section>
-@endif
-@if(isset($batches) && $batches->isNotEmpty())
-<section class="card"><div class="card-top"><h2>Riwayat import</h2><span class="muted">10 batch terakhir</span></div><div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Dataset</th><th>File</th><th>Dibaca</th><th>Baru</th><th>Di-update</th><th>Error</th></tr></thead><tbody>@foreach($batches as $item)<tr><td>{{ $item->finished_at?->format('d/m/Y H:i') ?: 'Berjalan/gagal' }}</td><td>{{ $item->dataset }}</td><td>{{ $item->filename }}</td><td>{{ $item->rows_read }}</td><td>{{ $item->rows_inserted }}</td><td>{{ $item->rows_updated }}</td><td>{{ $item->error_count }}</td></tr>@endforeach</tbody></table></div></section>
-@endif
 @endsection

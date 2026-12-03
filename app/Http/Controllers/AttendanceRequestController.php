@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendanceRequest;
+use App\Services\AttendanceFactService;
 use App\Services\AttendanceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -10,7 +11,10 @@ use Throwable;
 
 class AttendanceRequestController extends Controller
 {
-    public function __construct(private readonly AttendanceService $attendance)
+    public function __construct(
+        private readonly AttendanceService $attendance,
+        private readonly AttendanceFactService $facts,
+    )
     {
     }
 
@@ -28,6 +32,9 @@ class AttendanceRequestController extends Controller
                 'reviewed_at' => now(config('attendance.timezone')),
                 'reviewed_by' => $request->user()->id,
             ]);
+            if ($attendanceRequest->request_type !== 'ATTENDANCE_ERROR') {
+                $this->facts->refreshEmployeeDateSafely($attendanceRequest->employee_id, $attendanceRequest->attendance_date);
+            }
         } catch (Throwable $error) {
             return back()->withErrors(['request' => $error->getMessage()]);
         }

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 
 class AttendanceRequest extends Model
 {
@@ -23,6 +24,16 @@ class AttendanceRequest extends Model
             'attendance_date' => 'date:Y-m-d',
             'reviewed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Application-level row-level security for request history.
+     */
+    public function scopeVisibleTo(Builder $query, User $viewer): Builder
+    {
+        return $viewer->isAdmin()
+            ? $query
+            : $query->where('employee_id', $viewer->employee_id);
     }
 
     public function reviewer()

@@ -14,7 +14,10 @@ use RuntimeException;
 
 class AttendanceService
 {
-    public function __construct(private readonly OfficeResolver $offices)
+    public function __construct(
+        private readonly OfficeResolver $offices,
+        private readonly AttendanceFactService $facts,
+    )
     {
     }
 
@@ -22,7 +25,7 @@ class AttendanceService
     {
         $rows = Attendance::query()
             ->where('employee_id', $user->employee_id)
-            ->whereDate('attendance_date', $date->toDateString())
+            ->where('attendance_date', $date->toDateString())
             ->orderBy('logged_at')
             ->get()
             ->keyBy('action');
@@ -80,7 +83,7 @@ class AttendanceService
         }
 
         $existing = Attendance::query()
-            ->whereDate('attendance_date', $now->toDateString())
+            ->where('attendance_date', $now->toDateString())
             ->where('employee_id', $user->employee_id)
             ->where('action', $action)
             ->first();
@@ -90,7 +93,7 @@ class AttendanceService
         }
 
         try {
-            return Attendance::create([
+            $created = Attendance::create([
                 'attendance_date' => $now->toDateString(),
                 'logged_at' => $now,
                 'employee_id' => $user->employee_id,
@@ -110,6 +113,9 @@ class AttendanceService
                 'distance_m' => $distance,
                 'geofence_status' => $status,
             ]);
+            $this->facts->refreshEmployeeDateSafely($user->employee_id, $now);
+
+            return $created;
         } catch (UniqueConstraintViolationException) {
             throw new RuntimeException('Absensi ini baru saja tercatat di perangkat lain. Muat ulang halaman.');
         }
@@ -141,12 +147,14 @@ class AttendanceService
                 $this->upsertCorrection($request, 'CHECK_OUT', $time, $existingOut);
             }
         });
+
+        $this->facts->refreshEmployeeDateSafely($request->employee_id, $request->attendance_date);
     }
 
     public function upsertImported(array $data): string
     {
         $key = Attendance::query()
-            ->whereDate('attendance_date', $data['attendance_date'])
+            ->where('attendance_date', $data['attendance_date'])
             ->where('employee_id', $data['employee_id'])
             ->where('action', $data['action']);
         $existing = $key->orderByDesc('id')->first();
@@ -205,7 +213,7 @@ class AttendanceService
     private function upsertCorrection(AttendanceRequest $request, string $action, string $time, ?Attendance $current): void
     {
         $existingRows = Attendance::query()
-            ->whereDate('attendance_date', $request->attendance_date)
+            ->where('attendance_date', $request->attendance_date->toDateString())
             ->where('employee_id', $request->employee_id)
             ->where('action', $action)
             ->lockForUpdate()
@@ -242,7 +250,7 @@ class AttendanceService
     private function findAttendance(string $employeeId, $date, string $action): ?Attendance
     {
         return Attendance::query()
-            ->whereDate('attendance_date', $date)
+            ->where('attendance_date', $date instanceof Carbon ? $date->toDateString() : $date)
             ->where('employee_id', $employeeId)
             ->where('action', $action)
             ->first();

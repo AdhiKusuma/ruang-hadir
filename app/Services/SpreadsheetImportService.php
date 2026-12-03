@@ -8,10 +8,12 @@ use App\Models\ImportBatch;
 use App\Models\Office;
 use App\Models\PinResetRequest;
 use App\Models\Setting;
+use App\Services\AttendanceFactService;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\IReader;
@@ -23,7 +25,10 @@ class SpreadsheetImportService
     /** @var array<string, string> */
     private array $pinHashCache = [];
 
-    public function __construct(private readonly AttendanceService $attendance)
+    public function __construct(
+        private readonly AttendanceService $attendance,
+        private readonly AttendanceFactService $facts,
+    )
     {
     }
 
@@ -40,6 +45,7 @@ class SpreadsheetImportService
         ]);
 
         $stats = ['rows_read' => 0, 'rows_inserted' => 0, 'rows_updated' => 0, 'rows_skipped' => 0, 'error_count' => 0, 'errors' => []];
+        $affectedDates = [];
 
         try {
             $sheet = $this->loadSheet($path, $dataset, $sheetName);
@@ -57,7 +63,7 @@ class SpreadsheetImportService
                 ];
             }
 
-            DB::transaction(function () use (&$stats, $rows, $headerIndex, $headers, $dataset) {
+            DB::transaction(function () use (&$stats, &$affectedDates, $rows, $headerIndex, $headers, $dataset) {
                 foreach (array_slice($rows, $headerIndex + 1) as $rowNumber => $row) {
                     if ($this->isBlankRow($row)) continue;
                     if (++$stats['rows_read'] > config('attendance.max_import_rows')) {
@@ -78,6 +84,11 @@ class SpreadsheetImportService
                             'settings' => $this->importSetting($data),
                             default => throw new \RuntimeException('Dataset import tidak didukung.'),
                         };
+                        if ($dataset === 'attendance') {
+                            $affectedDates[] = $this->dateTime($data['date_key'] ?? $data['attendance_date'] ?? $data['logged_at'] ?? null)->toDateString();
+                        } elseif ($dataset === 'attendance_requests') {
+                            $affectedDates[] = $this->dateTime($data['attendance_date'] ?? $data['date_key'] ?? null)->toDateString();
+                        }
                         $stats[$result === 'inserted' ? 'rows_inserted' : ($result === 'updated' ? 'rows_updated' : 'rows_skipped')]++;
                     } catch (\Throwable $error) {
                         $stats['error_count']++;
@@ -85,6 +96,12 @@ class SpreadsheetImportService
                     }
                 }
             });
+            if ($affectedDates !== []) {
+                $this->facts->refreshDatesSafely($affectedDates);
+            }
+            if (in_array($dataset, ['offices', 'attendance', 'geofence_logs'], true)) {
+                Cache::forget('admin:sampling-rows:v1');
+            }
         } catch (\Throwable $error) {
             $stats['error_count']++;
             $stats['errors'][] = $error->getMessage();

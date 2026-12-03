@@ -29,7 +29,7 @@ class EmployeeController extends Controller
             'radius' => config('attendance.default_radius_m'),
             'officeName' => $request->user()->branch ?: 'Kantor belum dipetakan',
             'history' => Attendance::query()
-                ->where('employee_id', $request->user()->employee_id)
+                ->visibleTo($request->user())
                 ->whereBetween('attendance_date', [
                     $date->copy()->subDays(60)->toDateString(),
                     $date->toDateString(),
@@ -38,7 +38,7 @@ class EmployeeController extends Controller
                 ->orderBy('action')
                 ->get(),
             'requests' => AttendanceRequest::query()
-                ->where('employee_id', $request->user()->employee_id)
+                ->visibleTo($request->user())
                 ->latest('submitted_at')
                 ->limit(10)
                 ->get(),

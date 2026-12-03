@@ -12,6 +12,10 @@ class EnsureAdmin
     {
         abort_unless($request->user()?->isAdmin(), 403, 'Akses admin diperlukan.');
 
+        if ($request->session()->get('admin_2fa_pending') === true) {
+            return redirect()->route('login.confirmation');
+        }
+
         return $next($request);
     }
 }

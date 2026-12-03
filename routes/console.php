@@ -2,7 +2,10 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 use App\Models\Attendance;
+use App\Services\AttendanceFactService;
+use Carbon\Carbon;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 
@@ -40,3 +43,27 @@ Artisan::command('ruang:duplicates', function () {
     $this->info('Kunci duplikat: ' . $duplicates->count());
     $this->line('Database memakai unique key tanggal + employee_id + action untuk data baru.');
 })->purpose('Check duplicate attendance keys before a migration or cleanup');
+
+Artisan::command('ruang:olap:refresh {--date=} {--from=} {--to=}', function (AttendanceFactService $facts) {
+    $timezone = config('attendance.timezone');
+    $dateOption = $this->option('date');
+
+    if ($dateOption) {
+        $date = Carbon::parse($dateOption, $timezone);
+        $count = $facts->refreshDate($date);
+        $this->info('Fact absensi diperbarui untuk ' . $date->toDateString() . ': ' . $count . ' baris.');
+        return;
+    }
+
+    $from = $this->option('from') ?: Attendance::query()->min('attendance_date') ?: now($timezone)->toDateString();
+    $to = $this->option('to') ?: now($timezone)->toDateString();
+    $fromDate = Carbon::parse($from, $timezone);
+    $toDate = Carbon::parse($to, $timezone);
+    $this->info('Membangun fact absensi dari ' . $fromDate->toDateString() . ' sampai ' . $toDate->toDateString() . '...');
+    $count = $facts->refreshRange($fromDate, $toDate);
+    $this->info('Fact absensi selesai: ' . $count . ' baris diproses.');
+})->purpose('Build or refresh the attendance OLAP read model');
+
+Schedule::command('ruang:olap:refresh --date=today')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();

@@ -21,9 +21,12 @@
                 </a>
                 <nav class="tabs" aria-label="Navigasi utama">
                     @if(auth()->user()->isAdmin())
-                        <a class="tab {{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}" href="{{ route('admin.dashboard') }}#summary">Ringkasan</a>
-                        <a class="tab" href="{{ route('admin.dashboard') }}#attendance">Pegawai</a>
-                        <a class="tab" href="{{ route('admin.dashboard') }}#requests">Persetujuan <span class="nav-count">{{ $pendingCount ?? 0 }}</span></a>
+                        <a class="tab admin-tab {{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}" href="{{ route('admin.dashboard') }}">Ringkasan</a>
+                        <a class="tab admin-tab {{ request()->routeIs('admin.employees') ? 'is-active' : '' }}" href="{{ route('admin.employees') }}">Pegawai</a>
+                        <a class="tab admin-tab {{ request()->routeIs('admin.approvals') ? 'is-active' : '' }}" href="{{ route('admin.approvals') }}">Persetujuan <span class="nav-count">{{ $pendingCount ?? 0 }}</span></a>
+                        <a class="tab admin-tab {{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}">Monitoring kantor</a>
+                        <a class="tab admin-tab {{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}">Kantor &amp; radius</a>
+                        <a class="tab admin-tab {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}">Import data</a>
                     @else
                         <a class="tab" data-tab="home" href="{{ route('employee.dashboard') }}#home">Beranda</a>
                         <a class="tab" data-tab="history" href="{{ route('employee.dashboard') }}#history">Riwayat</a>
@@ -41,8 +44,6 @@
                         </button>
                         <div class="menu" id="account-menu" role="menu">
                             <div class="mh"><b>{{ auth()->user()->name }}</b><span>Administrator</span></div>
-                            <a role="menuitem" href="{{ route('admin.imports.create') }}">Import data</a>
-                            <a role="menuitem" href="{{ route('admin.dashboard') }}#attendance">Rekap pegawai</a>
                             <form method="post" action="{{ route('logout') }}">
                                 @csrf
                                 <button role="menuitem" class="danger" type="submit">Keluar</button>
