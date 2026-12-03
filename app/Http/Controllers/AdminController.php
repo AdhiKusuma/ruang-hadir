@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendanceRequest;
+use App\Models\Attendance;
 use App\Models\GeofenceLog;
 use App\Models\User;
 use App\Services\AdminReportService;
@@ -13,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AdminController extends Controller
 {
@@ -32,6 +34,62 @@ class AdminController extends Controller
         $activeEmployees = User::query()->where('role', 'employee')->where('active', true)->count();
         $checkedIn = $allAttendanceRows->filter(fn (array $row) => $row['check_in'] !== null)->count();
         $checkedOut = $allAttendanceRows->filter(fn (array $row) => $row['check_out'] !== null)->count();
+        $lateToday = $allAttendanceRows->where('arrival', 'late')->count();
+        $onTimeToday = max(0, $checkedIn - $lateToday);
+        $approvedLeave = AttendanceRequest::query()
+            ->where('status', 'APPROVED')
+            ->whereDate('attendance_date', $date->toDateString())
+            ->whereNotIn('request_type', ['ATTENDANCE_ERROR', 'OVERNIGHT'])
+            ->count();
+        $absentToday = max(0, $activeEmployees - $checkedIn - $approvedLeave);
+        $lateMinutes = $allAttendanceRows
+            ->filter(fn (array $row) => $row['arrival'] === 'late' && $row['check_in']?->logged_at)
+            ->map(function (array $row) use ($date) {
+                $schedule = $this->attendance->scheduleFor($date);
+                $cutoff = $date->copy()->setTimeFromTimeString($schedule['start'] ?? config('attendance.default_clock_in'));
+                $loggedAt = $row['check_in']->logged_at;
+
+                return $loggedAt->greaterThan($cutoff) ? $cutoff->diffInMinutes($loggedAt) : 0;
+            });
+        $averageLateMinutes = $lateMinutes->isNotEmpty() ? (int) round($lateMinutes->avg()) : 0;
+
+        $arrivalStart = $this->attendance->scheduleFor($date)['start'] ?? config('attendance.default_clock_in');
+        [$arrivalHour, $arrivalMinute] = array_map('intval', explode(':', $arrivalStart));
+        $arrivalBuckets = collect(range(0, 13))->map(function (int $offset) use ($date, $allAttendanceRows, $arrivalHour, $arrivalMinute) {
+            $minutes = $arrivalHour * 60 + $arrivalMinute + ($offset * 10);
+            $hour = intdiv($minutes, 60);
+            $minute = $minutes % 60;
+            $start = $date->copy()->setTime($hour, $minute);
+            $end = $start->copy()->addMinutes(10);
+            $rows = $allAttendanceRows->filter(function (array $row) use ($start, $end) {
+                $loggedAt = $row['check_in']?->logged_at;
+                return $loggedAt && $loggedAt->gte($start) && $loggedAt->lt($end);
+            });
+
+            return [
+                'label' => $start->format('H.i'),
+                'on_time' => $rows->whereIn('arrival', ['on_time', 'correction'])->count(),
+                'late' => $rows->where('arrival', 'late')->count(),
+            ];
+        })->values();
+
+        $unitRows = $allAttendanceRows
+            ->groupBy(fn (array $row) => trim((string) ($row['user']->department ?: 'Lainnya')) ?: 'Lainnya')
+            ->map(function (Collection $rows, string $unit) {
+                $total = $rows->count();
+                $checked = $rows->whereNotNull('check_in')->count();
+                $late = $rows->where('arrival', 'late')->count();
+
+                return [
+                    'name' => $unit,
+                    'percentage' => $total > 0 ? (int) round(($checked / $total) * 100) : 0,
+                    'on_time_percentage' => $total > 0 ? (int) round((max(0, $checked - $late) / $total) * 100) : 0,
+                    'late_percentage' => $total > 0 ? (int) round(($late / $total) * 100) : 0,
+                ];
+            })
+            ->sortByDesc('percentage')
+            ->take(6)
+            ->values();
 
         $attendanceRows = $allAttendanceRows
             ->when($request->filled('attendance_search'), function (Collection $rows) use ($request) {
@@ -73,6 +131,7 @@ class AdminController extends Controller
             ->values();
         $samplingPagination = $this->paginateCollection($samplingRows, 10, 'sampling_page');
 
+        $pendingCount = AttendanceRequest::query()->where('status', 'PENDING')->count();
         $requests = AttendanceRequest::query()->where('status', 'PENDING')
             ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search) {
                 $q->where('employee_name', 'like', '%' . $search . '%')
@@ -86,9 +145,34 @@ class AdminController extends Controller
             ->paginate(10)
             ->withQueryString();
 
+        $activityRows = Attendance::query()
+            ->with('office')
+            ->whereDate('attendance_date', $date->toDateString())
+            ->where('action', 'CHECK_IN')
+            ->latest('logged_at')
+            ->limit(6)
+            ->get();
+
+        $approvalPreview = $requests->getCollection()->take(3)->values();
+
         return view('admin.dashboard', [
             'date' => $date,
             'summary' => compact('activeEmployees', 'checkedIn', 'checkedOut'),
+            'dashboardStats' => [
+                'present' => $checkedIn,
+                'on_time' => $onTimeToday,
+                'late' => $lateToday,
+                'leave' => $approvedLeave,
+                'absent' => $absentToday,
+                'average_late_minutes' => $averageLateMinutes,
+                'attendance_rate' => $activeEmployees > 0 ? (int) round(($checkedIn / $activeEmployees) * 100) : 0,
+            ],
+            'arrivalBuckets' => $arrivalBuckets,
+            'unitRows' => $unitRows,
+            'activityRows' => $activityRows,
+            'approvalPreview' => $approvalPreview,
+            'pendingCount' => $pendingCount,
+            'schedule' => $this->attendance->scheduleFor($date),
             'attendanceRows' => $attendancePagination,
             'attendanceOffices' => $allAttendanceRows->pluck('office_name')->unique()->sort()->values(),
             'requests' => $requests,
@@ -103,6 +187,36 @@ class AdminController extends Controller
         $this->attendance->setGeofenceEnabled($request->boolean('enabled'));
 
         return back()->with('success', $request->boolean('enabled') ? 'Radius diaktifkan.' : 'Radius dinonaktifkan. Lokasi tetap direkam.');
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $date = Carbon::parse($request->string('date')->toString() ?: now(), config('attendance.timezone'));
+        $rows = $this->reports->attendanceRows($date);
+
+        return response()->streamDownload(function () use ($rows, $date): void {
+            $handle = fopen('php://output', 'wb');
+            fputcsv($handle, ['Tanggal', 'ID pegawai', 'Nama', 'Kantor', 'Departemen', 'Status', 'Kedatangan', 'Masuk', 'Pulang']);
+
+            foreach ($rows as $row) {
+                $user = $row['user'];
+                fputcsv($handle, [
+                    $date->toDateString(),
+                    $user->employee_id,
+                    $user->name,
+                    $row['office_name'],
+                    $user->department ?: '',
+                    $row['status'],
+                    $row['arrival'],
+                    $row['check_in']?->logged_at?->format('H:i:s') ?: '',
+                    $row['check_out']?->logged_at?->format('H:i:s') ?: '',
+                ]);
+            }
+
+            fclose($handle);
+        }, 'ruang-hadir-' . $date->toDateString() . '.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     private function paginateCollection(Collection $items, int $perPage, string $pageName): LengthAwarePaginator

@@ -5,89 +5,116 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ?? 'Ruang Hadir' }}</title>
-    <link rel="stylesheet" href="{{ asset('app.css') }}">
+    <link rel="stylesheet" href="{{ asset('app.css') }}?v={{ filemtime(public_path('app.css')) }}">
 </head>
-<body class="{{ auth()->check() ? 'app-body' : 'guest-body' }}">
-    @auth
+@php
+    $loginConfirmation = request()->routeIs('login.confirmation');
+@endphp
+<body class="{{ auth()->check() && !$loginConfirmation ? 'app-body' : 'guest-body' }}">
+    @if(auth()->check() && !$loginConfirmation)
         <div class="app-shell">
-            <aside class="sidebar" id="sidebar">
-                <div class="sidebar-top">
-                    <a class="sidebar-brand" href="{{ auth()->user()->isAdmin() ? route('admin.dashboard') : route('employee.dashboard') }}">
-                        <span class="brand-mark">RH</span>
-                        <span><strong>Ruang Hadir</strong><small>Portal absensi</small></span>
-                    </a>
-                    <button class="icon-button sidebar-close" type="button" data-sidebar-toggle aria-label="Tutup menu">×</button>
-                </div>
-
-                <nav class="sidebar-nav" aria-label="Navigasi utama">
-                    <span class="nav-label">Workspace</span>
+            <header class="dnav {{ auth()->user()->isAdmin() ? 'admin-nav' : '' }}">
+                <a class="brand" href="{{ auth()->user()->isAdmin() ? route('admin.dashboard') : route('employee.dashboard') }}">
+                    <span class="brand-mark" aria-hidden="true"></span>
+                    <span>Ruang Hadir</span>
+                    @if(auth()->user()->isAdmin())<small class="adm-tag">Admin</small>@endif
+                </a>
+                <nav class="tabs" aria-label="Navigasi utama">
                     @if(auth()->user()->isAdmin())
-                        <a class="nav-link {{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}" href="{{ route('admin.dashboard') }}"><span>⌂</span> Ringkasan</a>
-                        <a class="nav-link {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}"><span>⇧</span> Import data</a>
+                        <a class="tab {{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}" href="{{ route('admin.dashboard') }}#summary">Ringkasan</a>
+                        <a class="tab" href="{{ route('admin.dashboard') }}#attendance">Pegawai</a>
+                        <a class="tab" href="{{ route('admin.dashboard') }}#requests">Persetujuan <span class="nav-count">{{ $pendingCount ?? 0 }}</span></a>
                     @else
-                        <a class="nav-link {{ request()->routeIs('employee.dashboard') ? 'is-active' : '' }}" href="{{ route('employee.dashboard') }}"><span>⌂</span> Portal pegawai</a>
+                        <a class="tab" data-tab="home" href="{{ route('employee.dashboard') }}#home">Beranda</a>
+                        <a class="tab" data-tab="history" href="{{ route('employee.dashboard') }}#history">Riwayat</a>
+                        <a class="tab" data-tab="requests" href="{{ route('employee.dashboard') }}#requests">Pengajuan</a>
                     @endif
                 </nav>
-
-                <div class="sidebar-bottom">
-                    <div class="account-mini">
-                        <span class="avatar">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</span>
-                        <span><strong>{{ auth()->user()->name }}</strong><small>{{ auth()->user()->employee_id }}</small></span>
-                    </div>
-                    <form method="post" action="{{ route('logout') }}">
-                        @csrf
-                        <button class="nav-link nav-link-button" type="submit"><span>↪</span> Keluar</button>
-                    </form>
+                <div class="dright">
+                    @if(auth()->user()->isAdmin())
+                        <button class="icon-btn admin-bell" type="button" aria-label="Notifikasi admin" title="Notifikasi">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                            @if(($pendingCount ?? 0) > 0)<span class="badge" aria-hidden="true"></span>@endif
+                        </button>
+                        <button class="icon-btn" id="account-menu-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Menu admin">
+                            <span class="avatar">{{ strtoupper(substr((string) auth()->user()->name, 0, 2)) }}</span>
+                        </button>
+                        <div class="menu" id="account-menu" role="menu">
+                            <div class="mh"><b>{{ auth()->user()->name }}</b><span>Administrator</span></div>
+                            <a role="menuitem" href="{{ route('admin.imports.create') }}">Import data</a>
+                            <a role="menuitem" href="{{ route('admin.dashboard') }}#attendance">Rekap pegawai</a>
+                            <form method="post" action="{{ route('logout') }}">
+                                @csrf
+                                <button role="menuitem" class="danger" type="submit">Keluar</button>
+                            </form>
+                        </div>
+                    @else
+                        <button class="icon-btn" type="button" aria-label="Notifikasi, belum dibaca" title="Notifikasi">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                            <span class="badge" aria-hidden="true"></span>
+                        </button>
+                        <button class="icon-btn" id="account-menu-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Menu akun">
+                            <span class="avatar">{{ strtoupper(substr(auth()->user()->name, 0, 2)) }}</span>
+                        </button>
+                        <div class="menu" id="account-menu" role="menu">
+                            <div class="mh"><b>{{ auth()->user()->name }}</b><span>{{ auth()->user()->department ?: 'Pegawai' }} · {{ auth()->user()->employee_id }}</span></div>
+                            <a role="menuitem" href="{{ route('employee.dashboard') }}#history">Riwayat kehadiran</a>
+                            <a role="menuitem" href="{{ route('employee.dashboard') }}#requests">Pengajuan saya</a>
+                            <form method="post" action="{{ route('logout') }}">
+                                @csrf
+                                <button role="menuitem" class="danger" type="submit">Keluar</button>
+                            </form>
+                        </div>
+                    @endif
                 </div>
-            </aside>
-            <div class="sidebar-overlay" data-sidebar-toggle></div>
+            </header>
 
-            <div class="app-main">
-                <header class="app-header">
-                    <button class="icon-button mobile-menu" type="button" data-sidebar-toggle aria-label="Buka menu">☰</button>
-                    <div class="header-context">
-                        <span class="eyebrow">{{ auth()->user()->isAdmin() ? 'DASHBOARD ADMIN' : 'PORTAL PEGAWAI' }}</span>
-                        <span class="header-title">{{ $title ?? 'Ruang Hadir' }}</span>
-                    </div>
-                    <span class="header-dot"><i></i> Sistem aktif</span>
-                </header>
-
-                <main class="page-shell">
+            <main class="dmain">
                     @if(session('success'))
-                        <div class="flash flash-success">{{ session('success') }}</div>
+                        <div class="flash flash-success" role="status"><span class="flash-icon">✓</span><span>{{ session('success') }}</span></div>
                     @endif
                     @if($errors->any())
-                        <div class="flash flash-error">
+                        <div class="flash flash-error" role="alert">
+                            <span class="flash-icon">!</span><div>
                             <strong>Periksa kembali.</strong>
                             <ul>
                                 @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
                             </ul>
+                            </div>
                         </div>
                     @endif
                     @yield('content')
-                </main>
-            </div>
+            </main>
         </div>
     @else
-        <main class="guest-shell">
-            @if(session('success'))
-                <div class="flash flash-success">{{ session('success') }}</div>
-            @endif
-            @if($errors->any())
-                <div class="flash flash-error">
-                    <strong>Periksa kembali.</strong>
-                    <ul>
-                        @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
-                    </ul>
-                </div>
-            @endif
+        <div class="guest-shell">
             @yield('content')
-        </main>
-    @endauth
+        </div>
+    @endif
 
     <script>
-        document.querySelectorAll('[data-sidebar-toggle]').forEach((button) => {
-            button.addEventListener('click', () => document.body.classList.toggle('sidebar-open'));
+        const accountMenuToggle = document.querySelector('#account-menu-toggle');
+        const accountMenu = document.querySelector('#account-menu');
+        accountMenuToggle?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const open = accountMenu?.classList.toggle('open') ?? false;
+            accountMenuToggle.setAttribute('aria-expanded', String(open));
+        });
+        document.addEventListener('click', (event) => {
+            if (!accountMenu || !accountMenuToggle || accountMenu.contains(event.target) || accountMenuToggle.contains(event.target)) return;
+            accountMenu.classList.remove('open');
+            accountMenuToggle.setAttribute('aria-expanded', 'false');
+        });
+        document.querySelectorAll('form').forEach((form) => {
+            form.addEventListener('submit', (event) => {
+                if (event.defaultPrevented) return;
+                const submit = form.querySelector('button[type="submit"]');
+                if (submit && !submit.disabled) {
+                    submit.dataset.label = submit.textContent;
+                    submit.disabled = true;
+                    submit.innerHTML = '<span class="button-spinner" aria-hidden="true"></span> Memproses';
+                }
+            });
         });
     </script>
 </body>

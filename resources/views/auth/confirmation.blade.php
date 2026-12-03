@@ -1,0 +1,84 @@
+@extends('layouts.app', ['title' => $greeting . ' · Ruang Hadir'])
+
+@section('content')
+<header class="top"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Ruang Hadir</div><div class="clock" id="login-clock"></div></header>
+<main class="login-main">
+    <section class="stage confirmation-stage" aria-labelledby="confirmation-title">
+        <div class="orb done" aria-hidden="true"><svg viewBox="0 0 88 88"><circle class="track" cx="44" cy="44" r="40" fill="none" stroke-width="4"/><circle class="prog" cx="44" cy="44" r="40" fill="none" stroke-width="4" stroke-dasharray="251.3" stroke-dashoffset="0"/></svg><div class="core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div></div>
+        <h1 id="confirmation-title">{{ $greeting }}</h1>
+        <p class="sub">Identitas Anda telah diverifikasi.</p>
+
+        <div class="receipt" aria-label="Ringkasan sesi">
+            @if(auth()->user()->isAdmin())
+                <div><span>Peran</span><b>Administrator</b></div>
+                <div><span>Akses</span><b>Dasbor &amp; laporan</b></div>
+            @else
+                <div><span>Nama</span><b>{{ auth()->user()->name }}</b></div>
+                <div><span>Unit</span><b>{{ auth()->user()->department ?: auth()->user()->branch ?: 'Pegawai' }}</b></div>
+            @endif
+            <div><span>Sesi dimulai</span><b>{{ $sessionTime }}</b></div>
+        </div>
+
+        <a class="primary confirmation-cta" href="{{ auth()->user()->isAdmin() ? route('admin.dashboard') : route('employee.dashboard') }}">{{ auth()->user()->isAdmin() ? 'Buka dasbor admin' : 'Buka dasbor' }}</a>
+        <button class="ghost confirmation-passkey" id="register-passkey" type="button">Daftarkan Passkey di perangkat ini</button>
+        <p class="hint" id="passkey-registration-status">Passkey dapat dipakai untuk login berikutnya tanpa ID dan PIN.</p>
+    </section>
+</main>
+<footer class="login-footer"><span>Hak cipta &copy; 2026 Ruang Hadir. Seluruh hak dilindungi.</span><nav aria-label="Tautan hukum"><a href="#privacy">Privasi</a><a href="#terms">Ketentuan</a><a href="#help">Bantuan</a><a href="#language">Indonesia</a></nav></footer>
+
+<script>
+(() => {
+    const clock = document.querySelector('#login-clock');
+    const tick = () => {
+        if (!clock) return;
+        const now = new Date();
+        const date = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jakarta' }).format(now);
+        const time = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).format(now);
+        clock.textContent = date + ' · ' + time;
+    };
+    tick();
+    setInterval(tick, 30000);
+})();
+</script>
+<script>
+(() => {
+    const button = document.querySelector('#register-passkey');
+    const status = document.querySelector('#passkey-registration-status');
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const toBase64 = (buffer) => { let binary = ''; const bytes = new Uint8Array(buffer); bytes.forEach((byte) => { binary += String.fromCharCode(byte); }); return btoa(binary); };
+    const decodeBinaryValues = (value) => {
+        if (Array.isArray(value)) return value.map(decodeBinaryValues);
+        if (!value || typeof value !== 'object') {
+            if (typeof value === 'string' && value.startsWith('=?BINARY?B?') && value.endsWith('?=')) {
+                const encoded = value.slice(11, -2), binary = atob(encoded), bytes = new Uint8Array(binary.length);
+                for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+                return bytes.buffer;
+            }
+            return value;
+        }
+        Object.keys(value).forEach((key) => { value[key] = decodeBinaryValues(value[key]); });
+        return value;
+    };
+    const friendlyError = (error) => error?.name === 'NotAllowedError' ? 'Pendaftaran Passkey dibatalkan atau waktunya habis.' : (error?.message || 'Passkey tidak dapat didaftarkan.');
+    button?.addEventListener('click', async () => {
+        if (!window.PublicKeyCredential || !navigator.credentials?.create) { status.textContent = 'Browser ini belum mendukung Passkey.'; return; }
+        const label = button.textContent; button.disabled = true; button.textContent = 'Menunggu konfirmasi perangkat...'; status.textContent = '';
+        try {
+            const optionsResponse = await fetch('{{ route('passkey.register.options') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf } });
+            const options = await optionsResponse.json();
+            if (!optionsResponse.ok) throw new Error(options.message || 'Opsi pendaftaran gagal dibuat.');
+            decodeBinaryValues(options);
+            const credential = await navigator.credentials.create(options);
+            if (!credential) throw new Error('Perangkat tidak mengembalikan Passkey.');
+            const registration = { clientDataJSON: toBase64(credential.response.clientDataJSON), attestationObject: toBase64(credential.response.attestationObject) };
+            const saveResponse = await fetch('{{ route('passkey.register') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify(registration) });
+            const result = await saveResponse.json();
+            if (!saveResponse.ok || !result.success) throw new Error(result.message || result.errors?.passkey?.[0] || 'Pendaftaran Passkey gagal.');
+            button.textContent = 'Passkey sudah terdaftar'; status.textContent = 'Perangkat ini dapat dipakai untuk login dengan Passkey.';
+        } catch (error) {
+            button.disabled = false; button.textContent = label; status.textContent = friendlyError(error);
+        }
+    });
+})();
+</script>
+@endsection

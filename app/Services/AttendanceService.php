@@ -34,6 +34,22 @@ class AttendanceService
         ];
     }
 
+    public function scheduleFor(Carbon $date): ?array
+    {
+        $schedule = config('attendance.weekly_schedule.' . $date->isoWeekday());
+
+        return is_array($schedule) ? $schedule : null;
+    }
+
+    public function scheduleLabelFor(Carbon $date): string
+    {
+        $schedule = $this->scheduleFor($date);
+
+        return $schedule
+            ? $schedule['start'] . '–' . $schedule['end']
+            : 'Libur';
+    }
+
     public function record(User $user, string $action, float $latitude, float $longitude, ?float $accuracy, ?string $userAgent): Attendance
     {
         $action = $this->normalizeAction($action);
@@ -88,7 +104,7 @@ class AttendanceService
                 'source' => 'browser-geolocation',
                 'user_agent' => $userAgent,
                 'attendance_status' => $action === 'CHECK_IN'
-                    ? ($now->format('H:i') <= config('attendance.default_clock_in') ? 'ON_TIME' : 'LATE')
+                    ? ($this->isLateAt($now) ? 'LATE' : 'ON_TIME')
                     : null,
                 'office_id' => $office?->id,
                 'distance_m' => $distance,
@@ -117,11 +133,11 @@ class AttendanceService
             }
 
             if (in_array($action, ['CHECK_IN', 'BOTH'], true)) {
-                $time = $request->correction_time_in ?: config('attendance.default_clock_in');
+                $time = $request->correction_time_in ?: ($this->scheduleFor($request->attendance_date)['start'] ?? config('attendance.default_clock_in'));
                 $this->upsertCorrection($request, 'CHECK_IN', $time, $existingIn);
             }
             if (in_array($action, ['CHECK_OUT', 'BOTH'], true)) {
-                $time = $request->correction_time_out ?: config('attendance.default_clock_out');
+                $time = $request->correction_time_out ?: ($this->scheduleFor($request->attendance_date)['end'] ?? config('attendance.default_clock_out'));
                 $this->upsertCorrection($request, 'CHECK_OUT', $time, $existingOut);
             }
         });
@@ -235,7 +251,23 @@ class AttendanceService
     private function isLate(Attendance $attendance): bool
     {
         return $attendance->attendance_status === 'LATE'
-            || $attendance->logged_at?->format('H:i') > config('attendance.default_clock_in');
+            || $this->isLateAt($attendance->logged_at);
+    }
+
+    private function isLateAt(?Carbon $loggedAt): bool
+    {
+        if (!$loggedAt) {
+            return false;
+        }
+
+        $schedule = $this->scheduleFor($loggedAt);
+
+        // Hari libur tetap boleh dicatat secara fleksibel, tetapi tidak dianggap terlambat.
+        if (!$schedule) {
+            return false;
+        }
+
+        return $loggedAt->format('H:i') > $schedule['start'];
     }
 
     private function normalizeAction(string $action): string

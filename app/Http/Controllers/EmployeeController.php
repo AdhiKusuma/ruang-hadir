@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendanceRequest;
+use App\Models\Attendance;
 use App\Services\AttendanceService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -22,8 +23,20 @@ class EmployeeController extends Controller
 
         return view('employee.dashboard', [
             'state' => $this->attendance->state($request->user(), $date),
+            'schedule' => $this->attendance->scheduleFor($date),
+            'scheduleLabel' => $this->attendance->scheduleLabelFor($date),
             'geofenceEnabled' => $this->attendance->geofenceEnabled(),
             'radius' => config('attendance.default_radius_m'),
+            'officeName' => $request->user()->branch ?: 'Kantor belum dipetakan',
+            'history' => Attendance::query()
+                ->where('employee_id', $request->user()->employee_id)
+                ->whereBetween('attendance_date', [
+                    $date->copy()->subDays(60)->toDateString(),
+                    $date->toDateString(),
+                ])
+                ->orderByDesc('attendance_date')
+                ->orderBy('action')
+                ->get(),
             'requests' => AttendanceRequest::query()
                 ->where('employee_id', $request->user()->employee_id)
                 ->latest('submitted_at')
@@ -86,5 +99,38 @@ class EmployeeController extends Controller
         ]);
 
         return back()->with('success', 'Pengajuan koreksi absensi dikirim untuk ditinjau admin.');
+    }
+
+    public function requestGeneral(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'request_type' => ['required', 'in:SAKIT,CUTI,DINAS_LUAR'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'reason' => ['required', 'string', 'max:2000'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:1024'],
+        ]);
+
+        $start = Carbon::parse($validated['start_date'], config('attendance.timezone'));
+        $end = Carbon::parse($validated['end_date'], config('attendance.timezone'));
+        $period = $start->isSameDay($end)
+            ? 'Tanggal: ' . $start->format('d/m/Y')
+            : 'Periode: ' . $start->format('d/m/Y') . ' s/d ' . $end->format('d/m/Y');
+        $path = $request->file('attachment')?->store('attendance-requests');
+
+        AttendanceRequest::create([
+            'request_id' => (string) str()->uuid(),
+            'submitted_at' => now(config('attendance.timezone')),
+            'attendance_date' => $start->toDateString(),
+            'employee_id' => $request->user()->employee_id,
+            'employee_name' => $request->user()->name,
+            'department' => $request->user()->department,
+            'request_type' => $validated['request_type'],
+            'reason' => $period . "\n\n" . $validated['reason'],
+            'attachment_path' => $path,
+            'status' => 'PENDING',
+        ]);
+
+        return back()->with('success', 'Pengajuan berhasil dikirim untuk ditinjau admin.');
     }
 }

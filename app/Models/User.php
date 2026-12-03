@@ -62,4 +62,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(AttendanceRequest::class, 'employee_id', 'employee_id');
     }
+
+    public function passkeys()
+    {
+        return $this->hasMany(PasskeyCredential::class);
+    }
 }

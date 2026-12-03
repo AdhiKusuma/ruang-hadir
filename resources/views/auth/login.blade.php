@@ -1,57 +1,91 @@
 @extends('layouts.app', ['title' => 'Masuk · Ruang Hadir'])
 
 @section('content')
-<section class="auth-page">
-    <div class="auth-showcase">
-        <div class="showcase-brand"><span class="brand-mark">RH</span><strong>Ruang Hadir</strong></div>
-        <div class="showcase-copy">
-            <span class="eyebrow">PORTAL ABSENSI INTERNAL</span>
-            <h1>Hadir tepat.<br><em>Kerja tenang.</em></h1>
-            <p>Presensi masuk, pulang, koreksi, dan riwayat kehadiran dalam satu ruang kerja.</p>
-        </div>
-        <div class="showcase-footer"><span class="showcase-dot"></span> Sistem absensi terintegrasi</div>
-    </div>
-    <div class="auth-panel">
-        <div class="auth-card">
-            <span class="eyebrow">SELAMAT DATANG</span>
-            <h2>Masuk ke portal.</h2>
-            <p class="muted">Gunakan ID pegawai dan PIN untuk melanjutkan.</p>
-            <form method="post" action="{{ route('login.store') }}" class="stack-lg">
-                @csrf
-                <div class="login-tabs" role="tablist" aria-label="Jenis akun">
-                    <button class="login-tab is-active" type="button" data-login-type="employee">Pegawai</button>
-                    <button class="login-tab" type="button" data-login-type="admin">Admin</button>
+<header class="top"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Ruang Hadir</div><div class="clock" id="login-clock"></div></header>
+<main class="login-main">
+    <section class="stage" aria-labelledby="login-title">
+        <div class="orb" id="login-orb" aria-hidden="true"><svg viewBox="0 0 88 88"><circle class="track" cx="44" cy="44" r="40" fill="none" stroke-width="4"/><circle class="prog" id="login-progress" cx="44" cy="44" r="40" fill="none" stroke-width="4" stroke-dasharray="251.3" stroke-dashoffset="251.3"/></svg><div class="core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg></div></div>
+        <h1 id="login-title">Satu akun untuk setiap kehadiran.</h1>
+        <p class="sub" id="login-subtitle">Masuk dengan Nomer Induk Pegawai kantor Anda.</p>
+
+        <form method="post" action="{{ route('login.store') }}" class="login-form" id="login-form" data-initial-step="{{ request('step') === 'password' ? 'password' : 'id' }}">
+            @csrf
+            <div class="steps">
+                <div class="step active" id="login-step-id">
+                    <div class="field" id="id-field"><input id="employee_id" name="employee_id" value="{{ old('employee_id') }}" autocomplete="username" placeholder=" " required autofocus><label for="employee_id">Nomer Induk Pegawai</label><button class="go" id="id-next" type="button" aria-label="Lanjutkan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h13m-5-5 5 5-5 5"/></svg></button></div>
+                    <p class="err" id="id-error"></p>
+                    @error('employee_id')<p class="err server-error" role="alert">{{ $message }}</p>@enderror
+                    <div class="role" id="role-hint"><span class="dot"></span><span id="role-text">Peran dikenali otomatis</span></div>
+                    <div class="divider">atau</div>
+                    <button class="ghost" id="passkey-button" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2M9 9v1M15 9v1M12 9v4h-1M9 16c1.6 1.2 4.4 1.2 6 0"/></svg>Masuk dengan Passkey</button>
+                    <p class="hint demo-hint">ID: pegawai <code>102-100</code> · admin <code>ADMIN-001</code></p>
                 </div>
-                <input type="hidden" name="login_type" id="login_type" value="employee">
-                <label for="employee_id" id="employee-label">ID pegawai
-                    <input id="employee_id" name="employee_id" value="{{ old('employee_id') }}" autocomplete="username" required autofocus placeholder="Contoh: 102-157">
-                </label>
-                <label for="pin">PIN
-                    <input id="pin" name="pin" type="password" autocomplete="current-password" required placeholder="Masukkan PIN">
-                </label>
-                <label class="check-row"><input type="checkbox" name="remember" value="1"> Ingat saya di perangkat ini</label>
-                <button class="button button-primary button-wide" type="submit">Masuk ke portal <span>↗</span></button>
-            </form>
-            <p class="auth-note">Akses internal untuk mencatat awal dan akhir hari kerja.</p>
-        </div>
-    </div>
-</section>
+
+                <div class="step" id="login-step-pin">
+                    <div class="who"><span class="av" id="who-avatar">RH</span><span id="who-name">Akun Anda</span><span class="tag" id="who-tag">Pegawai</span><button type="button" id="change-id">Ubah</button></div>
+                    <div class="field" id="pin-field"><input id="pin" name="pin" type="password" autocomplete="current-password" placeholder=" " required><label for="pin">Kata sandi</label><button class="go" id="toggle-pin" type="button" aria-label="Tampilkan kata sandi" aria-pressed="false"><svg id="eye-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+                    <p class="err" id="pin-error">@error('pin'){{ $message }}@enderror</p>
+                    <div class="row"><label class="check"><input type="checkbox" name="remember" value="1" checked> Ingat perangkat ini</label><a href="#forgot-password" id="forgot-password">Lupa sandi?</a></div>
+                    <button class="primary" type="submit" id="login-submit">Lanjutkan</button>
+                </div>
+            </div>
+            <input type="hidden" name="login_type" id="login_type" value="employee">
+        </form>
+    </section>
+</main>
+<footer class="login-footer"><span>Hak cipta &copy; 2026 Ruang Hadir. Seluruh hak dilindungi.</span><nav aria-label="Tautan hukum"><a href="#privacy">Privasi</a><a href="#terms">Ketentuan</a><a href="#help">Bantuan</a><a href="#language">Indonesia</a></nav></footer>
+
 <script>
-    const loginType = document.querySelector('#login_type');
-    const employeeLabel = document.querySelector('#employee-label');
-    const employeeInput = document.querySelector('#employee_id');
-    const adminTab = document.querySelector('[data-login-type="admin"]');
-    document.querySelectorAll('[data-login-type]').forEach((tab) => {
-        tab.addEventListener('click', () => {
-            loginType.value = tab.dataset.loginType;
-            document.querySelectorAll('.login-tab').forEach((item) => item.classList.toggle('is-active', item === tab));
-            const admin = loginType.value === 'admin';
-            employeeLabel.firstChild.textContent = admin ? 'ID admin' : 'ID pegawai';
-            employeeInput.placeholder = admin ? 'Contoh: ADMIN-001' : 'Contoh: 102-157';
-        });
-    });
-    employeeInput.addEventListener('input', () => {
-        if (/^admin-/i.test(employeeInput.value) && loginType.value !== 'admin') adminTab.click();
-    });
+(() => {
+    const form = document.querySelector('#login-form'), idInput = document.querySelector('#employee_id'), idNext = document.querySelector('#id-next'), idField = document.querySelector('#id-field'), idError = document.querySelector('#id-error'), roleHint = document.querySelector('#role-hint'), roleText = document.querySelector('#role-text'), loginType = document.querySelector('#login_type'), stepId = document.querySelector('#login-step-id'), stepPin = document.querySelector('#login-step-pin'), title = document.querySelector('#login-title'), subtitle = document.querySelector('#login-subtitle'), orb = document.querySelector('#login-orb'), progress = document.querySelector('#login-progress'), whoAvatar = document.querySelector('#who-avatar'), whoName = document.querySelector('#who-name'), whoTag = document.querySelector('#who-tag'), pin = document.querySelector('#pin'), pinError = document.querySelector('#pin-error');
+    const circumference = 2 * Math.PI * 40;
+    const detect = () => { const value = idInput.value.trim(); if (/^admin(?:-|$)/i.test(value)) return 'admin'; if (value.length >= 3) return 'employee'; return null; };
+    const updateRole = () => { const role = detect(); roleHint.classList.toggle('on', !!role); idNext.classList.toggle('ready', !!role); roleText.textContent = role === 'admin' ? 'Masuk sebagai Administrator' : (role === 'employee' ? 'Masuk sebagai Pegawai' : 'Peran dikenali otomatis'); };
+    const next = () => { const value = idInput.value.trim(); const role = detect(); if (!role) { idField.classList.add('invalid'); idError.textContent = 'Masukkan ID pegawai atau admin yang valid.'; return; } idField.classList.remove('invalid'); idError.textContent = ''; loginType.value = role; whoName.textContent = value.toUpperCase(); whoAvatar.textContent = role === 'admin' ? value.charAt(0).toUpperCase() : 'P'; whoTag.textContent = role === 'admin' ? 'Admin' : 'Pegawai'; title.textContent = role === 'admin' ? 'Halo, Administrator.' : 'Selamat datang kembali.'; subtitle.textContent = 'Masukkan kata sandi untuk melanjutkan.'; stepId.classList.remove('active'); stepPin.classList.add('active', 'pin-ready'); progress.style.strokeDashoffset = String(circumference * (role === 'admin' ? .67 : .5)); setTimeout(() => pin.focus(), 180); };
+    const back = () => { stepPin.classList.remove('active', 'pin-ready'); stepId.classList.add('active'); title.textContent = 'Satu akun untuk setiap kehadiran.'; subtitle.textContent = 'Masuk dengan Nomer Induk Pegawai kantor Anda.'; orb.classList.remove('done'); progress.style.strokeDashoffset = String(circumference); pin.value = ''; pinError.textContent = ''; setTimeout(() => idInput.focus(), 120); };
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const passkeyButton = document.querySelector('#passkey-button');
+    const toBase64 = (buffer) => { let binary = ''; const bytes = new Uint8Array(buffer); bytes.forEach((byte) => { binary += String.fromCharCode(byte); }); return btoa(binary); };
+    const decodeBinaryValues = (value) => {
+        if (Array.isArray(value)) return value.map(decodeBinaryValues);
+        if (!value || typeof value !== 'object') {
+            if (typeof value === 'string' && value.startsWith('=?BINARY?B?') && value.endsWith('?=')) {
+                const encoded = value.slice(11, -2), binary = atob(encoded), bytes = new Uint8Array(binary.length);
+                for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+                return bytes.buffer;
+            }
+            return value;
+        }
+        Object.keys(value).forEach((key) => { value[key] = decodeBinaryValues(value[key]); });
+        return value;
+    };
+    const passkeyError = (error) => error?.name === 'NotAllowedError' ? 'Permintaan Passkey dibatalkan atau waktunya habis.' : (error?.message || 'Passkey tidak dapat digunakan di perangkat ini.');
+    const signInWithPasskey = async () => {
+        if (!window.PublicKeyCredential || !navigator.credentials?.get) { idError.textContent = 'Browser ini belum mendukung Passkey.'; return; }
+        const label = passkeyButton.textContent; passkeyButton.disabled = true; passkeyButton.textContent = 'Menunggu Passkey...'; idError.textContent = '';
+        try {
+            const optionsResponse = await fetch('{{ route('passkey.login.options') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf } });
+            const options = await optionsResponse.json();
+            if (!optionsResponse.ok) throw new Error(options.message || 'Opsi Passkey gagal dibuat.');
+            decodeBinaryValues(options);
+            const credential = await navigator.credentials.get(options);
+            if (!credential) throw new Error('Passkey tidak ditemukan.');
+            const assertion = { id: credential.rawId ? toBase64(credential.rawId) : credential.id, clientDataJSON: toBase64(credential.response.clientDataJSON), authenticatorData: toBase64(credential.response.authenticatorData), signature: toBase64(credential.response.signature), userHandle: credential.response.userHandle ? toBase64(credential.response.userHandle) : null, remember: true };
+            const loginResponse = await fetch('{{ route('passkey.login') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify(assertion) });
+            const result = await loginResponse.json();
+            if (!loginResponse.ok || !result.success) throw new Error(result.message || result.errors?.passkey?.[0] || 'Verifikasi Passkey gagal.');
+            window.location.assign(result.redirect);
+        } catch (error) {
+            idError.textContent = passkeyError(error);
+            passkeyButton.disabled = false; passkeyButton.textContent = label;
+        }
+    };
+    idInput.addEventListener('input', () => { idField.classList.remove('invalid'); idError.textContent = ''; updateRole(); }); idInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); next(); } }); idNext.addEventListener('click', next); document.querySelector('#change-id').addEventListener('click', back); passkeyButton.addEventListener('click', signInWithPasskey);
+    document.querySelector('#toggle-pin').addEventListener('click', (event) => { const button = event.currentTarget; const visible = pin.type === 'text'; pin.type = visible ? 'password' : 'text'; button.setAttribute('aria-label', visible ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi'); button.setAttribute('aria-pressed', String(!visible)); });
+    document.querySelector('#forgot-password').addEventListener('click', (event) => { event.preventDefault(); pinError.textContent = 'Hubungi administrator untuk reset PIN akun.'; if (stepPin.classList.contains('active')) pin.focus(); });
+    form.addEventListener('submit', (event) => { if (!stepPin.classList.contains('active')) { event.preventDefault(); next(); return; } if (!pin.value.trim()) { event.preventDefault(); pinError.textContent = 'PIN wajib diisi.'; } });
+    if (form.dataset.initialStep === 'password' && idInput.value.trim()) { next(); }
+    const clock = document.querySelector('#login-clock'); const tick = () => { if (clock) { const now = new Date(); const date = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Jakarta' }).format(now); const time = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).format(now); clock.textContent = date + ' · ' + time; } }; tick(); setInterval(tick, 30000); updateRole();
+})();
 </script>
 @endsection
