@@ -14,7 +14,7 @@ class Attendance extends Model
         'attendance_date', 'logged_at', 'employee_id', 'employee_name',
         'department', 'action', 'note', 'latitude', 'longitude', 'accuracy_m',
         'source', 'user_agent', 'attendance_status', 'office_id', 'distance_m',
-        'geofence_status',
+        'geofence_status', 'face_score', 'face_verified_at', 'face_model_version',
     ];
 
     protected function casts(): array
@@ -26,6 +26,8 @@ class Attendance extends Model
             'longitude' => 'float',
             'accuracy_m' => 'float',
             'distance_m' => 'float',
+            'face_score' => 'float',
+            'face_verified_at' => 'datetime',
         ];
     }
 

@@ -17,6 +17,8 @@
 /public/hot
 /public/storage
 /storage/*.key
+/storage/app/face-registrations/
+/storage/app/face-models/*.onnx
 /storage/pail
 /vendor
 Homestead.json

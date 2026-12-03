@@ -155,13 +155,36 @@ CREATE TABLE IF NOT EXISTS `attendances` (
   `office_id` bigint unsigned DEFAULT NULL,
   `distance_m` decimal(10,2) DEFAULT NULL,
   `geofence_status` varchar(30) DEFAULT NULL,
+  `face_score` decimal(5,2) DEFAULT NULL,
+  `face_verified_at` datetime DEFAULT NULL,
+  `face_model_version` varchar(80) DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
   `updated_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `attendance_unique_day_employee_action` (`attendance_date`,`employee_id`,`action`),
   KEY `attendances_attendance_date_employee_id_index` (`attendance_date`,`employee_id`),
   KEY `attendances_source_attendance_status_index` (`source`,`attendance_status`),
+  KEY `attendances_face_verified_at_index` (`face_verified_at`),
   CONSTRAINT `attendances_office_id_foreign` FOREIGN KEY (`office_id`) REFERENCES `offices` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `face_profiles` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint unsigned NOT NULL,
+  `embedding` text NOT NULL,
+  `reference_photo_path` varchar(255) DEFAULT NULL,
+  `model_version` varchar(80) NOT NULL,
+  `consent_at` datetime NOT NULL,
+  `enrolled_at` datetime NOT NULL,
+  `last_verified_at` datetime DEFAULT NULL,
+  `last_match_score` decimal(5,2) DEFAULT NULL,
+  `verification_count` int unsigned NOT NULL DEFAULT 0,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `face_profiles_user_id_unique` (`user_id`),
+  KEY `face_profiles_last_verified_at_index` (`last_verified_at`),
+  CONSTRAINT `face_profiles_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `attendance_requests` (

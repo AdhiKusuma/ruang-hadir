@@ -20,6 +20,9 @@
     $canCheckOut = !$state['check_out'];
     $defaultAction = $canCheckIn ? 'CHECK_IN' : ($canCheckOut ? 'CHECK_OUT' : null);
     $phase = $defaultAction === null ? 'done' : ($defaultAction === 'CHECK_OUT' ? 'out' : 'in');
+    $faceEnrolled = (bool) ($faceEnrolled ?? false);
+    $faceRequired = (bool) ($faceRequired ?? true);
+    $faceMatchThreshold = (float) ($faceMatchThreshold ?? 50);
     $durationLabel = '0j 0m';
     if ($state['check_in']?->logged_at && $state['check_out']?->logged_at) {
         $durationMinutes = max(0, $state['check_in']->logged_at->diffInMinutes($state['check_out']->logged_at));
@@ -59,7 +62,7 @@
                         <div class="meta">
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><b>{{ $officeName }}</b><span class="chip chip-pending" id="geofence-chip" data-enabled="{{ $geofenceEnabled ? '1' : '0' }}">{{ $geofenceEnabled ? 'Memeriksa lokasi…' : 'Radius nonaktif · ' . $radius . ' m' }}</span></div>
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Jadwal <b>{{ $scheduleLabel }}</b></span></div>
-                            <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span>Perangkat <b>terverifikasi</b></span></div>
+                            <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span>Wajah <b id="face-registration-label">{{ !$faceRequired ? 'tidak diperlukan' : ($faceEnrolled ? 'terdaftar' : 'belum terdaftar') }}</b></span></div>
                         </div>
                     </div>
                     <div class="hold-zone">
@@ -233,13 +236,55 @@
 
     <nav class="tabbar" aria-label="Navigasi portal"><a href="#home" data-tab="home" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 11 8-7 8 7v9H4z"/></svg><span>Beranda</span></a><a href="#history" data-tab="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 5h14v14H5zM8 9h8M8 13h8M8 17h5"/></svg><span>Riwayat</span></a><a href="#requests" data-tab="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 3h9l3 3v15H6zM9 11h6M9 15h4"/></svg><span>Pengajuan</span></a></nav>
 
-    <form id="attendance-form" method="post" action="{{ route('attendance.store') }}" hidden>@csrf<input name="action" id="attendance-action"><input name="latitude" id="attendance-latitude"><input name="longitude" id="attendance-longitude"><input name="accuracy_m" id="attendance-accuracy"></form>
+    <form id="attendance-form" method="post" action="{{ route('attendance.store') }}" hidden>@csrf<input name="action" id="attendance-action"><input name="latitude" id="attendance-latitude"><input name="longitude" id="attendance-longitude"><input name="accuracy_m" id="attendance-accuracy"><input name="face_capture" id="attendance-face-capture"></form>
+
+    <dialog class="sheet face-sheet" id="face-sheet" aria-labelledby="face-sheet-title">
+        <form class="face-form" method="dialog">
+            <div class="sh">
+                <div><span class="eyebrow">VERIFIKASI KEHADIRAN</span><h2 id="face-sheet-title">Daftarkan wajah</h2></div>
+                <button class="icon-btn" type="button" data-close-face aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            </div>
+            <p class="muted" id="face-sheet-description">Wajah perlu didaftarkan satu kali sebelum Anda dapat mencatat kehadiran.</p>
+            <div class="face-camera"><video id="face-video" autoplay muted playsinline></video><span class="face-camera-guide" aria-hidden="true"></span></div>
+            <p class="face-status" id="face-status" role="status" aria-live="polite">Menyiapkan kamera…</p>
+            <label class="face-consent" id="face-consent-wrap"><input type="checkbox" id="face-consent"><span>Saya menyetujui penyimpanan foto referensi wajah secara terenkripsi untuk verifikasi absensi.</span></label>
+            <button class="primary" id="face-action" type="button" disabled>Ambil sampel wajah</button>
+        </form>
+    </dialog>
+
+    <dialog class="sheet attendance-confirm-sheet" id="attendance-confirm-sheet" aria-labelledby="attendance-confirm-title">
+        <form class="attendance-confirm-form" method="dialog">
+            <div class="sh">
+                <div><span class="eyebrow">KONFIRMASI ABSENSI</span><h2 id="attendance-confirm-title">Periksa posisi Anda</h2></div>
+                <button class="icon-btn" type="button" data-cancel-attendance-confirm aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+            </div>
+            <p class="muted">Pastikan posisi Anda sesuai dengan kantor yang terdaftar sebelum absensi dikirim.</p>
+            <div class="attendance-location-status" id="attendance-location-status" role="status" aria-live="polite"><i></i><span id="attendance-location-status-label">Memeriksa posisi…</span></div>
+            <div class="attendance-map-shell">
+                <div class="attendance-map" id="attendance-map" role="img" aria-label="Peta posisi absensi dan radius kantor"></div>
+                <div class="attendance-map-offline" id="attendance-map-offline" hidden aria-label="Peta lokal posisi absensi dan radius kantor"></div>
+                <div class="attendance-map-legend"><span><i class="is-user"></i>Posisi Anda</span><span><i class="is-office"></i>Kantor</span><span><i class="is-radius"></i>Radius kantor</span></div>
+            </div>
+            <div class="attendance-location-grid">
+                <div><span>Posisi absensi</span><b id="attendance-position-value">—</b></div>
+                <div><span>Kantor</span><b id="attendance-office-value">—</b></div>
+                <div><span>Jarak dari kantor</span><b id="attendance-distance-value">—</b></div>
+                <div><span>Radius kantor</span><b id="attendance-radius-value">—</b></div>
+            </div>
+            <div class="attendance-confirm-actions">
+                <button class="attendance-cancel" type="button" data-cancel-attendance-confirm>Batal</button>
+                <button class="primary" id="confirm-attendance" type="button">Konfirmasi &amp; absen</button>
+            </div>
+        </form>
+    </dialog>
 
     <dialog class="sheet" id="request-sheet" aria-labelledby="request-sheet-title"><form method="post" action="{{ route('employee.requests.general') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2 id="request-sheet-title">Pengajuan baru</h2><button class="icon-btn" type="button" data-close-request aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="seg" role="group" aria-label="Jenis pengajuan"><button type="button" data-request-type="SAKIT" aria-pressed="true">Izin</button><button type="button" data-request-type="CUTI" aria-pressed="false">Cuti</button><button type="button" data-request-type="DINAS_LUAR" aria-pressed="false">Dinas</button><button type="button" data-request-type="CORRECTION" aria-pressed="false">Koreksi</button></div><input type="hidden" name="request_type" id="request-type" value="SAKIT"><div class="f2"><label class="f">Mulai<input type="date" name="start_date" value="{{ $today->toDateString() }}" required></label><label class="f">Selesai<input type="date" name="end_date" value="{{ $today->toDateString() }}" required></label></div><label class="f">Keterangan<textarea name="reason" required placeholder="Tulis alasan singkat"></textarea></label><label class="f">Lampiran <small>(opsional, maksimal 1 MB)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
     <dialog class="sheet" id="correction-sheet"><form method="post" action="{{ route('employee.requests.correction') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2>Ajukan koreksi</h2><button class="icon-btn" type="button" data-close-correction aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="muted">Kirim koreksi untuk tanggal dan bagian absensi yang bermasalah.</p><label class="f">Tanggal absensi<input type="date" name="attendance_date" value="{{ $today->toDateString() }}" required></label><div class="seg" role="group" aria-label="Bagian yang dikoreksi"><button type="button" data-correction="CHECK_IN" aria-pressed="true">Clock in</button><button type="button" data-correction="CHECK_OUT" aria-pressed="false">Clock out</button><button type="button" data-correction="BOTH" aria-pressed="false">Keduanya</button></div><input type="hidden" name="correction_action" id="correction-action" value="CHECK_IN"><div class="f2"><label class="f" id="time-in-field">Jam clock in<input type="time" name="correction_time_in" value="07:45"></label><label class="f" id="time-out-field" hidden>Jam clock out<input type="time" name="correction_time_out"></label></div><label class="f">Alasan<textarea name="reason" required placeholder="Contoh: lokasi sudah benar, tetapi absensi gagal tercatat."></textarea></label><label class="f">Lampiran <small>(opsional, maksimal 1 MB)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </section>
 
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
 (() => {
     const hold = document.querySelector('#hold');
@@ -249,6 +294,26 @@
     const toast = document.querySelector('#toast');
     const actionButtons = [...document.querySelectorAll('[data-hold-action]')];
     const available = { CHECK_IN: @json($canCheckIn), CHECK_OUT: @json($canCheckOut) };
+    const faceSheet = document.querySelector('#face-sheet');
+    const faceVideo = document.querySelector('#face-video');
+    const faceStatus = document.querySelector('#face-status');
+    const faceAction = document.querySelector('#face-action');
+    const faceConsent = document.querySelector('#face-consent');
+    const faceConsentWrap = document.querySelector('#face-consent-wrap');
+    const faceTitle = document.querySelector('#face-sheet-title');
+    const faceDescription = document.querySelector('#face-sheet-description');
+    const faceRegistrationLabel = document.querySelector('#face-registration-label');
+    const faceCaptureInput = document.querySelector('#attendance-face-capture');
+    const attendanceConfirmSheet = document.querySelector('#attendance-confirm-sheet');
+    const attendanceConfirmButton = document.querySelector('#confirm-attendance');
+    const attendanceLocationStatus = document.querySelector('#attendance-location-status');
+    const attendanceLocationStatusLabel = document.querySelector('#attendance-location-status-label');
+    const attendancePositionValue = document.querySelector('#attendance-position-value');
+    const attendanceOfficeValue = document.querySelector('#attendance-office-value');
+    const attendanceDistanceValue = document.querySelector('#attendance-distance-value');
+    const attendanceRadiusValue = document.querySelector('#attendance-radius-value');
+    const attendanceMapElement = document.querySelector('#attendance-map');
+    const attendanceMapOffline = document.querySelector('#attendance-map-offline');
     const circumference = 2 * Math.PI * 82;
     const holdDuration = 1000;
     let selectedAction = @json($defaultAction ?? 'CHECK_IN');
@@ -258,8 +323,301 @@
     let startedAt = 0;
     let animationFrame = 0;
     let toastTimer;
+    let faceEnrolled = @json($faceEnrolled);
+    let faceMode = 'enroll';
+    let faceStream = null;
+    let pendingFaceCapture = null;
+    let pendingAttendancePosition = null;
+    let pendingLocationStatus = null;
+    let attendanceMap = null;
+    let attendanceMapOverlay = null;
+    let attendanceTileLayer = null;
+    let attendanceTileFallbackTimer = null;
+    let faceBusy = false;
+    let faceSubmitInProgress = false;
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const showToast = (message) => { toast.textContent = message; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), 4200); };
+    const setFaceStatus = (message, kind = '') => { if (!faceStatus) return; faceStatus.textContent = message; faceStatus.className = 'face-status' + (kind ? ' ' + kind : ''); };
+    const stopFaceCamera = () => { faceStream?.getTracks().forEach((track) => track.stop()); faceStream = null; if (faceVideo) faceVideo.srcObject = null; };
+    const startFaceCamera = async () => {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Perangkat ini tidak mendukung kamera.');
+        stopFaceCamera();
+        faceStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+        if (!faceVideo) return;
+        faceVideo.srcObject = faceStream;
+        await faceVideo.play();
+    };
+    const captureFace = () => {
+        if (!faceVideo || faceVideo.readyState < 2 || !faceVideo.videoWidth || !faceVideo.videoHeight) throw new Error('Kamera belum siap.');
+        const canvas = document.createElement('canvas');
+        const maxDimension = 960;
+        const scale = Math.min(1, maxDimension / Math.max(faceVideo.videoWidth, faceVideo.videoHeight));
+        canvas.width = Math.max(1, Math.round(faceVideo.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(faceVideo.videoHeight * scale));
+        const context = canvas.getContext('2d', { alpha: false });
+        if (!context) throw new Error('Kamera tidak dapat mengambil foto.');
+        context.drawImage(faceVideo, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/jpeg', .84);
+    };
+    const closeFaceSheet = () => { stopFaceCamera(); pendingFaceCapture = null; faceBusy = false; faceSubmitInProgress = false; if (faceSheet?.open) faceSheet.close(); };
+    const failFaceAttendance = (message) => { closeFaceSheet(); if (submitted) failHold(message); };
+    const closeAttendanceConfirmation = (message = '') => {
+        pendingFaceCapture = null;
+        pendingAttendancePosition = null;
+        pendingLocationStatus = null;
+        if (attendanceConfirmSheet?.open) attendanceConfirmSheet.close();
+        if (message && submitted) failHold(message);
+    };
+    const fetchLocationStatus = async (position) => {
+        const response = await fetch('{{ route('location.status') }}', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Status lokasi gagal diperiksa.');
+        return result;
+    };
+    const attendanceTileSources = [
+        { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '&copy; OpenStreetMap contributors' },
+        { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attribution: 'Tiles &copy; Esri' },
+        { url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', attribution: '&copy; OpenStreetMap contributors &copy; CARTO' },
+    ];
+    const renderOfflineMap = (visible = false) => {
+        if (!attendanceMapOffline) return;
+        const position = pendingAttendancePosition;
+        const status = pendingLocationStatus || {};
+        const userLat = Number(position?.coords?.latitude);
+        const userLng = Number(position?.coords?.longitude);
+        const officeLat = Number(status.office_latitude);
+        const officeLng = Number(status.office_longitude);
+        const hasUser = Number.isFinite(userLat) && Number.isFinite(userLng);
+        const hasOffice = Number.isFinite(officeLat) && Number.isFinite(officeLng);
+        if (!hasUser) {
+            attendanceMapOffline.innerHTML = '<span class="attendance-map-offline-note">Lokasi Anda belum tersedia.</span>';
+            attendanceMapOffline.hidden = !visible;
+            return;
+        }
+
+        const centerLat = hasOffice ? (userLat + officeLat) / 2 : userLat;
+        const centerLng = hasOffice ? (userLng + officeLng) / 2 : userLng;
+        const metersPerLng = 111320 * Math.cos(centerLat * Math.PI / 180);
+        const toMeters = (lat, lng) => ({
+            x: (lng - centerLng) * metersPerLng,
+            y: (lat - centerLat) * 110540,
+        });
+        const userPoint = toMeters(userLat, userLng);
+        const officePoint = hasOffice ? toMeters(officeLat, officeLng) : null;
+        const radius = Math.max(1, Number(status.radius_m) || 100);
+        const extent = Math.max(
+            radius,
+            Math.abs(userPoint.x),
+            Math.abs(userPoint.y),
+            officePoint ? Math.abs(officePoint.x) : 0,
+            officePoint ? Math.abs(officePoint.y) : 0,
+            35,
+        ) * 1.45;
+        const project = (point) => ({
+            x: 50 + (point.x / extent) * 43,
+            y: 50 - (point.y / extent) * 43,
+        });
+        const user = project(userPoint);
+        const office = officePoint ? project(officePoint) : null;
+        const radiusPx = Math.min(44, Math.max(8, (radius / extent) * 43));
+        const line = office ? `<line x1="${office.x.toFixed(2)}" y1="${office.y.toFixed(2)}" x2="${user.x.toFixed(2)}" y2="${user.y.toFixed(2)}" />` : '';
+        const officeMarker = office ? `<circle class="offline-office" cx="${office.x.toFixed(2)}" cy="${office.y.toFixed(2)}" r="4.2" /><text x="${(office.x + 5).toFixed(2)}" y="${(office.y - 5).toFixed(2)}">Kantor</text>` : '';
+        attendanceMapOffline.innerHTML = `<span class="attendance-map-offline-note">Peta dasar offline · posisi dan radius tetap terlihat</span><svg viewBox="0 0 100 100" role="img" aria-label="Posisi Anda, kantor, dan radius absensi"><defs><pattern id="offline-map-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="#dfe5e8" stroke-width=".55" /></pattern></defs><rect width="100" height="100" fill="url(#offline-map-grid)" />${office ? `<circle class="offline-radius" cx="${office.x.toFixed(2)}" cy="${office.y.toFixed(2)}" r="${radiusPx.toFixed(2)}" />` : ''}${line}<circle class="offline-user" cx="${user.x.toFixed(2)}" cy="${user.y.toFixed(2)}" r="4.2" /><text x="${(user.x + 5).toFixed(2)}" y="${(user.y - 5).toFixed(2)}">Anda</text>${officeMarker}</svg>`;
+        attendanceMapOffline.hidden = !visible;
+    };
+    const hideOfflineMap = () => {
+        if (attendanceMapOffline) attendanceMapOffline.hidden = true;
+    };
+    const loadAttendanceTiles = (sourceIndex = 0) => {
+        if (!attendanceMap) return;
+        clearTimeout(attendanceTileFallbackTimer);
+        const source = attendanceTileSources[sourceIndex];
+        if (!source) {
+            attendanceMapElement?.classList.add('is-unavailable');
+            renderOfflineMap(true);
+            return;
+        }
+        attendanceMapElement?.classList.remove('is-unavailable');
+        if (attendanceTileLayer) attendanceMap.removeLayer(attendanceTileLayer);
+        attendanceTileLayer = L.tileLayer(source.url, { maxZoom: 19, attribution: source.attribution }).addTo(attendanceMap);
+        let tileLoaded = false;
+        let tileFailed = false;
+        attendanceTileLayer.once('tileload', () => { tileLoaded = true; hideOfflineMap(); });
+        attendanceTileLayer.once('tileerror', () => {
+            if (tileLoaded || tileFailed) return;
+            tileFailed = true;
+            loadAttendanceTiles(sourceIndex + 1);
+        });
+        attendanceTileFallbackTimer = setTimeout(() => {
+            if (!tileLoaded && !tileFailed) loadAttendanceTiles(sourceIndex + 1);
+        }, 2500);
+    };
+    const renderAttendanceMap = () => {
+        if (!attendanceMapElement) return;
+        const position = pendingAttendancePosition;
+        const status = pendingLocationStatus || {};
+        const userCoords = position ? [Number(position.coords.latitude), Number(position.coords.longitude)] : null;
+        const officeCoords = [Number(status.office_latitude), Number(status.office_longitude)];
+        const hasUser = userCoords?.every(Number.isFinite);
+        const hasOffice = officeCoords.every(Number.isFinite);
+        if (!window.L || !hasUser) {
+            renderOfflineMap(true);
+            return;
+        }
+        if (!attendanceMap) {
+            attendanceMap = L.map(attendanceMapElement, { zoomControl: false, attributionControl: true, dragging: true, scrollWheelZoom: false });
+            L.control.zoom({ position: 'topright' }).addTo(attendanceMap);
+            loadAttendanceTiles();
+        }
+        attendanceMapOverlay?.clearLayers();
+        const layers = [];
+        const userMarker = L.circleMarker(userCoords, { radius: 8, color: '#fff', weight: 3, fillColor: '#2476d2', fillOpacity: 1 }).bindTooltip('Posisi Anda', { direction: 'top', offset: [0, -8] });
+        layers.push(userMarker);
+        const bounds = L.latLngBounds([userCoords]);
+        if (hasOffice) {
+            const officeMarker = L.circleMarker(officeCoords, { radius: 8, color: '#fff', weight: 3, fillColor: '#1f1f22', fillOpacity: 1 }).bindTooltip(status.office_name || 'Kantor', { direction: 'top', offset: [0, -8] });
+            layers.push(officeMarker);
+            bounds.extend(officeCoords);
+            if (Number.isFinite(Number(status.radius_m)) && Number(status.radius_m) > 0) {
+                const radiusCircle = L.circle(officeCoords, { radius: Number(status.radius_m), color: '#198754', weight: 2, fillColor: '#198754', fillOpacity: .13 });
+                layers.push(radiusCircle);
+                bounds.extend(radiusCircle.getBounds());
+            }
+        }
+        attendanceMapOverlay = L.layerGroup(layers).addTo(attendanceMap);
+        attendanceMap.fitBounds(bounds, { padding: [24, 24], maxZoom: hasOffice ? 17 : 16 });
+        renderOfflineMap(attendanceMapElement?.classList.contains('is-unavailable') === true);
+        setTimeout(() => attendanceMap?.invalidateSize(), 60);
+    };
+    const renderAttendanceConfirmation = () => {
+        const position = pendingAttendancePosition;
+        const status = pendingLocationStatus || {};
+        const statusClass = ['within', 'outside', 'disabled', 'unmapped'].includes(status.status) ? status.status : 'unmapped';
+        const statusLabel = {
+            within: 'Posisi berada dalam radius kantor.',
+            outside: 'Posisi berada di luar radius kantor.',
+            disabled: 'Radius kantor sedang nonaktif.',
+            unmapped: 'Kantor untuk akun ini belum dipetakan.',
+        }[statusClass];
+        attendanceLocationStatus?.classList.remove('is-within', 'is-outside', 'is-disabled', 'is-unmapped');
+        attendanceLocationStatus?.classList.add('is-' + statusClass);
+        if (attendanceLocationStatusLabel) attendanceLocationStatusLabel.textContent = statusLabel;
+        if (attendancePositionValue) attendancePositionValue.textContent = position ? `${Number(position.coords.latitude).toFixed(6)}, ${Number(position.coords.longitude).toFixed(6)}` : '—';
+        if (attendanceOfficeValue) attendanceOfficeValue.textContent = status.office_name || @json($officeName);
+        if (attendanceDistanceValue) attendanceDistanceValue.textContent = Number.isFinite(Number(status.distance_m)) ? `${Math.round(Number(status.distance_m))} m` : '—';
+        if (attendanceRadiusValue) attendanceRadiusValue.textContent = Number.isFinite(Number(status.radius_m)) ? `${Math.round(Number(status.radius_m))} m` : (status.status === 'disabled' ? 'Nonaktif' : '—');
+        const canConfirm = ['within', 'disabled'].includes(statusClass) && Boolean(pendingFaceCapture);
+        if (attendanceConfirmButton) {
+            attendanceConfirmButton.disabled = !canConfirm;
+            attendanceConfirmButton.textContent = canConfirm ? 'Konfirmasi & absen' : 'Tidak dapat absen';
+        }
+        if (attendanceConfirmSheet && !attendanceConfirmSheet.open) attendanceConfirmSheet.showModal();
+        renderAttendanceMap();
+    };
+    const confirmAttendance = () => {
+        if (!pendingFaceCapture || !pendingLocationStatus || !['within', 'disabled'].includes(pendingLocationStatus.status) || faceSubmitInProgress) return;
+        faceCaptureInput.value = pendingFaceCapture;
+        faceSubmitInProgress = true;
+        attendanceConfirmButton && (attendanceConfirmButton.disabled = true);
+        attendanceConfirmButton && (attendanceConfirmButton.innerHTML = '<span class="button-spinner" aria-hidden="true"></span> Mengirim');
+        if (label) label.textContent = 'Menyimpan absensi…';
+        document.querySelector('#attendance-form')?.submit();
+    };
+    const setFaceMode = (mode) => {
+        faceMode = mode;
+        pendingFaceCapture = null;
+        if (faceConsent) faceConsent.checked = false;
+        if (faceConsentWrap) faceConsentWrap.hidden = mode !== 'enroll';
+        if (faceTitle) faceTitle.textContent = mode === 'enroll' ? 'Daftarkan wajah' : 'Verifikasi wajah';
+        if (faceDescription) faceDescription.textContent = mode === 'enroll'
+            ? 'Wajah perlu didaftarkan satu kali sebelum Anda dapat mencatat kehadiran.'
+            : 'Foto wajah akan dicocokkan di server dengan model YuNet + SFace. Minimal kecocokan {{ number_format($faceMatchThreshold, 0) }}%.';
+        if (faceAction) { faceAction.textContent = mode === 'enroll' ? 'Ambil sampel wajah' : 'Verifikasi & absen'; faceAction.disabled = true; }
+        setFaceStatus('Menyiapkan kamera…');
+    };
+    const enrollFace = async () => {
+        if (!pendingFaceCapture || !faceConsent?.checked || faceBusy) return;
+        faceBusy = true;
+        faceAction.disabled = true;
+        faceAction.innerHTML = '<span class="button-spinner" aria-hidden="true"></span> Menyimpan';
+        setFaceStatus('Menyimpan template wajah…');
+        try {
+            const response = await fetch('{{ route('face.enroll') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ capture: pendingFaceCapture, consent: true }) });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || 'Pendaftaran wajah gagal.');
+            faceEnrolled = true;
+            if (faceRegistrationLabel) faceRegistrationLabel.textContent = 'terdaftar';
+            closeFaceSheet();
+            if (label && !submitted) label.textContent = actionLabel(selectedAction);
+            showToast('Wajah berhasil terdaftar. Anda sudah dapat absen.');
+        } catch (error) {
+            faceAction.disabled = false;
+            faceAction.textContent = 'Daftarkan wajah';
+            setFaceStatus(error.message || 'Pendaftaran wajah gagal.', 'is-error');
+        } finally {
+            faceBusy = false;
+        }
+    };
+    const scanFace = async () => {
+        if (faceBusy) return;
+        faceBusy = true;
+        faceAction.disabled = true;
+        faceAction.innerHTML = '<span class="button-spinner" aria-hidden="true"></span> Memindai';
+        setFaceStatus(faceMode === 'enroll' ? 'Memindai wajah…' : 'Memindai dan mencocokkan wajah…');
+        try {
+            const capture = captureFace();
+            if (faceMode === 'enroll') {
+                pendingFaceCapture = capture;
+                faceAction.disabled = !faceConsent?.checked;
+                faceAction.textContent = 'Daftarkan wajah';
+                setFaceStatus(faceConsent?.checked ? 'Foto siap. Lanjutkan pendaftaran.' : 'Foto siap. Centang persetujuan untuk melanjutkan.');
+            } else {
+                setFaceStatus('Memeriksa wajah di server…');
+                const response = await fetch('{{ route('face.verify') }}', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+                    body: JSON.stringify({ capture }),
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || 'Wajah tidak cocok.');
+                pendingFaceCapture = capture;
+                setFaceStatus(`Wajah cocok ${Number(result.score).toFixed(1)}%. Menyiapkan konfirmasi lokasi…`);
+                stopFaceCamera();
+                faceSheet?.close();
+                renderAttendanceConfirmation();
+            }
+        } catch (error) {
+            faceAction.disabled = false;
+            faceAction.textContent = faceMode === 'enroll' ? 'Ambil sampel wajah' : 'Coba lagi';
+            setFaceStatus(error.message || 'Wajah belum dapat dipindai.', 'is-error');
+        } finally {
+            faceBusy = false;
+        }
+    };
+    const openFaceSheet = async (mode, position = null) => {
+        setFaceMode(mode);
+        if (faceSheet && !faceSheet.open) faceSheet.showModal();
+        try {
+            await startFaceCamera();
+            setFaceStatus(mode === 'enroll' ? 'Posisikan satu wajah di dalam bingkai.' : 'Kamera siap. Posisikan satu wajah di dalam bingkai…');
+            if (mode === 'verify') {
+                await new Promise((resolve) => setTimeout(resolve, 350));
+                await scanFace();
+            } else if (faceAction) {
+                faceAction.disabled = false;
+            }
+        } catch (error) {
+            setFaceStatus(error.message || 'Kamera tidak dapat digunakan.', 'is-error');
+            faceAction && (faceAction.disabled = false);
+            if (mode === 'verify') failFaceAttendance(error.message || 'Verifikasi wajah gagal.');
+        }
+    };
     const renderGeofence = (status, label) => { if (!geofenceChip) return; geofenceChip.classList.remove('chip-pending', 'chip-within', 'chip-outside', 'chip-disabled', 'chip-unmapped'); geofenceChip.classList.add('chip-' + status); geofenceChip.textContent = label; };
     const checkGeofence = () => {
         if (!geofenceChip || geofenceChip.dataset.enabled !== '1') return;
@@ -307,6 +665,10 @@
     };
     const completeHold = () => {
         if (!hold || submitted || !available[selectedAction]) return;
+        if (!faceEnrolled) {
+            openFaceSheet('enroll');
+            return;
+        }
         submitted = true;
         pressing = false;
         cancelAnimationFrame(animationFrame);
@@ -319,12 +681,18 @@
             failHold('Perangkat ini tidak menyediakan lokasi.');
             return;
         }
-        navigator.geolocation.getCurrentPosition((position) => {
+        navigator.geolocation.getCurrentPosition(async (position) => {
             document.querySelector('#attendance-action').value = selectedAction;
             document.querySelector('#attendance-latitude').value = position.coords.latitude;
             document.querySelector('#attendance-longitude').value = position.coords.longitude;
             document.querySelector('#attendance-accuracy').value = position.coords.accuracy || '';
-            document.querySelector('#attendance-form').submit();
+            try {
+                pendingAttendancePosition = position;
+                pendingLocationStatus = await fetchLocationStatus(position);
+                openFaceSheet('verify', position);
+            } catch (error) {
+                failHold(error.message || 'Status lokasi belum tersedia.');
+            }
         }, (error) => {
             hold?.classList.remove('checking');
             failHold('Izin lokasi wajib aktif agar absensi dapat dicatat. ' + (error.message || ''));
@@ -360,10 +728,36 @@
     hold?.addEventListener('lostpointercapture', endHold);
     hold?.addEventListener('keydown', (event) => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) startHold(event); });
     hold?.addEventListener('keyup', (event) => { if (event.key === 'Enter' || event.key === ' ') endHold(event); });
+    faceAction?.addEventListener('click', () => faceMode === 'enroll' && pendingFaceCapture ? enrollFace() : scanFace());
+    attendanceConfirmButton?.addEventListener('click', confirmAttendance);
+    document.querySelectorAll('[data-cancel-attendance-confirm]').forEach((button) => button.addEventListener('click', () => closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.')));
+    faceConsent?.addEventListener('change', () => {
+        if (faceMode === 'enroll' && pendingFaceCapture && faceAction) {
+            faceAction.disabled = !faceConsent.checked;
+            setFaceStatus(faceConsent.checked ? 'Wajah terdeteksi. Lanjutkan pendaftaran.' : 'Centang persetujuan untuk melanjutkan.');
+        }
+    });
+    document.querySelector('[data-close-face]')?.addEventListener('click', () => {
+        if (faceMode === 'verify' && submitted && !faceSubmitInProgress) failFaceAttendance('Verifikasi wajah dibatalkan. Absensi belum dicatat.');
+        else closeFaceSheet();
+    });
+    faceSheet?.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        if (faceMode === 'verify' && submitted && !faceSubmitInProgress) failFaceAttendance('Verifikasi wajah dibatalkan. Absensi belum dicatat.');
+        else closeFaceSheet();
+    });
+    faceSheet?.addEventListener('click', (event) => {
+        if (event.target !== faceSheet) return;
+        if (faceMode === 'verify' && submitted && !faceSubmitInProgress) failFaceAttendance('Verifikasi wajah dibatalkan. Absensi belum dicatat.');
+        else closeFaceSheet();
+    });
+    attendanceConfirmSheet?.addEventListener('cancel', (event) => { event.preventDefault(); closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.'); });
+    attendanceConfirmSheet?.addEventListener('click', (event) => { if (event.target === attendanceConfirmSheet) closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.'); });
     checkGeofence();
     actionButtons.forEach((button) => button.addEventListener('click', () => setAction(button.dataset.holdAction)));
     setAction(selectedAction);
     renderHold(@json($phase === 'done' ? 1 : 0));
+    if (!faceEnrolled) setTimeout(() => openFaceSheet('enroll'), 250);
     const clock = document.querySelector('#live-clock'); const tick = () => { if (clock) clock.textContent = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).format(new Date()); }; tick(); setInterval(tick, 30000);
     const panels = ['home', 'history', 'requests']; const goTab = (tab) => { const active = panels.includes(tab) ? tab : 'home'; panels.forEach((name) => document.querySelector('#' + name)?.classList.toggle('active', name === active)); document.querySelectorAll('[data-tab]').forEach((link) => { const selected = link.dataset.tab === active; link.classList.toggle('active', selected); link.classList.toggle('is-active', selected); }); if (location.hash !== '#' + active) history.replaceState(null, '', '#' + active); window.scrollTo({ top: 0, behavior: 'smooth' }); }; document.querySelectorAll('[data-tab]').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); goTab(link.dataset.tab); })); window.addEventListener('hashchange', () => goTab(location.hash.slice(1))); goTab(location.hash.slice(1) || 'home');
     const historyRows = [...document.querySelectorAll('[data-history-row]')]; const historyCount = document.querySelector('[data-history-count]'); const historyFilters = [...document.querySelectorAll('[data-history-filter]')]; const historyFilterEmpty = document.querySelector('[data-history-filter-empty]'); const filterHistory = (filter) => { let visible = 0; historyRows.forEach((row) => { const show = filter === 'all' || row.dataset.historyCategory === filter; row.hidden = !show; if (show) visible += 1; }); if (historyCount) historyCount.textContent = `${visible} catatan`; if (historyFilterEmpty) historyFilterEmpty.hidden = visible > 0; historyFilters.forEach((button) => { const selected = button.dataset.historyFilter === filter; button.classList.toggle('is-active', selected); button.setAttribute('aria-selected', String(selected)); }); }; historyFilters.forEach((button) => button.addEventListener('click', () => filterHistory(button.dataset.historyFilter))); filterHistory('all');

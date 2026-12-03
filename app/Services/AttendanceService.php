@@ -17,6 +17,7 @@ class AttendanceService
     public function __construct(
         private readonly OfficeResolver $offices,
         private readonly AttendanceFactService $facts,
+        private readonly FaceRecognitionService $faces,
     )
     {
     }
@@ -56,24 +57,34 @@ class AttendanceService
     public function locationStatus(User $user, float $latitude, float $longitude): array
     {
         $radiusFallback = (int) config('attendance.default_radius_m');
+        $match = $this->offices->nearest($user, $latitude, $longitude);
+        $office = $match['office'] ?? null;
+        $distance = isset($match['distance_m']) ? (float) $match['distance_m'] : null;
+        $radius = $office ? (int) ($office->radius_m ?: $radiusFallback) : null;
+
         if (!$this->geofenceEnabled()) {
             return [
                 'status' => 'disabled',
                 'label' => 'Radius nonaktif · ' . $radiusFallback . ' m',
+                'distance_m' => $distance !== null ? (int) round($distance) : null,
+                'radius_m' => $radius,
+                'office_name' => $office?->office_name,
+                'office_latitude' => $office ? (float) $office->latitude : null,
+                'office_longitude' => $office ? (float) $office->longitude : null,
             ];
         }
 
-        $match = $this->offices->nearest($user, $latitude, $longitude);
         if (!$match) {
             return [
                 'status' => 'unmapped',
                 'label' => 'Kantor belum dipetakan',
+                'office_name' => null,
+                'office_latitude' => null,
+                'office_longitude' => null,
             ];
         }
 
-        $office = $match['office'];
-        $distance = (float) $match['distance_m'];
-        $radius = (int) ($office->radius_m ?: $radiusFallback);
+        $distance = (float) $distance;
         $within = $distance <= $radius;
 
         return [
@@ -82,10 +93,12 @@ class AttendanceService
             'distance_m' => (int) round($distance),
             'radius_m' => $radius,
             'office_name' => $office->office_name,
+            'office_latitude' => (float) $office->latitude,
+            'office_longitude' => (float) $office->longitude,
         ];
     }
 
-    public function record(User $user, string $action, float $latitude, float $longitude, ?float $accuracy, ?string $userAgent): Attendance
+    public function record(User $user, string $action, float $latitude, float $longitude, ?float $accuracy, ?string $userAgent, string $faceCapture = ''): Attendance
     {
         $action = $this->normalizeAction($action);
         $now = Carbon::now(config('attendance.timezone'));
@@ -113,6 +126,10 @@ class AttendanceService
         if (!$geofenceEnabled) {
             $this->logGeofence($user, $action, $latitude, $longitude, $accuracy, $office, $distance, $radius, $status, $userAgent);
         }
+
+        $faceVerification = $user->isAdmin()
+            ? ['score' => null, 'model_version' => null]
+            : $this->faces->verify($user, $faceCapture);
 
         $existing = Attendance::query()
             ->where('attendance_date', $now->toDateString())
@@ -144,6 +161,9 @@ class AttendanceService
                 'office_id' => $office?->id,
                 'distance_m' => $distance,
                 'geofence_status' => $status,
+                'face_score' => $faceVerification['score'],
+                'face_verified_at' => $now,
+                'face_model_version' => $faceVerification['model_version'],
             ]);
             $this->facts->refreshEmployeeDateSafely($user->employee_id, $now);
 
@@ -216,6 +236,9 @@ class AttendanceService
             'office_id' => $data['office_id'] ?? null,
             'distance_m' => $data['distance_m'] ?? null,
             'geofence_status' => $data['geofence_status'] ?? null,
+            'face_score' => $data['face_score'] ?? null,
+            'face_verified_at' => $data['face_verified_at'] ?? null,
+            'face_model_version' => $data['face_model_version'] ?? null,
         ];
 
         if ($existing) {

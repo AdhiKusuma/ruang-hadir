@@ -139,7 +139,7 @@ class ImportController extends Controller
             ->when($date, fn ($query) => $query->whereDate('attendance_date', $date))
             ->orderBy('logged_at')
             ->cursor()
-            ->each(fn (Attendance $row) => $this->csv($handle, [$row->attendance_date?->format('Y-m-d'), $row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->action, $row->note, $row->latitude, $row->longitude, $row->accuracy_m, $row->source, $row->user_agent, $row->attendance_status, $row->office_id, $officeNames->get($row->office_id), $row->distance_m, $row->geofence_status]));
+            ->each(fn (Attendance $row) => $this->csv($handle, [$row->attendance_date?->format('Y-m-d'), $row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->action, $row->note, $row->latitude, $row->longitude, $row->accuracy_m, $row->source, $row->user_agent, $row->attendance_status, $row->office_id, $officeNames->get($row->office_id), $row->distance_m, $row->geofence_status, $row->face_score, $row->face_verified_at?->format('Y-m-d H:i:s'), $row->face_model_version]));
     }
 
     private function exportGeofenceLogs($handle, ?string $date): void
@@ -186,7 +186,7 @@ class ImportController extends Controller
     {
         return match ($dataset) {
             'offices' => ['Nama kantor', 'Jenis kantor', 'Kode cabang', 'Nama cabang', 'Latitude kantor', 'Longitude kantor', 'Radius (meter)', 'Aktif'],
-            'attendance' => ['Tanggal absensi', 'Jam tercatat', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Aksi absensi', 'Catatan', 'Latitude', 'Longitude', 'Akurasi (m)', 'Sumber', 'User agent', 'Status absensi', 'ID kantor', 'Nama kantor', 'Jarak (m)', 'Status radius'],
+            'attendance' => ['Tanggal absensi', 'Jam tercatat', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Aksi absensi', 'Catatan', 'Latitude', 'Longitude', 'Akurasi (m)', 'Sumber', 'User agent', 'Status absensi', 'ID kantor', 'Nama kantor', 'Jarak (m)', 'Status radius', 'Skor wajah (%)', 'Waktu verifikasi wajah', 'Versi model wajah'],
             'attendance_requests' => ['ID pengajuan', 'Diajukan pada', 'Tanggal absensi', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Jenis pengajuan', 'Bagian koreksi', 'Jam clock in', 'Jam clock out', 'Alasan', 'Lampiran', 'Status', 'Catatan admin', 'Ditinjau pada', 'Ditinjau oleh'],
         };
     }
@@ -202,7 +202,7 @@ class ImportController extends Controller
                 '2026-12-03', '2026-12-03 07:45:00', 'EMP-001', 'Contoh Pegawai',
                 'Keuangan', 'CHECK_IN', 'Contoh absensi', '-6.2000000', '106.8166667',
                 10, 'WEB', 'Mozilla/5.0', 'ON_TIME', 1, 'Kantor Contoh', 10,
-                'WITHIN_RADIUS',
+                'WITHIN_RADIUS', 87.5, '2026-12-03 07:45:03', 'vladmandic-face-api-tiny-1.7.15',
             ]],
             'attendance_requests' => [[
                 'REQ-CONTOH-001', '2026-12-03 08:00:00', '2026-12-03', 'EMP-001',

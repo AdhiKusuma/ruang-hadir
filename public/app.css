@@ -699,6 +699,54 @@ summary { cursor: pointer; font-weight: 700; }
 .employee-screen .sheet .seg button[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); font-weight: 500; }
 .employee-screen .primary { display: flex; height: 50px; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 12px; color: #fff; background: var(--ink); font-size: 16px; font-weight: 500; }
 .employee-screen .primary:hover { opacity: .88; }
+.employee-screen dialog.face-sheet { width: min(520px, calc(100% - 32px)); }
+.employee-screen .face-form { gap: 14px; }
+.employee-screen .face-form .eyebrow { margin-bottom: 4px; font-size: 10px; letter-spacing: .16em; }
+.employee-screen .face-camera { position: relative; display: grid; min-height: 270px; place-items: center; overflow: hidden; border-radius: 18px; background: #111; }
+.employee-screen .face-camera video { display: block; width: 100%; min-height: 270px; object-fit: cover; transform: scaleX(-1); }
+.employee-screen .face-camera-guide { position: absolute; width: 178px; height: 218px; border: 2px solid rgba(255,255,255,.8); border-radius: 48% 48% 44% 44%; box-shadow: 0 0 0 999px rgba(0,0,0,.18); pointer-events: none; }
+.employee-screen .face-status { min-height: 22px; color: var(--muted); font-size: 13px; text-align: center; }
+.employee-screen .face-status.is-error { color: var(--err); }
+.employee-screen .face-consent { display: flex; align-items: flex-start; gap: 10px; color: var(--muted-strong); font-size: 12px; line-height: 1.45; }
+.employee-screen .face-consent input { width: 16px; min-height: 16px; margin: 2px 0 0; flex: 0 0 16px; accent-color: var(--ink); }
+.employee-screen .face-score { display: flex; align-items: center; justify-content: space-between; padding: 11px 13px; border-radius: 12px; color: var(--muted-strong); background: var(--surface-soft); font-size: 13px; }
+.employee-screen .face-score b { color: var(--ok); font-size: 18px; font-weight: 650; }
+.employee-screen dialog.attendance-confirm-sheet { width: min(520px, calc(100% - 32px)); }
+.employee-screen .attendance-confirm-form { gap: 14px; }
+.employee-screen .attendance-location-status { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 11px 13px; border-radius: 12px; color: var(--muted-strong); background: var(--surface-soft); font-size: 13px; }
+.employee-screen .attendance-location-status i { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; background: #bfc0c7; }
+.employee-screen .attendance-location-status.is-within i { background: var(--ok); }
+.employee-screen .attendance-location-status.is-outside i { background: var(--err); }
+.employee-screen .attendance-location-status.is-disabled i { background: #a7a8ae; }
+.employee-screen .attendance-location-status.is-unmapped i { background: var(--warn); }
+.employee-screen .attendance-map-shell { position: relative; overflow: hidden; border: 1px solid var(--line-soft); border-radius: 14px; background: var(--surface-soft); }
+.employee-screen .attendance-map { position: relative; width: 100%; height: 220px; background: #e9eef0; }
+.employee-screen .attendance-map.is-unavailable .leaflet-control-zoom { display: none; }
+.employee-screen .attendance-map-offline { position: absolute; z-index: 600; inset: 0 0 37px; overflow: hidden; background: #eef2f3; }
+.employee-screen .attendance-map-offline[hidden] { display: none; }
+.employee-screen .attendance-map-offline svg { display: block; width: 100%; height: 100%; }
+.employee-screen .attendance-map-offline line { stroke: #6b7075; stroke-width: .8; stroke-dasharray: 2 1.5; }
+.employee-screen .attendance-map-offline text { fill: #4f555b; font-size: 3.2px; font-weight: 600; }
+.employee-screen .attendance-map-offline .offline-radius { fill: rgba(25, 135, 84, .17); stroke: #5bb589; stroke-width: .8; }
+.employee-screen .attendance-map-offline .offline-user { fill: #2476d2; stroke: #fff; stroke-width: 1.5; }
+.employee-screen .attendance-map-offline .offline-office { fill: #1f1f22; stroke: #fff; stroke-width: 1.5; }
+.employee-screen .attendance-map-offline-note { position: absolute; z-index: 1; top: 10px; left: 12px; padding: 5px 8px; border: 1px solid rgba(255,255,255,.85); border-radius: 999px; color: var(--muted-strong); background: rgba(255,255,255,.86); font-size: 10px; }
+.employee-screen .attendance-map .leaflet-control-attribution { font-size: 9px; }
+.employee-screen .attendance-map-legend { display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 9px 12px; color: var(--muted); background: #fff; font-size: 11px; }
+.employee-screen .attendance-map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.employee-screen .attendance-map-legend i { width: 8px; height: 8px; flex: 0 0 8px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px currentColor; background: currentColor; }
+.employee-screen .attendance-map-legend i.is-user { color: #2476d2; }
+.employee-screen .attendance-map-legend i.is-office { color: #1f1f22; }
+.employee-screen .attendance-map-legend i.is-radius { width: 10px; height: 10px; border: 0; box-shadow: none; background: rgba(25, 135, 84, .28); }
+.employee-screen .attendance-location-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.employee-screen .attendance-location-grid > div { min-height: 68px; padding: 12px 13px; border: 1px solid var(--line-soft); border-radius: 12px; background: #fff; }
+.employee-screen .attendance-location-grid span { display: block; color: var(--muted); font-size: 12px; }
+.employee-screen .attendance-location-grid b { display: block; margin-top: 5px; overflow-wrap: anywhere; color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.35; }
+.employee-screen .attendance-confirm-actions { display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; }
+.employee-screen .attendance-cancel { height: 50px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: #fff; font-size: 16px; font-weight: 500; }
+.employee-screen .attendance-cancel:hover { background: var(--surface-soft); }
+.employee-screen .primary:disabled,
+.employee-screen .attendance-cancel:disabled { cursor: not-allowed; opacity: .5; }
 .employee-screen .toast { position: fixed; z-index: 50; bottom: 28px; left: 50%; display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 999px; color: #fff; background: var(--ink); font-size: 14px; opacity: 0; pointer-events: none; transform: translate(-50%, 20px); transition: all .4s var(--ease); white-space: nowrap; }
 .employee-screen .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
@@ -805,6 +853,16 @@ summary { cursor: pointer; font-weight: 700; }
     .employee-screen .presence .hold-hint {
         margin-top: 2px;
     }
+    .employee-screen dialog.face-sheet,
+    .employee-screen dialog.attendance-confirm-sheet { width: min(460px, calc(100% - 24px)); border-radius: 20px; }
+    .employee-screen .face-form { padding: 20px; }
+    .employee-screen .attendance-confirm-form { padding: 20px; }
+    .employee-screen .attendance-map { height: 190px; }
+    .employee-screen .attendance-location-grid { gap: 8px; }
+    .employee-screen .attendance-location-grid > div { min-height: 64px; padding: 11px 12px; }
+    .employee-screen .attendance-confirm-actions { grid-template-columns: 1fr 1.35fr; }
+    .employee-screen .face-camera,
+    .employee-screen .face-camera video { min-height: 230px; }
     .employee-screen .presence .todayrow {
         gap: 8px;
         margin-top: 20px;

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AttendanceRequest;
 use App\Models\Attendance;
 use App\Services\AttendanceService;
+use App\Services\FaceRecognitionService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -14,7 +15,10 @@ use Throwable;
 
 class EmployeeController extends Controller
 {
-    public function __construct(private readonly AttendanceService $attendance)
+    public function __construct(
+        private readonly AttendanceService $attendance,
+        private readonly FaceRecognitionService $faces,
+    )
     {
     }
 
@@ -28,6 +32,10 @@ class EmployeeController extends Controller
             'scheduleLabel' => $this->attendance->scheduleLabelFor($date),
             'geofenceEnabled' => $this->attendance->geofenceEnabled(),
             'radius' => config('attendance.default_radius_m'),
+            // Admin accounts do not use the employee attendance flow and do not need face enrollment.
+            'faceEnrolled' => $request->user()->isAdmin() || $this->faces->isEnrolled($request->user()),
+            'faceRequired' => !$request->user()->isAdmin(),
+            'faceMatchThreshold' => $this->faces->threshold(),
             'officeName' => $request->user()->branch ?: 'Kantor belum dipetakan',
             'history' => Attendance::query()
                 ->visibleTo($request->user())
@@ -53,22 +61,83 @@ class EmployeeController extends Controller
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'accuracy_m' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'face_capture' => ['nullable', 'string', 'max:1200000'],
         ]);
 
         try {
-            $this->attendance->record(
+            $attendance = $this->attendance->record(
                 $request->user(),
                 $validated['action'],
                 (float) $validated['latitude'],
                 (float) $validated['longitude'],
                 isset($validated['accuracy_m']) ? (float) $validated['accuracy_m'] : null,
                 $request->userAgent(),
+                (string) ($validated['face_capture'] ?? ''),
             );
         } catch (Throwable $error) {
             return back()->withErrors(['attendance' => $error->getMessage()]);
         }
 
-        return back()->with('success', 'Absensi berhasil dicatat.');
+        $message = 'Absensi berhasil dicatat.';
+        if ($attendance->face_score !== null) {
+            $message .= sprintf(' Kecocokan wajah %.2f%%.', (float) $attendance->face_score);
+        }
+
+        return back()->with('success', $message);
+    }
+
+    public function faceStatus(Request $request): JsonResponse
+    {
+        return response()->json([
+            'enrolled' => $this->faces->isEnrolled($request->user()),
+            'threshold' => $this->faces->threshold(),
+            'model_version' => FaceRecognitionService::MODEL_VERSION,
+            'engine_available' => $this->faces->engineAvailable(),
+        ]);
+    }
+
+    public function verifyFace(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'capture' => ['required', 'string', 'max:1200000'],
+        ]);
+
+        try {
+            $result = $this->faces->verify($request->user(), $validated['capture'], false);
+        } catch (Throwable $error) {
+            return response()->json(['message' => $error->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'score' => $result['score'],
+            'threshold' => $result['threshold'],
+            'model_version' => $result['model_version'],
+        ]);
+    }
+
+    public function enrollFace(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'capture' => ['required', 'string', 'max:1200000'],
+            'consent' => ['accepted'],
+        ]);
+
+        try {
+            $profile = $this->faces->enroll(
+                $request->user(),
+                $validated['capture'],
+                $request->boolean('consent'),
+            );
+        } catch (Throwable $error) {
+            return response()->json(['message' => $error->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'enrolled' => true,
+            'enrolled_at' => $profile->enrolled_at?->toIso8601String(),
+        ], 201);
     }
 
     public function locationStatus(Request $request): JsonResponse

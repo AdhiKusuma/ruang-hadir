@@ -243,6 +243,9 @@ class SpreadsheetImportService
                 'nama_kantor' => 'office_name',
                 'jarak_m' => 'distance_m',
                 'status_radius' => 'geofence_status',
+                'skor_wajah' => 'face_score',
+                'waktu_verifikasi_wajah' => 'face_verified_at',
+                'versi_model_wajah' => 'face_model_version',
             ],
             'attendance_requests' => [
                 'id_pengajuan' => 'request_id',
@@ -293,7 +296,8 @@ class SpreadsheetImportService
                     'attendance_date', 'date_key', 'logged_at', 'employee_id', 'employee_name',
                     'department', 'action', 'note', 'latitude', 'longitude', 'accuracy_m',
                     'source', 'user_agent', 'attendance_status', 'office_id', 'office_name',
-                    'distance_m', 'geofence_status',
+                    'distance_m', 'geofence_status', 'face_score', 'face_verified_at',
+                    'face_model_version',
                 ],
             ],
             'attendance_requests' => [
@@ -384,6 +388,11 @@ class SpreadsheetImportService
         if ($this->hasValue($data['geofence_status'] ?? null)) {
             $data['geofence_status'] = strtoupper(trim((string) $data['geofence_status']));
         }
+        $this->numberValue($data['face_score'] ?? null, 'Skor wajah (%)', 0, 100);
+        if ($this->hasValue($data['face_verified_at'] ?? null)) {
+            $this->dateTime($data['face_verified_at']);
+        }
+        $this->textValue($data['face_model_version'] ?? null, 'Versi model wajah', 80);
     }
 
     private function validateAttendanceRequestRow(array &$data): void
@@ -606,6 +615,9 @@ class SpreadsheetImportService
             'office_id' => $office?->id,
             'distance_m' => $this->number($data['distance_m'] ?? null),
             'geofence_status' => trim((string) ($data['geofence_status'] ?? '')) ?: null,
+            'face_score' => $this->number($data['face_score'] ?? null),
+            'face_verified_at' => $this->hasValue($data['face_verified_at'] ?? null) ? $this->dateTime($data['face_verified_at']) : null,
+            'face_model_version' => trim((string) ($data['face_model_version'] ?? '')) ?: null,
         ]);
     }
 

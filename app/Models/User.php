@@ -67,4 +67,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(PasskeyCredential::class);
     }
+
+    public function faceProfile()
+    {
+        return $this->hasOne(FaceProfile::class);
+    }
 }
