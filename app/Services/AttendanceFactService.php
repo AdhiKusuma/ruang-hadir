@@ -22,7 +22,8 @@ class AttendanceFactService
     {
         $date = $this->asDate($date);
         $users = User::query()
-            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'active'])
+            ->with('assignedOffice:id,office_name,branch_name')
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active'])
             ->where('role', 'employee')
             ->get();
 
@@ -33,7 +34,8 @@ class AttendanceFactService
     {
         $date = $this->asDate($date);
         $user = User::query()
-            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'active'])
+            ->with('assignedOffice:id,office_name,branch_name')
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active'])
             ->where('role', 'employee')
             ->where('employee_id', $employeeId)
             ->first();
@@ -241,8 +243,8 @@ class AttendanceFactService
                 'department' => $user->department,
                 'branch' => $user->branch,
                 'employee_active' => (bool) $user->active,
-                'office_id' => $checkIn?->office_id ?: $checkOut?->office_id,
-                'office_name' => $user->branch,
+                'office_id' => $checkIn?->office_id ?: ($checkOut?->office_id ?: $user->office_id),
+                'office_name' => $user->assignedOffice?->office_name ?: $user->branch,
                 'work_status' => $workStatus,
                 'arrival_status' => $arrivalStatus,
                 'request_type' => $approvedRequest?->request_type,

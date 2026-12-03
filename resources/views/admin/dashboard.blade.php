@@ -10,6 +10,18 @@
         'CUTI' => 'Cuti',
         default => ucwords(strtolower(str_replace('_', ' ', (string) $type))),
     };
+    $formatLateDuration = static function ($minutes, bool $withSign = true): string {
+        $minutes = max(0, (int) round((float) $minutes));
+        $prefix = $withSign ? '+' : '';
+        if ($minutes < 60) {
+            return $prefix . $minutes . ' mnt';
+        }
+
+        $hours = intdiv($minutes, 60);
+        $remainingMinutes = $minutes % 60;
+
+        return $prefix . $hours . ' jam' . ($remainingMinutes > 0 ? ' ' . $remainingMinutes . ' mnt' : '');
+    };
 @endphp
 
 <section class="admin-screen" id="admin-shell">
@@ -54,7 +66,7 @@
         <article class="admin-metric">
             <div class="admin-metric-label"><i class="metric-dot dot-orange"></i> Terlambat</div>
             <div class="admin-metric-value">{{ $dashboardStats['late'] }}</div>
-            <p>Rata-rata +{{ $dashboardStats['average_late_minutes'] }} menit</p>
+            <p>Rata-rata {{ $formatLateDuration($dashboardStats['average_late_minutes']) }}</p>
         </article>
         <article class="admin-metric">
             <div class="admin-metric-label"><i class="metric-dot dot-blue"></i> Izin &amp; cuti</div>
@@ -111,7 +123,7 @@
                         $lateFrom = $date->copy()->setTime(8, 0);
                         $lateBy = $activity->logged_at && $activity->logged_at->greaterThan($lateFrom) ? $lateFrom->diffInMinutes($activity->logged_at) : 0;
                     @endphp
-                    <div class="activity-row"><span class="initial-avatar">{{ $activityInitials ?: '—' }}</span><div class="activity-person"><strong>{{ $activityName }}</strong><span>{{ $activity->department ?: 'Pegawai' }} · {{ $activity->office?->office_name ?: 'Kantor terkait' }}</span></div>@if($lateBy > 0)<em>+{{ $lateBy }} mnt</em>@endif<span class="activity-time">{{ $activity->logged_at?->format('H.i') ?: '—' }}</span></div>
+                    <div class="activity-row"><span class="initial-avatar">{{ $activityInitials ?: '—' }}</span><div class="activity-person"><strong>{{ $activityName }}</strong><span>{{ $activity->department ?: 'Pegawai' }} · {{ $activity->office?->office_name ?: 'Kantor terkait' }}</span></div>@if($lateBy > 0)<em>{{ $formatLateDuration($lateBy) }}</em>@endif<span class="activity-time">{{ $activity->logged_at?->format('H.i') ?: '—' }}</span></div>
                 @empty
                     <p class="muted">Belum ada aktivitas masuk hari ini.</p>
                 @endforelse
@@ -122,7 +134,7 @@
             <div class="admin-card-heading"><h2>Menunggu persetujuan</h2><a href="{{ route('admin.approvals') }}">Lihat semua</a></div>
             <div class="approval-list">
                 @forelse($approvalPreview as $item)
-                    <div class="approval-row"><span class="initial-avatar">{{ strtoupper(mb_substr(preg_replace('/[^\pL\pN]+/u', '', (string) $item->employee_name), 0, 2)) }}</span><div class="approval-copy"><strong>{{ $item->employee_name }} · {{ $requestLabel($item->request_type) }}</strong><span>{{ $item->attendance_date?->format('d M Y') }} · {{ $item->reason ?: 'Menunggu pemeriksaan admin' }}</span></div><form method="post" action="{{ route('admin.requests.reject', $item) }}">@csrf<input type="hidden" name="admin_note" value="Ditolak dari ringkasan admin"><button class="approval-reject" type="submit" aria-label="Tolak pengajuan">×</button></form><form method="post" action="{{ route('admin.requests.approve', $item) }}">@csrf<button class="approval-approve" type="submit">Setujui</button></form></div>
+                    <div class="approval-row"><span class="initial-avatar">{{ strtoupper(mb_substr(preg_replace('/[^\pL\pN]+/u', '', (string) $item->employee_name), 0, 2)) }}</span><div class="approval-copy"><strong>{{ $item->employee_name }} · {{ $requestLabel($item->request_type) }}</strong><span>{{ $item->attendance_date?->format('d M Y') }} · {{ $item->reason ?: 'Menunggu pemeriksaan admin' }}</span></div><button class="approval-reject" type="button" data-open-reject-request data-reject-url="{{ route('admin.requests.reject', $item) }}" data-request-name="{{ $item->employee_name }}" data-request-type="{{ $requestLabel($item->request_type) }}" data-request-date="{{ $item->attendance_date?->format('d/m/Y') }}" aria-label="Tolak pengajuan">×</button><form method="post" action="{{ route('admin.requests.approve', $item) }}">@csrf<button class="approval-approve" type="submit">Setujui</button></form></div>
                 @empty
                     <p class="muted">Tidak ada pengajuan yang menunggu.</p>
                 @endforelse
@@ -190,26 +202,56 @@
 <section class="admin-panel {{ ($activeAdminTab ?? 'summary') === 'employees' ? 'is-active' : '' }}" id="employees" data-admin-panel="employees" aria-label="Pegawai">
     <div class="admin-hero">
         <div>
-            <p class="admin-date">{{ $employeeRows->count() }} pegawai · {{ $employeeUnitCount }} unit kerja</p>
+            <p class="admin-date">{{ number_format($employeeAllTotal, 0, ',', '.') }} pegawai · {{ $employeeUnitCount }} unit kerja</p>
             <h1>Pegawai</h1>
         </div>
     </div>
 
     <article class="admin-card admin-directory-card">
-        <div class="admin-directory-toolbar">
-            <input class="admin-directory-search" id="admin-employee-search" type="search" placeholder="Cari nama atau NIP" aria-label="Cari pegawai" autocomplete="off">
-            <div class="admin-directory-filter" id="admin-employee-filter" role="group" aria-label="Filter status pegawai">
-                <button type="button" data-filter="all" aria-pressed="true">Semua</button>
-                <button type="button" data-filter="ok" aria-pressed="false">Tepat</button>
-                <button type="button" data-filter="late" aria-pressed="false">Terlambat</button>
-                <button type="button" data-filter="leave" aria-pressed="false">Izin</button>
-                <button type="button" data-filter="none" aria-pressed="false">Belum</button>
+        <form class="admin-directory-toolbar admin-employee-toolbar" method="get" action="{{ route('admin.employees') }}">
+            <div class="admin-directory-toolbar-main">
+                <input type="hidden" name="date" value="{{ $date->toDateString() }}">
+                <input class="admin-directory-search" name="employee_search" type="search" value="{{ $employeeSearch }}" placeholder="Cari nama atau NIP" aria-label="Cari pegawai" autocomplete="off">
+                <div class="admin-office-combobox" data-office-combobox>
+                    <input class="admin-directory-office-search" name="employee_office" type="search" value="{{ $employeeOfficeValue }}" placeholder="Cari kantor atau cabang" aria-label="Cari kantor atau cabang" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="admin-employee-office-options">
+                    <button class="admin-office-combobox-toggle" type="button" data-office-combobox-toggle aria-label="Buka daftar kantor" aria-expanded="false">⌄</button>
+                    <div class="admin-office-options" id="admin-employee-office-options" data-office-combobox-menu role="listbox" hidden>
+                    @foreach($employeeOfficeOptions as $officeName)
+                            <button type="button" class="admin-office-option" data-office-option data-value="{{ $officeName }}" role="option">{{ $officeName }}</button>
+                    @endforeach
+                    </div>
+                </div>
             </div>
-        </div>
-        <p class="admin-directory-count" id="admin-employee-count">{{ $employeeRows->count() }} pegawai ditampilkan</p>
+            <div class="admin-directory-toolbar-side">
+                <div class="admin-directory-filter" role="group" aria-label="Filter status pegawai">
+                    <button type="submit" name="employee_status" value="" aria-pressed="{{ $employeeStatus === '' ? 'true' : 'false' }}">Semua</button>
+                    <button type="submit" name="employee_status" value="ok" aria-pressed="{{ $employeeStatus === 'ok' ? 'true' : 'false' }}">Tepat</button>
+                    <button type="submit" name="employee_status" value="late" aria-pressed="{{ $employeeStatus === 'late' ? 'true' : 'false' }}">Terlambat</button>
+                    <button type="submit" name="employee_status" value="leave" aria-pressed="{{ $employeeStatus === 'leave' ? 'true' : 'false' }}">Izin</button>
+                    <button type="submit" name="employee_status" value="none" aria-pressed="{{ $employeeStatus === 'none' ? 'true' : 'false' }}">Belum</button>
+                </div>
+                <div class="admin-directory-toolbar-actions">
+                    <label class="admin-page-size"><span>Per halaman</span>
+                        <select name="employee_per_page" aria-label="Jumlah pegawai per halaman">
+                            @foreach([25, 50, 100, 200] as $pageSize)
+                                <option value="{{ $pageSize }}" @selected($employeePerPage === $pageSize)>{{ $pageSize }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <button class="admin-filter-button" type="submit">Terapkan</button>
+                </div>
+            </div>
+        </form>
+        <p class="admin-directory-count">
+            @if($employeeTotal > 0)
+                <span>Menampilkan</span><strong>{{ $employeeRows->firstItem() }}–{{ $employeeRows->lastItem() }}</strong><span>dari</span><strong>{{ number_format($employeeTotal, 0, ',', '.') }}</strong><span>pegawai</span>
+            @else
+                <span>Menampilkan</span><strong>0</strong><span>dari</span><strong>0</strong><span>pegawai</span>
+            @endif
+        </p>
         <div class="admin-directory-table-wrap">
             <table class="admin-directory-table">
-                <thead><tr><th>Pegawai</th><th>Masuk</th><th>Status</th><th>Unit</th><th>Lokasi</th></tr></thead>
+                <thead><tr><th>Pegawai</th><th>Masuk</th><th>Pulang</th><th>Status</th><th>Unit</th><th>Lokasi</th><th>Aksi</th></tr></thead>
                 <tbody id="admin-employee-body">
                 @forelse($employeeRows as $row)
                     @php
@@ -223,14 +265,15 @@
                         $lateFrom = $date->copy()->setTimeFromTimeString($schedule['start'] ?? config('attendance.default_clock_in'));
                         $lateMinutes = $employeeFilter === 'late' && $row['check_in']?->logged_at ? $lateFrom->diffInMinutes($row['check_in']->logged_at) : 0;
                     @endphp
-                    <tr data-admin-employee data-name="{{ strtolower($employeeName) }}" data-employee-id="{{ strtolower($employeeId) }}" data-status="{{ $employeeFilter }}">
+                    <tr data-admin-employee data-name="{{ strtolower($employeeName) }}" data-employee-id="{{ strtolower($employeeId) }}" data-office="{{ strtolower(trim((string) $row['office_name'])) }}" data-status="{{ $employeeFilter }}">
                         <td><div class="admin-person"><span class="admin-avatar" aria-hidden="true">{{ strtoupper($initials ?: '—') }}</span><div><b>{{ $employeeName }}</b><span>{{ $employeeId }}</span></div></div></td>
                         <td class="{{ $row['check_in'] ? '' : 'muted' }}">{{ $row['check_in']?->logged_at?->format('H.i') ?: '—' }}</td>
+                        <td class="{{ $row['check_out'] ? '' : 'muted' }}">{{ $row['check_out']?->logged_at?->format('H.i') ?: '—' }}</td>
                         <td>
                             @if($employeeFilter === 'leave')
                                 <span class="admin-directory-status admin-directory-status-leave">Izin</span>
                             @elseif($employeeFilter === 'late')
-                                <span class="admin-directory-status admin-directory-status-late">+{{ $lateMinutes }} mnt</span>
+                                <span class="admin-directory-status admin-directory-status-late">{{ $formatLateDuration($lateMinutes) }}</span>
                             @elseif($employeeFilter === 'none')
                                 <span class="admin-directory-status admin-directory-status-none">Belum absen</span>
                             @else
@@ -239,16 +282,55 @@
                         </td>
                         <td class="muted">{{ $user->department ?: '—' }}</td>
                         <td class="muted">{{ $row['office_name'] }}</td>
+                        <td><div class="admin-employee-actions">
+                            <button class="admin-employee-action-button is-danger" type="button" data-open-reset-attendance data-employee-id="{{ $employeeId }}" data-employee-name="{{ $employeeName }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg>
+                                <span>Reset</span>
+                            </button>
+                        </div></td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="admin-directory-empty">Tidak ada pegawai yang cocok.</td></tr>
+                    <tr><td colspan="7" class="admin-directory-empty">Tidak ada pegawai yang cocok.</td></tr>
                 @endforelse
                 </tbody>
             </table>
-            <p class="admin-directory-empty" id="admin-employee-empty" hidden>Tidak ada pegawai yang cocok.</p>
+            @if($employeeRows->hasPages())<div class="pagination admin-directory-pagination">{{ $employeeRows->links() }}</div>@endif
         </div>
     </article>
 </section>
+
+<dialog class="admin-reset-dialog" id="admin-reset-attendance-dialog" aria-labelledby="admin-reset-attendance-title">
+    <form method="post" action="{{ route('admin.employees.reset-attendance') }}" class="admin-reset-form">
+        @csrf
+        <div class="admin-reset-heading">
+            <div><span class="eyebrow">DATA KEHADIRAN</span><h2 id="admin-reset-attendance-title">Reset absensi</h2></div>
+            <button class="admin-reset-close" type="button" data-close-reset-attendance aria-label="Tutup">×</button>
+        </div>
+        <p class="admin-reset-description">Hapus riwayat clock in atau clock out pegawai untuk kebutuhan pengujian. Profil wajah tidak ikut dihapus.</p>
+        <div class="admin-reset-employee">
+            <span>Pegawai</span>
+            <strong id="admin-reset-employee-name">—</strong>
+            <small id="admin-reset-employee-id">—</small>
+        </div>
+        <div class="admin-reset-fields">
+            <label>Tanggal absensi<input type="date" name="attendance_date" id="admin-reset-attendance-date" value="{{ $date->toDateString() }}" required></label>
+            <label>Data yang dihapus
+                <select name="action" required>
+                    <option value="BOTH">Clock in dan clock out</option>
+                    <option value="CHECK_IN">Clock in saja</option>
+                    <option value="CHECK_OUT">Clock out saja</option>
+                </select>
+            </label>
+        </div>
+        <input type="hidden" name="employee_id" id="admin-reset-employee-input">
+        <div class="admin-reset-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 20h18.4L12 3Zm0 6v5m0 3h.01"/></svg><span>Data yang dihapus tidak dapat dipulihkan dari halaman ini. Gunakan hanya untuk pengujian.</span></div>
+        <div class="admin-reset-actions">
+            <button class="admin-reset-cancel" type="button" data-close-reset-attendance>Batal</button>
+            <button class="admin-reset-submit" type="submit">Reset absensi</button>
+        </div>
+    </form>
+</dialog>
+
 @endif
 
 @if(($activeAdminTab ?? 'summary') === 'approvals')
@@ -294,7 +376,7 @@
                 <span class="admin-avatar" aria-hidden="true">{{ strtoupper($approvalInitials ?: '—') }}</span>
                 <div class="admin-approval-copy"><b>{{ $approvalName }} · {{ $approvalType }}</b><span>{{ $item->attendance_date?->locale('id')->translatedFormat('d M Y') }} · {{ $approvalReason }}</span></div>
                 <div class="admin-approval-actions">
-                    <form method="post" action="{{ route('admin.requests.reject', $item) }}">@csrf<input type="hidden" name="admin_note" value="Ditolak dari halaman persetujuan"><button class="admin-approval-reject" type="submit" aria-label="Tolak {{ $approvalType }} {{ $approvalName }}">×</button></form>
+                    <button class="admin-approval-reject" type="button" data-open-reject-request data-reject-url="{{ route('admin.requests.reject', $item) }}" data-request-name="{{ $approvalName }}" data-request-type="{{ $approvalType }}" data-request-date="{{ $item->attendance_date?->format('d/m/Y') }}" aria-label="Tolak {{ $approvalType }} {{ $approvalName }}">×</button>
                     <form method="post" action="{{ route('admin.requests.approve', $item) }}">@csrf<button class="admin-approval-approve" type="submit">Setujui</button></form>
                 </div>
             </div>
@@ -302,43 +384,126 @@
             <p class="admin-approval-empty">Semua pengajuan sudah ditinjau.</p>
         @endforelse
         </div>
+        @if($requests->hasPages())<div class="pagination">{{ $requests->links() }}</div>@endif
     </article>
-    @if($requests->hasPages())<div class="pagination">{{ $requests->links() }}</div>@endif
 </section>
 @endif
 </section>
 
+<dialog class="admin-reset-dialog admin-reject-dialog" id="admin-reject-dialog" aria-labelledby="admin-reject-title">
+    <form method="post" class="admin-reset-form" id="admin-reject-form">
+        @csrf
+        <div class="admin-reset-heading">
+            <div><span class="eyebrow">ALASAN PENOLAKAN</span><h2 id="admin-reject-title">Tolak pengajuan</h2></div>
+            <button class="admin-reset-close" type="button" data-close-reject-request aria-label="Tutup">×</button>
+        </div>
+        <p class="admin-reset-description">Tuliskan alasan penolakan agar pegawai memahami apa yang perlu diperbaiki.</p>
+        <div class="admin-reset-employee">
+            <span>Pengajuan</span>
+            <strong id="admin-reject-request-name">—</strong>
+            <small id="admin-reject-request-meta">—</small>
+        </div>
+        <label class="admin-reject-note-label" for="admin-reject-note">Alasan penolakan
+            <textarea id="admin-reject-note" name="admin_note" maxlength="500" required placeholder="Contoh: Dokumen pendukung belum lengkap."></textarea>
+        </label>
+        <div class="admin-reset-actions">
+            <button class="admin-reset-cancel" type="button" data-close-reject-request>Batal</button>
+            <button class="admin-reset-submit" type="submit">Tolak pengajuan</button>
+        </div>
+    </form>
+</dialog>
+
 <script>
 (() => {
-    const search = document.querySelector('#admin-employee-search');
-    const filter = document.querySelector('#admin-employee-filter');
-    const count = document.querySelector('#admin-employee-count');
-    const empty = document.querySelector('#admin-employee-empty');
-    const rows = [...document.querySelectorAll('[data-admin-employee]')];
-    let activeFilter = 'all';
-
-    const renderEmployees = () => {
-        const query = search?.value.trim().toLowerCase() || '';
+    const officeCombobox = document.querySelector('[data-office-combobox]');
+    const officeInput = officeCombobox?.querySelector('.admin-directory-office-search');
+    const officeMenu = officeCombobox?.querySelector('[data-office-combobox-menu]');
+    const officeToggle = officeCombobox?.querySelector('[data-office-combobox-toggle]');
+    const officeOptions = officeMenu ? [...officeMenu.querySelectorAll('[data-office-option]')] : [];
+    const closeOfficeMenu = () => {
+        if (!officeMenu || !officeInput || !officeToggle) return;
+        officeMenu.hidden = true;
+        officeInput.setAttribute('aria-expanded', 'false');
+        officeToggle.setAttribute('aria-expanded', 'false');
+    };
+    const renderOfficeOptions = () => {
+        if (!officeInput || !officeMenu) return 0;
+        const query = officeInput.value.trim().toLowerCase();
         let visible = 0;
-        rows.forEach((row) => {
-            const matchesQuery = !query || `${row.dataset.name} ${row.dataset.employeeId}`.includes(query);
-            const matchesFilter = activeFilter === 'all' || row.dataset.status === activeFilter;
-            const show = matchesQuery && matchesFilter;
-            row.hidden = !show;
+        officeOptions.forEach((option) => {
+            const show = !query || option.dataset.value.toLowerCase().includes(query);
+            option.hidden = !show;
             if (show) visible += 1;
         });
-        if (count) count.textContent = `${visible} pegawai ditampilkan`;
-        if (empty) empty.hidden = visible > 0;
+        officeMenu.hidden = visible === 0;
+        officeInput.setAttribute('aria-expanded', String(visible > 0));
+        officeToggle?.setAttribute('aria-expanded', String(visible > 0));
+        return visible;
+    };
+    const openOfficeMenu = () => {
+        if (renderOfficeOptions() > 0 && officeMenu) officeMenu.hidden = false;
     };
 
-    search?.addEventListener('input', renderEmployees);
-    filter?.addEventListener('click', (event) => {
-        const button = event.target.closest('button[data-filter]');
-        if (!button) return;
-        activeFilter = button.dataset.filter;
-        filter.querySelectorAll('button').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
-        renderEmployees();
+    officeInput?.addEventListener('focus', openOfficeMenu);
+    officeInput?.addEventListener('input', openOfficeMenu);
+    officeToggle?.addEventListener('click', () => {
+        if (officeMenu?.hidden) openOfficeMenu();
+        else closeOfficeMenu();
+        officeInput?.focus();
     });
+    officeOptions.forEach((option) => option.addEventListener('click', () => {
+        if (officeInput) officeInput.value = option.dataset.value || option.textContent.trim();
+        closeOfficeMenu();
+    }));
+    officeInput?.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeOfficeMenu();
+        if (event.key === 'ArrowDown' && officeMenu?.hidden === false) {
+            event.preventDefault();
+            officeMenu.querySelector('[data-office-option]:not([hidden])')?.focus();
+        }
+    });
+    document.addEventListener('click', (event) => {
+        if (officeCombobox && !officeCombobox.contains(event.target)) closeOfficeMenu();
+    });
+
+    const resetDialog = document.querySelector('#admin-reset-attendance-dialog');
+    const resetEmployeeName = document.querySelector('#admin-reset-employee-name');
+    const resetEmployeeId = document.querySelector('#admin-reset-employee-id');
+    const resetEmployeeInput = document.querySelector('#admin-reset-employee-input');
+    const closeResetDialog = () => resetDialog?.close();
+
+    document.querySelectorAll('[data-open-reset-attendance]').forEach((button) => {
+        button.addEventListener('click', () => {
+            if (resetEmployeeName) resetEmployeeName.textContent = button.dataset.employeeName || 'Pegawai';
+            if (resetEmployeeId) resetEmployeeId.textContent = button.dataset.employeeId || '—';
+            if (resetEmployeeInput) resetEmployeeInput.value = button.dataset.employeeId || '';
+            resetDialog?.showModal();
+        });
+    });
+    resetDialog?.querySelectorAll('[data-close-reset-attendance]').forEach((button) => button.addEventListener('click', closeResetDialog));
+    resetDialog?.addEventListener('click', (event) => { if (event.target === resetDialog) closeResetDialog(); });
+    resetDialog?.addEventListener('cancel', (event) => { event.preventDefault(); closeResetDialog(); });
+
+    const rejectDialog = document.querySelector('#admin-reject-dialog');
+    const rejectForm = document.querySelector('#admin-reject-form');
+    const rejectName = document.querySelector('#admin-reject-request-name');
+    const rejectMeta = document.querySelector('#admin-reject-request-meta');
+    const rejectNote = document.querySelector('#admin-reject-note');
+    const closeRejectDialog = () => rejectDialog?.close();
+
+    document.querySelectorAll('[data-open-reject-request]').forEach((button) => {
+        button.addEventListener('click', () => {
+            if (rejectForm) rejectForm.action = button.dataset.rejectUrl || '';
+            if (rejectName) rejectName.textContent = button.dataset.requestName || 'Pegawai';
+            if (rejectMeta) rejectMeta.textContent = [button.dataset.requestType, button.dataset.requestDate].filter(Boolean).join(' · ') || '—';
+            if (rejectNote) rejectNote.value = '';
+            rejectDialog?.showModal();
+            window.setTimeout(() => rejectNote?.focus(), 50);
+        });
+    });
+    rejectDialog?.querySelectorAll('[data-close-reject-request]').forEach((button) => button.addEventListener('click', closeRejectDialog));
+    rejectDialog?.addEventListener('click', (event) => { if (event.target === rejectDialog) closeRejectDialog(); });
+    rejectDialog?.addEventListener('cancel', (event) => { event.preventDefault(); closeRejectDialog(); });
 })();
 </script>
 @endsection

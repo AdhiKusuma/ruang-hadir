@@ -22,7 +22,8 @@ class AdminReportService
     public function attendanceRows(Carbon $date): Collection
     {
         $users = User::query()
-            ->select(['id', 'employee_id', 'name', 'department', 'branch'])
+            ->with('assignedOffice:id,office_name,branch_name')
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id'])
             ->where('role', 'employee')
             ->where('active', true)
             ->orderBy('name')
@@ -54,7 +55,7 @@ class AdminReportService
 
             return [
                 'user' => $user,
-                'office_name' => $user->branch ?: 'Belum dipetakan',
+                'office_name' => $user->assignedOffice?->office_name ?: ($user->branch ?: 'Belum dipetakan'),
                 'status' => $status,
                 'arrival' => $arrival,
                 'check_in' => $checkIn,

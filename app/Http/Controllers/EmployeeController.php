@@ -25,18 +25,19 @@ class EmployeeController extends Controller
     public function dashboard(Request $request): View
     {
         $date = Carbon::parse($request->string('date')->toString() ?: now(), config('attendance.timezone'));
+        $assignedOffice = $request->user()->assignedOffice;
 
         return view('employee.dashboard', [
             'state' => $this->attendance->state($request->user(), $date),
             'schedule' => $this->attendance->scheduleFor($date),
             'scheduleLabel' => $this->attendance->scheduleLabelFor($date),
             'geofenceEnabled' => $this->attendance->geofenceEnabled(),
-            'radius' => config('attendance.default_radius_m'),
+            'radius' => $assignedOffice?->radius_m ?: config('attendance.default_radius_m'),
             // Admin accounts do not use the employee attendance flow and do not need face enrollment.
             'faceEnrolled' => $request->user()->isAdmin() || $this->faces->isEnrolled($request->user()),
             'faceRequired' => !$request->user()->isAdmin(),
             'faceMatchThreshold' => $this->faces->threshold(),
-            'officeName' => $request->user()->branch ?: 'Kantor belum dipetakan',
+            'officeName' => $assignedOffice?->office_name ?: ($request->user()->branch ?: 'Kantor belum dipetakan'),
             'history' => Attendance::query()
                 ->visibleTo($request->user())
                 ->whereBetween('attendance_date', [

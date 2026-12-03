@@ -224,6 +224,9 @@
                         <div class="request-copy">
                             <b>{{ $type }} · {{ $dateText }}</b>
                             <span>{{ $request->reason ?: ($request->correction_action ? 'Koreksi ' . strtolower(str_replace('_', ' ', $request->correction_action)) : 'Tanpa catatan') }}</span>
+                            @if($request->status === 'REJECTED' && filled($request->admin_note))
+                                <span class="request-admin-note">Alasan admin: {{ $request->admin_note }}</span>
+                            @endif
                         </div>
                         <span class="request-status request-status-{{ strtolower((string) $request->status) }}">{{ $status }}</span>
                     </div>

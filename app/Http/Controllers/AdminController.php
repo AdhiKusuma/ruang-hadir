@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\AttendanceRequest;
 use App\Models\Attendance;
+use App\Models\Office;
+use App\Models\User;
 use App\Services\AdminReportService;
 use App\Services\AttendanceService;
 use App\Services\AttendanceFactService;
@@ -12,6 +14,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -34,6 +38,157 @@ class AdminController extends Controller
     public function employees(Request $request): View
     {
         return $this->renderDashboard($request, 'employees');
+    }
+
+    public function assignments(Request $request): View
+    {
+        $search = trim($request->string('search')->toString());
+        $officeSearch = trim($request->string('office')->toString());
+        $perPage = (int) $request->integer('per_page', 25);
+        $perPage = in_array($perPage, [25, 50, 100, 200], true) ? $perPage : 25;
+
+        $employees = User::query()
+            ->with('assignedOffice:id,office_name,branch_name')
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id'])
+            ->where('role', 'employee')
+            ->where('active', true)
+            ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', '%' . $search . '%')
+                    ->orWhere('employee_id', 'like', '%' . $search . '%')
+                    ->orWhere('department', 'like', '%' . $search . '%');
+            }))
+            ->when($officeSearch !== '', fn ($query) => $query->where(function ($q) use ($officeSearch) {
+                $q->where('branch', 'like', '%' . $officeSearch . '%')
+                    ->orWhereHas('assignedOffice', fn ($office) => $office->where('office_name', 'like', '%' . $officeSearch . '%')->orWhere('branch_name', 'like', '%' . $officeSearch . '%'));
+            }))
+            ->orderBy('name')
+            ->paginate($perPage, ['*'], 'assignment_page')
+            ->withQueryString();
+
+        return view('admin.assignments', [
+            'employees' => $employees,
+            'employeeSearch' => $search,
+            'officeSearch' => $officeSearch,
+            'perPage' => $perPage,
+            'offices' => Office::query()
+                ->where('active', true)
+                ->whereNotNull('latitude')
+                ->whereNotNull('longitude')
+                ->orderBy('office_name')
+                ->get(['id', 'office_name', 'branch_name']),
+        ]);
+    }
+
+    public function resetAttendance(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'employee_id' => ['required', 'string', 'max:80'],
+            'attendance_date' => ['required', 'date_format:Y-m-d'],
+            'action' => ['required', 'in:CHECK_IN,CHECK_OUT,BOTH'],
+        ]);
+        $employeeId = trim($validated['employee_id']);
+        $date = Carbon::createFromFormat('Y-m-d', $validated['attendance_date'], config('attendance.timezone'))->startOfDay();
+        $user = User::query()
+            ->where('role', 'employee')
+            ->where('employee_id', $employeeId)
+            ->first();
+
+        if (!$user) {
+            return back()->withErrors(['employee_id' => 'Pegawai tidak ditemukan.']);
+        }
+
+        $actions = $validated['action'] === 'BOTH'
+            ? ['CHECK_IN', 'CHECK_OUT']
+            : [$validated['action']];
+
+        $deleted = DB::transaction(function () use ($employeeId, $date, $actions): int {
+            $query = Attendance::query()
+                ->where('employee_id', $employeeId)
+                ->where('attendance_date', $date->toDateString())
+                ->whereIn('action', $actions);
+            $deleted = $query->count();
+            $query->delete();
+
+            $this->facts->refreshEmployeeDate($employeeId, $date);
+
+            return $deleted;
+        });
+
+        Cache::forget('admin:sampling-rows:v1');
+        logger()->info('Admin reset attendance records', [
+            'admin_id' => $request->user()?->id,
+            'employee_id' => $employeeId,
+            'attendance_date' => $date->toDateString(),
+            'actions' => $actions,
+            'deleted' => $deleted,
+        ]);
+
+        $actionLabel = match ($validated['action']) {
+            'CHECK_IN' => 'clock in',
+            'CHECK_OUT' => 'clock out',
+            default => 'clock in dan clock out',
+        };
+
+        return redirect()
+            ->route('admin.employees', ['date' => $date->toDateString()])
+            ->with('success', $deleted > 0
+                ? "Riwayat {$actionLabel} {$user->name} pada {$date->format('d/m/Y')} berhasil direset."
+                : "Tidak ada riwayat {$actionLabel} {$user->name} pada {$date->format('d/m/Y')} yang perlu direset.");
+    }
+
+    public function assignOffice(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'employee_id' => ['required', 'string', 'max:80'],
+            'office_id' => ['nullable', 'integer', 'exists:offices,id'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $employeeId = trim($validated['employee_id']);
+        $user = User::query()
+            ->where('role', 'employee')
+            ->where('employee_id', $employeeId)
+            ->first();
+
+        if (!$user) {
+            return back()->withErrors(['employee_id' => 'Pegawai tidak ditemukan.']);
+        }
+
+        $officeId = $validated['office_id'] ?? null;
+        $office = $officeId
+            ? Office::query()
+                ->where('active', true)
+                ->whereNotNull('latitude')
+                ->whereNotNull('longitude')
+                ->find((int) $officeId)
+            : null;
+
+        if ($officeId && !$office) {
+            return back()->withErrors(['office_id' => 'Kantor aktif tidak ditemukan.']);
+        }
+
+        $user->forceFill([
+            'office_id' => $office?->id,
+            'branch' => $office?->branch_name ?: ($office?->office_name ?: $user->branch),
+        ])->save();
+
+        $refreshDate = Carbon::parse($validated['date'] ?? now(), config('attendance.timezone'));
+        $this->facts->refreshEmployeeDateSafely($employeeId, $refreshDate);
+        Cache::forget('admin:sampling-rows:v1');
+
+        logger()->info('Admin changed employee office assignment', [
+            'admin_id' => $request->user()?->id,
+            'employee_id' => $employeeId,
+            'office_id' => $office?->id,
+            'office_name' => $office?->office_name,
+        ]);
+
+        $message = $office
+            ? "Penempatan {$user->name} diperbarui ke {$office->office_name}."
+            : "Penempatan khusus {$user->name} dihapus. Sistem kembali mengikuti cabang pegawai.";
+
+        return redirect()
+            ->route('admin.assignments')
+            ->with('success', $message);
     }
 
     public function approvals(Request $request): View
@@ -67,15 +222,61 @@ class AdminController extends Controller
                 ->where('status', 'APPROVED')
                 ->where('attendance_date', $date->toDateString())
                 ->whereNotIn('request_type', ['ATTENDANCE_ERROR', 'OVERNIGHT']);
+            $approvedLeaveEmployeeIds = $approvedLeaveQuery
+                ->pluck('employee_id')
+                ->map(fn ($id) => (string) $id)
+                ->all();
+            $employeeSearch = mb_strtolower(trim($request->string('employee_search')->toString()));
+            $employeeOfficeValue = trim($request->string('employee_office')->toString());
+            $employeeOffice = mb_strtolower($employeeOfficeValue);
+            $employeeStatus = $request->string('employee_status')->toString();
+            $employeeStatus = in_array($employeeStatus, ['ok', 'late', 'leave', 'none'], true) ? $employeeStatus : '';
+            $employeePerPage = (int) $request->integer('employee_per_page', 25);
+            $employeePerPage = in_array($employeePerPage, [25, 50, 100, 200], true) ? $employeePerPage : 25;
+
+            $employeeOfficeOptions = $allAttendanceRows
+                ->map(fn (array $row) => trim((string) ($row['office_name'] ?? '')))
+                ->filter()
+                ->unique()
+                ->sort()
+                ->values();
+            $filteredEmployeeRows = $allAttendanceRows
+                ->filter(function (array $row) use ($approvedLeaveEmployeeIds, $employeeOffice, $employeeSearch, $employeeStatus): bool {
+                    $user = $row['user'];
+                    $employeeId = (string) $user->employee_id;
+                    $employeeName = mb_strtolower(trim((string) $user->name));
+                    $officeName = mb_strtolower(trim((string) ($row['office_name'] ?? '')));
+                    $hasApprovedLeave = in_array($employeeId, $approvedLeaveEmployeeIds, true);
+                    $status = $hasApprovedLeave
+                        ? 'leave'
+                        : ($row['arrival'] === 'late' ? 'late' : ($row['arrival'] === 'none' ? 'none' : 'ok'));
+
+                    $matchesSearch = $employeeSearch === ''
+                        || str_contains($employeeName, $employeeSearch)
+                        || str_contains(mb_strtolower($employeeId), $employeeSearch);
+                    $matchesOffice = $employeeOffice === '' || str_contains($officeName, $employeeOffice);
+                    $matchesStatus = $employeeStatus === '' || $status === $employeeStatus;
+
+                    return $matchesSearch && $matchesOffice && $matchesStatus;
+                })
+                ->values();
 
             return view('admin.dashboard', $baseData + [
-                'employeeRows' => $allAttendanceRows,
+                'employeeRows' => $this->paginateCollection($filteredEmployeeRows, $employeePerPage, 'employee_page'),
+                'employeeTotal' => $filteredEmployeeRows->count(),
+                'employeeAllTotal' => $allAttendanceRows->count(),
                 'employeeUnitCount' => $allAttendanceRows
                     ->map(fn (array $row) => trim((string) ($row['user']->department ?: 'Lainnya')))
                     ->filter()
                     ->unique()
                     ->count(),
-                'approvedLeaveEmployeeIds' => $approvedLeaveQuery->pluck('employee_id')->map(fn ($id) => (string) $id)->all(),
+                'approvedLeaveEmployeeIds' => $approvedLeaveEmployeeIds,
+                'employeeOfficeOptions' => $employeeOfficeOptions,
+                'employeeSearch' => $employeeSearch,
+                'employeeOfficeValue' => $employeeOfficeValue,
+                'employeeOffice' => $employeeOffice,
+                'employeeStatus' => $employeeStatus,
+                'employeePerPage' => $employeePerPage,
                 'schedule' => $this->attendance->scheduleFor($date),
             ]);
         }

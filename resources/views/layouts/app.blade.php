@@ -23,6 +23,7 @@
                     @if(auth()->user()->isAdmin())
                         <a class="tab admin-tab {{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}" href="{{ route('admin.dashboard') }}">Ringkasan</a>
                         <a class="tab admin-tab {{ request()->routeIs('admin.employees') ? 'is-active' : '' }}" href="{{ route('admin.employees') }}">Pegawai</a>
+                        <a class="tab admin-tab {{ request()->routeIs('admin.assignments*') ? 'is-active' : '' }}" href="{{ route('admin.assignments') }}">Penempatan</a>
                         <a class="tab admin-tab {{ request()->routeIs('admin.approvals') ? 'is-active' : '' }}" href="{{ route('admin.approvals') }}">Persetujuan <span class="nav-count">{{ $pendingCount ?? 0 }}</span></a>
                         <a class="tab admin-tab {{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}">Monitoring kantor</a>
                         <a class="tab admin-tab {{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}">Kantor &amp; radius</a>
@@ -117,6 +118,10 @@
                             </button>
                         </div>
                         <nav aria-label="Menu admin lainnya">
+                            <a class="{{ request()->routeIs('admin.assignments*') ? 'is-active' : '' }}" href="{{ route('admin.assignments') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a2.5 2.5 0 0 1 0 5M16 14a4.5 4.5 0 0 1 4.5 5"/></svg>
+                                <span><b>Penempatan</b><small>Atur kantor dan siapkan jabatan pegawai</small></span>
+                            </a>
                             <a class="{{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 16v-3M12 16V8M16 16v-6"/></svg>
                                 <span><b>Monitoring kantor</b><small>Pantau koordinat dan status lokasi</small></span>

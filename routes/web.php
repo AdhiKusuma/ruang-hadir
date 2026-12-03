@@ -39,6 +39,10 @@ Route::middleware('auth')->group(function () {
     Route::prefix('admin')->middleware('admin')->group(function () {
         Route::get('/', [AdminController::class, 'dashboard'])->name('admin.dashboard');
         Route::get('/employees', [AdminController::class, 'employees'])->name('admin.employees');
+        Route::post('/employees/reset-attendance', [AdminController::class, 'resetAttendance'])->name('admin.employees.reset-attendance');
+        Route::post('/employees/assign-office', [AdminController::class, 'assignOffice'])->name('admin.employees.assign-office');
+        Route::get('/assignments', [AdminController::class, 'assignments'])->name('admin.assignments');
+        Route::post('/assignments/office', [AdminController::class, 'assignOffice'])->name('admin.assignments.office');
         Route::get('/approvals', [AdminController::class, 'approvals'])->name('admin.approvals');
         Route::get('/reports', [AdminController::class, 'reports'])->name('admin.reports');
         Route::get('/offices', [OfficeController::class, 'index'])->name('admin.offices');

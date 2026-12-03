@@ -23,6 +23,7 @@ class User extends Authenticatable
         'name',
         'department',
         'branch',
+        'office_id',
         'role',
         'password',
         'legacy_pin_hash',
@@ -61,6 +62,11 @@ class User extends Authenticatable
     public function attendanceRequests()
     {
         return $this->hasMany(AttendanceRequest::class, 'employee_id', 'employee_id');
+    }
+
+    public function assignedOffice()
+    {
+        return $this->belongsTo(Office::class, 'office_id');
     }
 
     public function passkeys()

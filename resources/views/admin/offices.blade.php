@@ -107,7 +107,7 @@
             <div class="admin-office-table-wrap">
                 <table class="admin-office-table">
                     <thead>
-                        <tr><th>Kantor</th><th>Koordinat</th><th>Radius</th><th>Status</th><th></th></tr>
+                        <tr><th>Kantor</th><th>Koordinat</th><th>Radius</th><th>Status</th><th>Aksi</th></tr>
                     </thead>
                     <tbody>
                     @forelse($offices as $office)

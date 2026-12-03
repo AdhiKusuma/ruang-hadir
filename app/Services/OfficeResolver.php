@@ -17,6 +17,10 @@ class OfficeResolver
             ->whereNotNull('longitude')
             ->get();
 
+        if ($user->office_id !== null) {
+            return $offices->where('id', (int) $user->office_id)->values();
+        }
+
         $branch = trim((string) $user->branch);
         if ($branch === '') {
             return collect();
