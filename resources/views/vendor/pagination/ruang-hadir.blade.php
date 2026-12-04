@@ -10,7 +10,8 @@
         $progress = $lastPage > 1 ? (($currentPage - 1) / ($lastPage - 1)) * 100 : 0;
     @endphp
 
-    <nav class="pagination-nav pagination-slider" data-pagination-slider data-page-name="{{ $paginator->getPageName() }}" role="navigation" aria-label="Pagination Navigation">
+    <nav class="pagination-nav pagination-slider" data-pagination-slider data-page-name="{{ $paginator->getPageName() }}" role="navigation" aria-label="Navigasi halaman">
+        <p class="pagination-count">Menampilkan {{ $paginator->firstItem() }}–{{ $paginator->lastItem() }} dari {{ number_format($paginator->total(), 0, ',', '.') }} baris</p>
         <div class="pagination-slider-labels">
             @for ($page = $labelStart; $page <= $labelEnd; $page++)
                 @php($distance = abs($page - $currentPage))

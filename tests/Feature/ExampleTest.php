@@ -16,4 +16,9 @@ class ExampleTest extends TestCase
 
         $response->assertRedirectToRoute('login');
     }
+
+    public function test_opening_logout_url_uses_a_safe_redirect(): void
+    {
+        $this->get('/logout')->assertRedirect('/');
+    }
 }

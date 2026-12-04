@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => $greeting . ' · Ruang Hadir'])
 
 @section('content')
-<header class="top"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Ruang Hadir</div><div class="clock" id="login-clock"></div></header>
+<header class="top"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Ruang Hadir</div><div class="guest-top-actions"><div class="clock" id="login-clock"></div>@include('components.theme-switch')</div></header>
 <main class="login-main">
     <section class="stage confirmation-stage" aria-labelledby="confirmation-title">
         <div class="orb {{ $twoFactorPending ? '' : 'done' }}" aria-hidden="true"><svg viewBox="0 0 88 88"><circle class="track" cx="44" cy="44" r="40" fill="none" stroke-width="4"/><circle class="prog" cx="44" cy="44" r="40" fill="none" stroke-width="4" stroke-dasharray="251.3" stroke-dashoffset="{{ $twoFactorPending ? '85.4' : '0' }}"/></svg><div class="core">@if($twoFactorPending)<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>@else<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>@endif</div></div>
@@ -45,6 +45,15 @@
     </section>
 </main>
 <footer class="login-footer"><span>Hak cipta &copy; 2026 Ruang Hadir. Seluruh hak dilindungi.</span><nav aria-label="Tautan hukum"><a href="#privacy">Privasi</a><a href="#terms">Ketentuan</a><a href="#help">Bantuan</a><a href="#language">Indonesia</a></nav></footer>
+@if(!empty($supportContacts))
+    <div class="login-support-contacts" aria-label="Kontak bantuan WhatsApp">
+        <span>Butuh bantuan?</span>
+        @foreach($supportContacts as $contact)
+            @php($phone = preg_replace('/[^0-9]/', '', (string) ($contact['phone'] ?? '')))
+            <a href="https://wa.me/{{ $phone }}" target="_blank" rel="noreferrer">{{ $contact['name'] }}</a>
+        @endforeach
+    </div>
+@endif
 
 <script>
 (() => {

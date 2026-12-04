@@ -2,14 +2,21 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AttendanceRequest;
+use App\Models\Announcement;
 use App\Models\Attendance;
+use App\Models\AttendanceRequest;
+use App\Models\Document;
+use App\Models\LeaveType;
+use App\Models\Notification;
 use App\Services\AttendanceService;
 use App\Services\FaceRecognitionService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Throwable;
 
@@ -18,14 +25,78 @@ class EmployeeController extends Controller
     public function __construct(
         private readonly AttendanceService $attendance,
         private readonly FaceRecognitionService $faces,
-    )
-    {
-    }
+    ) {}
 
     public function dashboard(Request $request): View
     {
-        $date = Carbon::parse($request->string('date')->toString() ?: now(), config('attendance.timezone'));
+        $date = $this->requestDate($request, 'date') ?? Carbon::now(config('attendance.timezone'))->startOfDay();
         $assignedOffice = $request->user()->assignedOffice;
+
+        // ── Attendance requests: single query, pivot in PHP ──────────────────
+        $periodStart = $date->copy()->subDays(60)->toDateString();
+        $periodEnd   = $date->toDateString();
+
+        $allRequests = AttendanceRequest::query()
+            ->visibleTo($request->user())
+            ->whereBetween('attendance_date', [$periodStart, $periodEnd])
+            ->latest('submitted_at')
+            ->get();
+
+        $requests           = $allRequests->take(10);
+        $approvedLeaveCount = $allRequests->where('status', 'APPROVED')
+            ->whereIn('request_type', ['SAKIT', 'CUTI', 'DINAS_LUAR', 'LEMBUR', 'KLAIM'])
+            ->count();
+        $cutiRequestCount   = $allRequests->where('request_type', 'CUTI')->count();
+
+        // ── LeaveType: cached for 60 min — rarely changes ────────────────────
+        $leaveTypes = Cache::remember(
+            'leave_types:active',
+            3600,
+            fn () => LeaveType::query()->where('active', true)->orderBy('name')->get(['code', 'name']),
+        );
+
+        $announcements = collect();
+        $documents = collect();
+        try {
+            $announcements = Announcement::query()
+                ->where('active', true)
+                ->where(function ($query) use ($assignedOffice) {
+                    $query->whereNull('office_id')
+                        ->when($assignedOffice, fn ($officeQuery) => $officeQuery->orWhere('office_id', $assignedOffice->id));
+                })
+                ->latest('published_at')
+                ->limit(3)
+                ->get();
+            $documents = Document::query()
+                ->where(function ($query) use ($assignedOffice) {
+                    $query->whereNull('office_id')
+                        ->when($assignedOffice, fn ($officeQuery) => $officeQuery->orWhere('office_id', $assignedOffice->id));
+                })
+                ->latest()
+                ->limit(5)
+                ->get();
+        } catch (Throwable $error) {
+            // The information module is optional until the admin migration is applied.
+            report($error);
+        }
+
+        $notifications = collect();
+        if (! $request->user()->isAdmin()) {
+            $notifications = Notification::query()
+                ->forUser($request->user()->id)
+                ->latest()
+                ->limit(30)
+                ->get()
+                ->map(fn ($n) => [
+                    'kind'  => $n->kind,
+                    'id'    => $n->source_id,
+                    'notif_id' => $n->id,
+                    'title' => $n->title,
+                    'body'  => $n->body,
+                    'at'    => $n->created_at,
+                    'read'  => $n->read_at !== null,
+                ]);
+        }
 
         return view('employee.dashboard', [
             'state' => $this->attendance->state($request->user(), $date),
@@ -35,7 +106,7 @@ class EmployeeController extends Controller
             'radius' => $assignedOffice?->radius_m ?: config('attendance.default_radius_m'),
             // Admin accounts do not use the employee attendance flow and do not need face enrollment.
             'faceEnrolled' => $request->user()->isAdmin() || $this->faces->isEnrolled($request->user()),
-            'faceRequired' => !$request->user()->isAdmin(),
+            'faceRequired' => ! $request->user()->isAdmin(),
             'faceMatchThreshold' => $this->faces->threshold(),
             'officeName' => $assignedOffice?->office_name ?: ($request->user()->branch ?: 'Kantor belum dipetakan'),
             'history' => Attendance::query()
@@ -47,12 +118,48 @@ class EmployeeController extends Controller
                 ->orderByDesc('attendance_date')
                 ->orderBy('action')
                 ->get(),
-            'requests' => AttendanceRequest::query()
-                ->visibleTo($request->user())
-                ->latest('submitted_at')
-                ->limit(10)
-                ->get(),
+            'requests' => $requests,
+            'approvedLeaveCount' => $approvedLeaveCount,
+            'cutiRequestCount' => $cutiRequestCount,
+            'announcements' => $announcements,
+            'notifications' => $notifications,
+            'unreadNotificationCount' => $notifications->where('read', false)->count(),
+            'documents' => $documents,
+            'leaveTypes' => $leaveTypes,
         ]);
+    }
+
+    public function readNotification(Request $request, string $kind, int $id): RedirectResponse
+    {
+        abort_if($request->user()->isAdmin(), 404);
+
+        // The route parameter 'id' is the source_id (announcement/request PK).
+        // Find the notification for this user and mark it read.
+        $notification = Notification::query()
+            ->forUser($request->user()->id)
+            ->where('kind', $kind)
+            ->where('source_id', $id)
+            ->first();
+
+        if ($notification) {
+            $notification->markRead();
+        }
+
+        $fragment = $kind === 'announcement' ? 'home' : 'requests';
+
+        return redirect()->to(route('employee.dashboard').'#'.$fragment);
+    }
+
+    public function downloadDocument(Request $request, Document $document)
+    {
+        abort_unless($document->office_id === null || (int) $document->office_id === (int) $request->user()->office_id, 404);
+        abort_unless(Storage::disk('local')->exists($document->file_path), 404);
+
+        return Storage::disk('local')->download(
+            $document->file_path,
+            $document->original_name,
+            ['Content-Type' => $document->mime_type ?: 'application/octet-stream'],
+        );
     }
 
     public function record(Request $request): RedirectResponse
@@ -188,8 +295,19 @@ class EmployeeController extends Controller
 
     public function requestGeneral(Request $request): RedirectResponse
     {
+        $allowedTypes = ['SAKIT', 'CUTI', 'DINAS_LUAR', 'KLAIM', 'LEMBUR'];
+        try {
+            $allowedTypes = array_values(array_unique(array_merge(
+                $allowedTypes,
+                LeaveType::query()->where('active', true)->pluck('code')->map(fn ($code) => strtoupper((string) $code))->all(),
+            )));
+        } catch (Throwable $error) {
+            // Keep the existing request flow available while the optional
+            // admin management tables are being migrated on first deploy.
+            report($error);
+        }
         $validated = $request->validate([
-            'request_type' => ['required', 'in:SAKIT,CUTI,DINAS_LUAR'],
+            'request_type' => ['required', Rule::in($allowedTypes)],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'max:2000'],
@@ -199,8 +317,8 @@ class EmployeeController extends Controller
         $start = Carbon::parse($validated['start_date'], config('attendance.timezone'));
         $end = Carbon::parse($validated['end_date'], config('attendance.timezone'));
         $period = $start->isSameDay($end)
-            ? 'Tanggal: ' . $start->format('d/m/Y')
-            : 'Periode: ' . $start->format('d/m/Y') . ' s/d ' . $end->format('d/m/Y');
+            ? 'Tanggal: '.$start->format('d/m/Y')
+            : 'Periode: '.$start->format('d/m/Y').' s/d '.$end->format('d/m/Y');
         $path = $request->file('attachment')?->store('attendance-requests');
 
         AttendanceRequest::create([
@@ -211,11 +329,32 @@ class EmployeeController extends Controller
             'employee_name' => $request->user()->name,
             'department' => $request->user()->department,
             'request_type' => $validated['request_type'],
-            'reason' => $period . "\n\n" . $validated['reason'],
+            'reason' => $period."\n\n".$validated['reason'],
             'attachment_path' => $path,
             'status' => 'PENDING',
         ]);
 
         return back()->with('success', 'Pengajuan berhasil dikirim untuk ditinjau admin.');
+    }
+
+    private function requestDate(Request $request, string $key): ?Carbon
+    {
+        $value = trim($request->string($key)->toString());
+        if ($value === '') {
+            return null;
+        }
+
+        foreach (['Y-m-d', 'd/m/Y'] as $format) {
+            try {
+                $date = Carbon::createFromFormat($format, $value, config('attendance.timezone'));
+                if ($date instanceof Carbon && $date->format($format) === $value) {
+                    return $date->startOfDay();
+                }
+            } catch (Throwable) {
+                // Ignore malformed dashboard filters and keep the current day visible.
+            }
+        }
+
+        return null;
     }
 }

@@ -35,6 +35,8 @@
         'SAKIT' => 'Izin',
         'DINAS_LUAR' => 'Dinas',
         'OVERNIGHT' => 'Dinas',
+        'KLAIM' => 'Klaim',
+        'LEMBUR' => 'Lembur',
     ];
     $requestStatusLabels = [
         'PENDING' => 'Menunggu',
@@ -86,7 +88,7 @@
                 <h2 id="rate-title">Tingkat kehadiran <small>60 hari terakhir</small></h2>
                 <div class="rate"><b>{{ $completionRate }}%</b><span>hari kerja tercatat</span></div>
                 <div class="bar" aria-label="Persentase pulang tercatat"><i style="width: {{ $completionRate }}%;background:var(--ok)"></i><i style="width: {{ max(0, 100 - $completionRate) }}%;background:#ebebef"></i></div>
-                <div class="minis"><div class="mini"><span><i style="background:var(--ink)"></i>Tepat waktu</span><b>{{ $onTimeCount }}</b></div><div class="mini"><span><i style="background:#e8a33d"></i>Terlambat</span><b>{{ $lateCount }}</b></div><div class="mini"><span><i style="background:#7fb2e5"></i>Izin / cuti</span><b>0</b></div><div class="mini"><span><i style="background:var(--line)"></i>Sisa cuti</span><b>9 hari</b></div></div>
+                <div class="minis"><div class="mini"><span><i style="background:var(--ink)"></i>Tepat waktu</span><b>{{ $onTimeCount }}</b></div><div class="mini"><span><i style="background:#e8a33d"></i>Terlambat</span><b>{{ $lateCount }}</b></div><div class="mini"><span><i style="background:#7fb2e5"></i>Izin / cuti</span><b>{{ $approvedLeaveCount ?? 0 }}</b></div><div class="mini"><span><i style="background:var(--line)"></i>Pengajuan cuti</span><b>{{ $cutiRequestCount ?? 0 }}</b></div></div>
             </section>
 
             <section class="card s7" aria-labelledby="week-title">
@@ -113,7 +115,7 @@
                 <h2 id="action-title">Ajukan</h2>
                 <div class="acts">
                     <button class="act" type="button" data-open-request data-request-choice="SAKIT"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span><div><b>Izin</b><span>Sakit atau keperluan mendesak</span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
-                    <button class="act" type="button" data-open-request data-request-choice="CUTI"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span><div><b>Cuti</b><span>Sisa 9 hari tahun ini</span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
+                    <button class="act" type="button" data-open-request data-request-choice="CUTI"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span><div><b>Cuti</b><span>{{ $cutiRequestCount ?? 0 }} pengajuan dalam 60 hari</span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
                     <button class="act" type="button" data-open-request data-request-choice="DINAS_LUAR"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v13H4zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M4 12h16M10 12v2h4v-2"/></svg></span><div><b>Dinas</b><span>Ajukan keperluan dinas luar</span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
                     <button class="act" type="button" data-open-correction><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span><div><b>Koreksi kehadiran</b><span>Lupa absen atau data keliru</span></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
                 </div>
@@ -137,7 +139,16 @@
                 <div class="legend"><span><i class="on-time"></i>Tepat waktu</span><span><i class="late"></i>Terlambat</span><span><i class="leave"></i>Izin / cuti</span><span><i class="empty"></i>Tidak tercatat</span></div>
             </section>
 
-            <section class="card s5" aria-labelledby="news-title"><h2 id="news-title">Pengumuman</h2><div class="news"><article><time>Hari ini</time><h3>Pastikan izin lokasi aktif sebelum mencatat kehadiran.</h3></article><article><time>Pengajuan</time><h3>Jika lokasi sudah benar tetapi absensi gagal, kirim koreksi beserta titik koordinat pada alasannya.</h3></article><article><time>Catatan</time><h3>Absensi masuk dan pulang dapat dicatat sesuai kebutuhan jadwal kerja.</h3></article></div></section>
+            <section class="card s5" aria-labelledby="news-title"><h2 id="news-title">Pengumuman</h2><div class="news">
+                @forelse(($announcements ?? collect()) as $announcement)
+                    <article><time>{{ $announcement->published_at?->locale('id')->translatedFormat('d M Y') ?: 'Terbaru' }}</time><h3>{{ $announcement->title }}</h3><p>{{ $announcement->body }}</p></article>
+                @empty
+                    <article><time>Informasi sistem</time><h3>Belum ada pengumuman untuk kantor Anda.</h3></article>
+                @endforelse
+                @foreach(($documents ?? collect()) as $document)
+                    <article><time>Dokumen kantor</time><h3>{{ $document->title }}</h3><a class="news-link" href="{{ route('employee.documents.download', $document) }}">Unduh berkas</a></article>
+                @endforeach
+            </div></section>
         </div>
     </section>
 
@@ -251,7 +262,9 @@
             <div class="face-camera"><video id="face-video" autoplay muted playsinline></video><span class="face-camera-guide" aria-hidden="true"></span></div>
             <p class="face-status" id="face-status" role="status" aria-live="polite">Menyiapkan kamera…</p>
             <label class="face-consent" id="face-consent-wrap"><input type="checkbox" id="face-consent"><span id="face-consent-text">Saya menyetujui penyimpanan foto referensi wajah secara terenkripsi untuk verifikasi absensi.</span></label>
-            <button class="primary" id="face-action" type="button" disabled>Ambil sampel wajah</button>
+            <div class="face-action-footer">
+                <button class="primary" id="face-action" type="button" disabled>Ambil sampel wajah</button>
+            </div>
         </form>
     </dialog>
 
@@ -282,8 +295,8 @@
         </form>
     </dialog>
 
-    <dialog class="sheet" id="request-sheet" aria-labelledby="request-sheet-title"><form method="post" action="{{ route('employee.requests.general') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2 id="request-sheet-title">Pengajuan baru</h2><button class="icon-btn" type="button" data-close-request aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="seg" role="group" aria-label="Jenis pengajuan"><button type="button" data-request-type="SAKIT" aria-pressed="true">Izin</button><button type="button" data-request-type="CUTI" aria-pressed="false">Cuti</button><button type="button" data-request-type="DINAS_LUAR" aria-pressed="false">Dinas</button><button type="button" data-request-type="CORRECTION" aria-pressed="false">Koreksi</button></div><input type="hidden" name="request_type" id="request-type" value="SAKIT"><div class="f2"><label class="f">Mulai<input type="date" name="start_date" value="{{ $today->toDateString() }}" required></label><label class="f">Selesai<input type="date" name="end_date" value="{{ $today->toDateString() }}" required></label></div><label class="f">Keterangan<textarea name="reason" required placeholder="Tulis alasan singkat"></textarea></label><label class="f">Lampiran <small>(opsional, maksimal 1 MB)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
-    <dialog class="sheet" id="correction-sheet"><form method="post" action="{{ route('employee.requests.correction') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2>Ajukan koreksi</h2><button class="icon-btn" type="button" data-close-correction aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="muted">Kirim koreksi untuk tanggal dan bagian absensi yang bermasalah.</p><label class="f">Tanggal absensi<input type="date" name="attendance_date" value="{{ $today->toDateString() }}" required></label><div class="seg" role="group" aria-label="Bagian yang dikoreksi"><button type="button" data-correction="CHECK_IN" aria-pressed="true">Clock in</button><button type="button" data-correction="CHECK_OUT" aria-pressed="false">Clock out</button><button type="button" data-correction="BOTH" aria-pressed="false">Keduanya</button></div><input type="hidden" name="correction_action" id="correction-action" value="CHECK_IN"><div class="f2"><label class="f" id="time-in-field">Jam clock in<input type="time" name="correction_time_in" value="07:45"></label><label class="f" id="time-out-field" hidden>Jam clock out<input type="time" name="correction_time_out"></label></div><label class="f">Alasan<textarea name="reason" required placeholder="Contoh: lokasi sudah benar, tetapi absensi gagal tercatat."></textarea></label><label class="f">Lampiran <small>(opsional, maksimal 1 MB)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
+    <dialog class="sheet" id="request-sheet" aria-labelledby="request-sheet-title"><form method="post" action="{{ route('employee.requests.general') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2 id="request-sheet-title">Pengajuan baru</h2><button class="icon-btn" type="button" data-close-request aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="seg" role="group" aria-label="Jenis pengajuan"><button type="button" data-request-type="SAKIT" aria-pressed="true">Izin</button><button type="button" data-request-type="CUTI" aria-pressed="false">Cuti</button><button type="button" data-request-type="DINAS_LUAR" aria-pressed="false">Dinas</button>@foreach(($leaveTypes ?? collect()) as $leaveType) @if(!in_array($leaveType->code, ['SAKIT', 'CUTI', 'DINAS_LUAR'], true))<button type="button" data-request-type="{{ $leaveType->code }}" aria-pressed="false">{{ $leaveType->name }}</button>@endif @endforeach<button type="button" data-request-type="KLAIM" aria-pressed="false">Klaim</button><button type="button" data-request-type="LEMBUR" aria-pressed="false">Lembur</button><button type="button" data-request-type="CORRECTION" aria-pressed="false">Koreksi</button></div><input type="hidden" name="request_type" id="request-type" value="SAKIT"><div class="f2"><label class="f">Mulai<input type="hidden" name="start_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="start_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal mulai" required></label><label class="f">Selesai<input type="hidden" name="end_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="end_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal selesai" required></label></div><label class="f">Keterangan<textarea name="reason" required placeholder="Tulis alasan singkat"></textarea></label><label class="f">Lampiran <small>(opsional, maksimal 1 MB)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
+    <dialog class="sheet" id="correction-sheet"><form method="post" action="{{ route('employee.requests.correction') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2>Ajukan koreksi</h2><button class="icon-btn" type="button" data-close-correction aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="muted">Kirim koreksi untuk tanggal dan bagian absensi yang bermasalah.</p><label class="f">Tanggal absensi<input type="hidden" name="attendance_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="attendance_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal absensi" required></label><div class="seg" role="group" aria-label="Bagian yang dikoreksi"><button type="button" data-correction="CHECK_IN" aria-pressed="true">Clock in</button><button type="button" data-correction="CHECK_OUT" aria-pressed="false">Clock out</button><button type="button" data-correction="BOTH" aria-pressed="false">Keduanya</button></div><input type="hidden" name="correction_action" id="correction-action" value="CHECK_IN"><div class="f2"><label class="f" id="time-in-field">Jam clock in<input class="ui-time-input" type="text" name="correction_time_in" value="07:45" data-time-input inputmode="numeric" maxlength="5" placeholder="07:45" autocomplete="off"></label><label class="f" id="time-out-field" hidden>Jam clock out<input class="ui-time-input" type="text" name="correction_time_out" data-time-input inputmode="numeric" maxlength="5" placeholder="16:00" autocomplete="off"></label></div><label class="f">Alasan<textarea name="reason" required placeholder="Contoh: lokasi sudah benar, tetapi absensi gagal tercatat."></textarea></label><label class="f">Lampiran <small>(opsional, maksimal 1 MB)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </section>
 
@@ -599,7 +612,7 @@
         faceMode = mode;
         pendingFaceCapture = null;
         if (faceConsent) faceConsent.checked = false;
-        if (faceConsentWrap) faceConsentWrap.hidden = false;
+        if (faceConsentWrap) faceConsentWrap.hidden = mode !== 'enroll';
         if (faceConsentText) faceConsentText.textContent = mode === 'enroll'
             ? 'Saya menyetujui penyimpanan foto referensi wajah secara terenkripsi untuk verifikasi absensi.'
             : 'Saya menyetujui penggunaan foto wajah ini untuk verifikasi absensi.';
@@ -607,7 +620,10 @@
         if (faceDescription) faceDescription.textContent = mode === 'enroll'
             ? 'Wajah perlu didaftarkan satu kali sebelum Anda dapat mencatat kehadiran.'
             : 'Posisikan wajah Anda di tengah bingkai agar verifikasi berjalan lancar.';
-        if (faceAction) { faceAction.textContent = mode === 'enroll' ? 'Ambil sampel wajah' : 'Verifikasi & absen'; faceAction.disabled = true; }
+        if (faceAction) {
+            faceAction.textContent = mode === 'enroll' ? 'Ambil sampel wajah' : 'Verifikasi & absen';
+            faceAction.disabled = mode === 'enroll';
+        }
         setFaceStatus('Menyiapkan kamera…');
     };
     const enrollFace = async () => {
@@ -635,7 +651,7 @@
     };
     const scanFace = async () => {
         if (faceBusy) return;
-        if (!faceConsent?.checked) {
+        if (faceMode === 'enroll' && !faceConsent?.checked) {
             setFaceStatus('Centang persetujuan terlebih dahulu untuk melanjutkan.', 'is-error');
             return;
         }
@@ -681,11 +697,11 @@
             await startFaceCamera();
             setFaceStatus(mode === 'enroll'
                 ? 'Centang persetujuan, lalu posisikan satu wajah di dalam bingkai.'
-                : 'Centang persetujuan, lalu posisikan satu wajah di dalam bingkai.');
-            if (faceAction) faceAction.disabled = !faceConsent?.checked;
+                : 'Posisikan satu wajah di dalam bingkai, lalu mulai verifikasi.');
+            if (faceAction) faceAction.disabled = mode === 'enroll' && !faceConsent?.checked;
         } catch (error) {
             setFaceStatus(error.message || 'Kamera tidak dapat digunakan.', 'is-error');
-            faceAction && (faceAction.disabled = !faceConsent?.checked);
+            faceAction && (faceAction.disabled = mode === 'enroll' && !faceConsent?.checked);
             if (mode === 'verify') failFaceAttendance(error.message || 'Verifikasi wajah gagal.');
         }
     };
@@ -760,6 +776,13 @@
             try {
                 pendingAttendancePosition = position;
                 pendingLocationStatus = await fetchLocationStatus(position);
+                if (pendingLocationStatus.status === 'outside') {
+                    const dist = Number.isFinite(Number(pendingLocationStatus.distance_m))
+                        ? Math.round(Number(pendingLocationStatus.distance_m)) + ' m dari kantor'
+                        : '';
+                    failHold('Anda berada di luar area kantor' + (dist ? ' · ' + dist : '') + '. Absensi hanya dapat dilakukan di dalam radius kantor.');
+                    return;
+                }
                 openFaceSheet('verify', position);
             } catch (error) {
                 failHold(error.message || 'Status lokasi belum tersedia.');
@@ -811,7 +834,7 @@
         if (faceMode === 'enroll' && pendingFaceCapture) {
             faceAction.textContent = 'Daftarkan wajah';
             setFaceStatus(faceConsent.checked ? 'Foto siap. Lanjutkan pendaftaran.' : 'Centang persetujuan untuk melanjutkan.');
-        } else {
+        } else if (faceMode === 'enroll') {
             setFaceStatus(faceConsent.checked ? 'Persetujuan diterima. Posisikan wajah di dalam bingkai.' : 'Centang persetujuan untuk melanjutkan.');
         }
     });

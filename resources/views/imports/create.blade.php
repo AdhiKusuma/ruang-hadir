@@ -25,19 +25,31 @@
                 </label>
                 <label>Jenis data
                     <select id="data-dataset" required>
-                        <option value="attendance">Rekap absensi · menu Pegawai</option>
-                        <option value="attendance_requests">Pengajuan · menu Persetujuan</option>
-                        <option value="offices">Daftar lokasi kantor · Kantor &amp; radius</option>
+                        <optgroup label="Operasional">
+                            <option value="employees">Data pegawai</option>
+                            <option value="offices">Daftar lokasi kantor</option>
+                            <option value="branch_map">Pemetaan cabang pegawai</option>
+                            <option value="attendance" selected>Rekap absensi</option>
+                            <option value="geofence_logs">Log lokasi/radius</option>
+                            <option value="attendance_requests">Pengajuan pegawai</option>
+                        </optgroup>
+                        <optgroup label="Administrasi">
+                            <option value="pin_reset_requests">Permintaan reset PIN</option>
+                            <option value="admins">Akun admin</option>
+                            <option value="settings">Pengaturan aplikasi</option>
+                        </optgroup>
                     </select>
                 </label>
             </div>
             <div id="data-import-panel">
-                <form id="data-import-form" method="post" action="{{ route('admin.imports.store') }}" enctype="multipart/form-data" class="admin-import-form">
+                <form id="data-import-form" method="post" action="{{ route('admin.imports.store') }}" enctype="multipart/form-data" class="admin-import-form" novalidate>
                     @csrf
                     <input type="hidden" name="dataset" id="import-dataset" value="{{ old('dataset', 'attendance') }}">
-                    <label>File Excel atau CSV
-                        <input class="admin-file-input" type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required>
-                    </label>
+                    <div class="admin-upload-field"><span>File Excel atau CSV</span>
+                        <label class="admin-upload-zone" data-import-dropzone><input class="admin-file-input" type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required data-import-file aria-label="Pilih file Excel atau CSV"><span class="admin-upload-plus" aria-hidden="true">+</span><strong>Tarik berkas ke sini atau klik untuk memilih</strong><small>Excel / CSV · maksimal 50 MB</small></label>
+                        <div class="admin-upload-selection" data-import-selection hidden><span class="admin-upload-file-icon" aria-hidden="true">▤</span><span class="admin-upload-file-copy"><strong data-import-name></strong><small data-import-size></small></span><button type="button" data-import-remove aria-label="Hapus berkas yang dipilih">×</button></div>
+                        <small class="admin-field-error" data-import-error aria-live="polite"></small>
+                    </div>
                 </form>
                 <div class="admin-import-actions">
                     <button class="admin-import-button" type="submit" form="data-import-form">Mulai import</button>
@@ -51,7 +63,7 @@
                 <form method="get" action="{{ route('admin.imports.export') }}" class="admin-import-form" data-download-form>
                     <input type="hidden" name="dataset" id="export-dataset" value="attendance">
                     <label id="export-date-field">Tanggal <span class="muted">(opsional)</span>
-                        <input type="date" name="date">
+                        <input type="hidden" name="date" value=""><input class="ui-date-input" type="text" value="" data-date-display data-date-target="date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal export">
                     </label>
                     <button class="admin-import-button" type="submit">Unduh CSV untuk Excel</button>
                 </form>
@@ -116,7 +128,7 @@
     const title = document.querySelector('#data-operation-title');
     const description = document.querySelector('#data-operation-description');
     const exportDateField = document.querySelector('#export-date-field');
-    const dateDatasets = new Set(['attendance', 'attendance_requests']);
+    const dateDatasets = new Set(['attendance', 'geofence_logs', 'attendance_requests', 'pin_reset_requests']);
     const sync = () => {
         const isExport = operation.value === 'export';
         importDataset.value = dataset.value;
@@ -131,6 +143,42 @@
     operation?.addEventListener('change', sync);
     dataset?.addEventListener('change', sync);
     sync();
+})();
+(() => {
+    const form = document.querySelector('#data-import-form');
+    const input = form?.querySelector('[data-import-file]');
+    const zone = form?.querySelector('[data-import-dropzone]');
+    const selected = form?.querySelector('[data-import-selection]');
+    const error = form?.querySelector('[data-import-error]');
+    if (!input || !zone || !selected || !error) return;
+    const check = () => {
+        const file = input.files[0];
+        if (!file) return 'Pilih file Excel atau CSV terlebih dahulu.';
+        if (!/\.(xlsx|xls|csv|txt)$/i.test(file.name)) return 'Format file harus Excel atau CSV.';
+        if (file.size > 50 * 1024 * 1024) return 'Ukuran berkas maksimal 50 MB.';
+        return '';
+    };
+    const update = () => {
+        const file = input.files[0];
+        selected.hidden = !file;
+        if (file) {
+            selected.querySelector('[data-import-name]').textContent = file.name;
+            selected.querySelector('[data-import-size]').textContent = `${(file.size / 1048576).toFixed(2)} MB`;
+        }
+        error.textContent = file ? check() : '';
+        zone.classList.toggle('is-invalid', Boolean(error.textContent));
+    };
+    input.addEventListener('change', update);
+    ['dragenter', 'dragover'].forEach((name) => zone.addEventListener(name, (event) => { event.preventDefault(); zone.classList.add('is-dragging'); }));
+    ['dragleave', 'drop'].forEach((name) => zone.addEventListener(name, (event) => { event.preventDefault(); zone.classList.remove('is-dragging'); }));
+    zone.addEventListener('drop', (event) => { if (event.dataTransfer?.files.length) { input.files = event.dataTransfer.files; update(); } });
+    form.querySelector('[data-import-remove]').addEventListener('click', () => { input.value = ''; update(); });
+    form.addEventListener('submit', (event) => {
+        const message = check();
+        error.textContent = message;
+        zone.classList.toggle('is-invalid', Boolean(message));
+        if (message) { event.preventDefault(); input.focus(); }
+    }, true);
 })();
 </script>
 @endsection

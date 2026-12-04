@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\Attendance;
 use App\Models\AttendanceDailyFact;
 use App\Models\AttendanceRequest;
+use App\Models\Holiday;
 use App\Models\User;
+use App\Models\WorkSchedule;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -40,7 +42,7 @@ class AttendanceFactService
             ->where('employee_id', $employeeId)
             ->first();
 
-        if (!$user) {
+        if (! $user) {
             AttendanceDailyFact::query()
                 ->where('attendance_date', $date->toDateString())
                 ->where('employee_id', $employeeId)
@@ -66,7 +68,7 @@ class AttendanceFactService
     }
 
     /**
-     * @param iterable<Carbon|string> $dates
+     * @param  iterable<Carbon|string>  $dates
      */
     public function refreshDates(iterable $dates): int
     {
@@ -116,7 +118,7 @@ class AttendanceFactService
             ->where('attendance_date', $date->toDateString())
             ->where('employee_active', true);
 
-        if (!$base->exists()) {
+        if (! $base->exists()) {
             return null;
         }
 
@@ -126,6 +128,7 @@ class AttendanceFactService
             ->selectRaw('SUM(check_out_at IS NOT NULL) as checked_out')
             ->selectRaw("SUM(arrival_status = 'LATE') as late")
             ->selectRaw("SUM(work_status = 'LEAVE') as leave_count")
+            ->selectRaw("SUM(work_status = 'ABSENT') as absent_count")
             ->selectRaw('AVG(NULLIF(late_minutes, 0)) as average_late_minutes')
             ->first();
 
@@ -134,28 +137,30 @@ class AttendanceFactService
         $checkedOut = (int) $stats->checked_out;
         $late = (int) $stats->late;
         $leave = (int) $stats->leave_count;
-        $schedule = config('attendance.weekly_schedule.' . $date->isoWeekday());
-        $arrivalStart = $schedule['start'] ?? config('attendance.default_clock_in');
-        [$arrivalHour, $arrivalMinute] = array_map('intval', explode(':', $arrivalStart));
+        $absent = (int) $stats->absent_count;
+        $schedule = $this->scheduleFor($date);
+        $arrivalBuckets = collect();
+        if ($schedule) {
+            [$arrivalHour, $arrivalMinute] = array_map('intval', explode(':', $schedule['start']));
+            $arrivalBuckets = collect(range(0, 13))->map(function (int $offset) use ($date, $base, $arrivalHour, $arrivalMinute) {
+                $minutes = $arrivalHour * 60 + $arrivalMinute + ($offset * 10);
+                $start = $date->copy()->setTime(intdiv($minutes, 60), $minutes % 60);
+                $end = $start->copy()->addMinutes(10);
+                $bucket = (clone $base)
+                    ->whereNotNull('check_in_at')
+                    ->where('check_in_at', '>=', $start)
+                    ->where('check_in_at', '<', $end)
+                    ->selectRaw("SUM(arrival_status IN ('ON_TIME', 'CORRECTION')) as on_time")
+                    ->selectRaw("SUM(arrival_status = 'LATE') as late")
+                    ->first();
 
-        $arrivalBuckets = collect(range(0, 13))->map(function (int $offset) use ($date, $base, $arrivalHour, $arrivalMinute) {
-            $minutes = $arrivalHour * 60 + $arrivalMinute + ($offset * 10);
-            $start = $date->copy()->setTime(intdiv($minutes, 60), $minutes % 60);
-            $end = $start->copy()->addMinutes(10);
-            $bucket = (clone $base)
-                ->whereNotNull('check_in_at')
-                ->where('check_in_at', '>=', $start)
-                ->where('check_in_at', '<', $end)
-                ->selectRaw("SUM(arrival_status IN ('ON_TIME', 'CORRECTION')) as on_time")
-                ->selectRaw("SUM(arrival_status = 'LATE') as late")
-                ->first();
-
-            return [
-                'label' => $start->format('H.i'),
-                'on_time' => (int) ($bucket->on_time ?? 0),
-                'late' => (int) ($bucket->late ?? 0),
-            ];
-        })->values();
+                return [
+                    'label' => $start->format('H.i'),
+                    'on_time' => (int) ($bucket->on_time ?? 0),
+                    'late' => (int) ($bucket->late ?? 0),
+                ];
+            })->values();
+        }
 
         $unitRows = (clone $base)
             ->select('department')
@@ -171,12 +176,13 @@ class AttendanceFactService
 
                 return [
                     'name' => trim((string) $row->department) ?: 'Lainnya',
+                    'employee_count' => $total,
                     'percentage' => $total > 0 ? (int) round(($checked / $total) * 100) : 0,
                     'on_time_percentage' => $total > 0 ? (int) round((max(0, $checked - $late) / $total) * 100) : 0,
                     'late_percentage' => $total > 0 ? (int) round(($late / $total) * 100) : 0,
                 ];
             })
-            ->sortByDesc('percentage')
+            ->sortByDesc('employee_count')
             ->take(6)
             ->values();
 
@@ -186,7 +192,7 @@ class AttendanceFactService
             'checkedOut' => $checkedOut,
             'late' => $late,
             'leave' => $leave,
-            'absent' => max(0, $activeEmployees - $checkedIn - $leave),
+            'absent' => $absent,
             'averageLateMinutes' => (int) round((float) ($stats->average_late_minutes ?? 0)),
             'arrivalBuckets' => $arrivalBuckets,
             'unitRows' => $unitRows,
@@ -208,31 +214,33 @@ class AttendanceFactService
             ->groupBy('employee_id');
         $approvedRequests = AttendanceRequest::query()
             ->select(['employee_id', 'request_type'])
-            ->where('status', 'APPROVED')
+            ->approvedLeave()
             ->where('attendance_date', $date->toDateString())
-            ->whereNotIn('request_type', ['ATTENDANCE_ERROR', 'OVERNIGHT'])
             ->whereIn('employee_id', $employeeIds)
             ->get()
             ->groupBy('employee_id');
-        $schedule = config('attendance.weekly_schedule.' . $date->isoWeekday());
-        $cutoff = $date->copy()->setTimeFromTimeString($schedule['start'] ?? config('attendance.default_clock_in'));
+        $schedule = $this->scheduleFor($date);
+        $cutoff = $schedule
+            ? $date->copy()->setTimeFromTimeString($schedule['start'])
+            : null;
         $timestamp = now();
 
-        $rows = $users->map(function (User $user) use ($date, $attendanceByEmployee, $approvedRequests, $cutoff, $timestamp) {
+        $rows = $users->map(function (User $user) use ($date, $attendanceByEmployee, $approvedRequests, $cutoff, $schedule, $timestamp) {
             $records = $attendanceByEmployee->get($user->employee_id, collect());
             $checkIn = $this->preferred($records->where('action', 'CHECK_IN'));
             $checkOut = $this->preferred($records->where('action', 'CHECK_OUT'));
             $approvedRequest = $approvedRequests->get($user->employee_id)?->first();
             $arrivalStatus = match (true) {
-                !$checkIn => 'NONE',
+                ! $checkIn => 'NONE',
                 $checkIn->isCorrection() => 'CORRECTION',
-                strtoupper((string) $checkIn->attendance_status) === 'LATE' => 'LATE',
+                strtoupper((string) $checkIn->attendance_status) === 'LATE'
+                    || ($cutoff && $checkIn->logged_at && $checkIn->logged_at->greaterThan($cutoff)) => 'LATE',
                 default => 'ON_TIME',
             };
             $workStatus = $approvedRequest
                 ? 'LEAVE'
-                : ($checkIn || $checkOut ? 'PRESENT' : 'ABSENT');
-            $lateMinutes = $arrivalStatus === 'LATE' && $checkIn?->logged_at && $checkIn->logged_at->greaterThan($cutoff)
+                : ($checkIn || $checkOut ? 'PRESENT' : ($schedule ? 'ABSENT' : 'OFF'));
+            $lateMinutes = $arrivalStatus === 'LATE' && $cutoff && $checkIn?->logged_at && $checkIn->logged_at->greaterThan($cutoff)
                 ? (int) round($cutoff->diffInMinutes($checkIn->logged_at))
                 : 0;
 
@@ -272,12 +280,46 @@ class AttendanceFactService
         return count($rows);
     }
 
+    private function scheduleFor(Carbon $date): ?array
+    {
+        try {
+            if (Holiday::query()->where('holiday_date', $date->toDateString())->where('active', true)->exists()) {
+                return null;
+            }
+
+            $stored = WorkSchedule::query()
+                ->where('weekday', $date->isoWeekday())
+                ->first();
+            if ($stored) {
+                if (! $stored->active || ! $stored->clock_in || ! $stored->clock_out) {
+                    return null;
+                }
+
+                return [
+                    'start' => substr((string) $stored->clock_in, 0, 5),
+                    'end' => substr((string) $stored->clock_out, 0, 5),
+                ];
+            }
+        } catch (\Throwable $error) {
+            report($error);
+        }
+
+        $schedule = config('attendance.weekly_schedule.'.$date->isoWeekday());
+
+        return is_array($schedule) ? $schedule : null;
+    }
+
     private function preferred(Collection $rows): ?Attendance
     {
-        return $rows
-            ->sortByDesc(fn (Attendance $row) => $row->isCorrection() ? 1 : 0)
-            ->sortBy('logged_at')
-            ->first();
+        return $rows->sort(function (Attendance $left, Attendance $right): int {
+            $correctionOrder = (int) $right->isCorrection() <=> (int) $left->isCorrection();
+            if ($correctionOrder !== 0) {
+                return $correctionOrder;
+            }
+
+            return ($left->logged_at?->timestamp ?? PHP_INT_MAX)
+                <=> ($right->logged_at?->timestamp ?? PHP_INT_MAX);
+        })->first();
     }
 
     private function asDate(Carbon|string $date): Carbon

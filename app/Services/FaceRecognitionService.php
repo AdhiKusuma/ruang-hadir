@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\FaceProfile;
+use App\Models\Setting;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Crypt;
@@ -13,17 +14,19 @@ use RuntimeException;
 class FaceRecognitionService
 {
     public const MODEL_VERSION = 'opencv-yunet-sface';
+
     public const MINIMUM_MATCH_THRESHOLD = 50.0;
 
-    public function __construct(private readonly FacePhotoMatcher $matcher)
-    {
-    }
+    public function __construct(private readonly FacePhotoMatcher $matcher) {}
 
     public function threshold(): float
     {
+        // Setting::get() is backed by a 1-hour cache; avoids a DB round-trip per absensi.
+        $configured = Setting::get('face_match_threshold');
+
         return max(
             self::MINIMUM_MATCH_THRESHOLD,
-            (float) config('attendance.face_match_threshold', self::MINIMUM_MATCH_THRESHOLD),
+            (float) ($configured ?? config('attendance.face_match_threshold', self::MINIMUM_MATCH_THRESHOLD)),
         );
     }
 
@@ -40,7 +43,7 @@ class FaceRecognitionService
             throw new RuntimeException('Pendaftaran wajah hanya tersedia untuk akun pegawai.');
         }
 
-        if (!$consent) {
+        if (! $consent) {
             throw new RuntimeException('Persetujuan pendaftaran wajah wajib diberikan.');
         }
 
@@ -53,7 +56,7 @@ class FaceRecognitionService
         $this->matcher->validate($capture);
 
         $now = Carbon::now(config('attendance.timezone'));
-        $path = 'face-registrations/' . Str::uuid() . '.enc';
+        $path = 'face-registrations/'.Str::uuid().'.enc';
         $stored = false;
 
         try {
@@ -62,7 +65,7 @@ class FaceRecognitionService
                 Crypt::encryptString($capture),
             );
 
-            if (!$stored) {
+            if (! $stored) {
                 throw new RuntimeException('Foto referensi wajah tidak dapat disimpan.');
             }
 
@@ -98,7 +101,7 @@ class FaceRecognitionService
     public function verify(User $user, string $capture, bool $recordVerification = true): array
     {
         $profile = $user->faceProfile;
-        if (!$profile || !$this->hasReferencePhoto($profile)) {
+        if (! $profile || ! $this->hasReferencePhoto($profile)) {
             throw new RuntimeException('Wajah belum terdaftar. Daftarkan wajah terlebih dahulu sebelum absen.');
         }
 

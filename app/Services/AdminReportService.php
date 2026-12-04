@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Attendance;
+use App\Models\AttendanceRequest;
 use App\Models\GeofenceLog;
 use App\Models\Office;
 use App\Models\User;
@@ -19,8 +20,16 @@ use Illuminate\Support\Facades\Cache;
  */
 class AdminReportService
 {
+    public function __construct(
+        private readonly AttendanceService $attendance,
+    ) {}
+
     public function attendanceRows(Carbon $date): Collection
     {
+        $schedule = $this->attendance->scheduleFor($date);
+        $cutoff = $schedule
+            ? $date->copy()->setTimeFromTimeString($schedule['start'])
+            : null;
         $users = User::query()
             ->with('assignedOffice:id,office_name,branch_name')
             ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id'])
@@ -35,20 +44,21 @@ class AdminReportService
             ->get()
             ->groupBy('employee_id');
 
-        return $users->map(function (User $user) use ($attendanceByEmployee) {
+        return $users->map(function (User $user) use ($attendanceByEmployee, $schedule, $cutoff) {
             $records = $attendanceByEmployee->get($user->employee_id, collect());
             $checkIn = $this->preferred($records->where('action', 'CHECK_IN'));
             $checkOut = $this->preferred($records->where('action', 'CHECK_OUT'));
 
             $arrival = match (true) {
-                !$checkIn => 'none',
+                ! $checkIn => 'none',
                 $checkIn->isCorrection() => 'correction',
-                strtoupper((string) $checkIn->attendance_status) === 'LATE' => 'late',
+                strtoupper((string) $checkIn->attendance_status) === 'LATE'
+                    || ($cutoff && $checkIn->logged_at && $checkIn->logged_at->greaterThan($cutoff)) => 'late',
                 default => 'on_time',
             };
 
             $status = match (true) {
-                !$checkIn && !$checkOut => 'absent',
+                ! $checkIn && ! $checkOut => $schedule ? 'absent' : 'off',
                 $checkIn && $checkOut => 'complete',
                 default => 'present',
             };
@@ -62,6 +72,92 @@ class AdminReportService
                 'check_out' => $checkOut,
             ];
         });
+    }
+
+    /**
+     * Build one report row per active employee and date. The report deliberately
+     * keeps the raw attendance records as the source of truth, while filling in
+     * absent employees so the admin can see the full population for a period.
+     */
+    public function attendanceReportRows(Carbon $from, Carbon $to): Collection
+    {
+        $users = User::query()
+            ->with('assignedOffice:id,office_name,branch_name')
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id'])
+            ->where('role', 'employee')
+            ->where('active', true)
+            ->orderBy('name')
+            ->get();
+
+        if ($users->isEmpty()) {
+            return collect();
+        }
+
+        $employeeIds = $users->pluck('employee_id')->filter()->values();
+        $attendanceByDateEmployee = Attendance::query()
+            ->select([
+                'id', 'attendance_date', 'logged_at', 'employee_id', 'employee_name',
+                'action', 'attendance_status', 'source', 'office_id', 'face_score',
+            ])
+            ->whereBetween('attendance_date', [$from->toDateString(), $to->toDateString()])
+            ->whereIn('employee_id', $employeeIds)
+            ->orderBy('logged_at')
+            ->get()
+            ->groupBy(fn (Attendance $row) => $row->attendance_date?->toDateString().':'.$row->employee_id);
+
+        $approvedRequests = AttendanceRequest::query()
+            ->select(['employee_id', 'attendance_date', 'request_type'])
+            ->approvedLeave()
+            ->whereBetween('attendance_date', [$from->toDateString(), $to->toDateString()])
+            ->whereIn('employee_id', $employeeIds)
+            ->get()
+            ->groupBy(fn (AttendanceRequest $request) => $request->attendance_date?->toDateString().':'.$request->employee_id);
+
+        $rows = collect();
+        for ($date = $from->copy()->startOfDay(); $date->lte($to); $date->addDay()) {
+            $schedule = $this->attendance->scheduleFor($date);
+            $cutoff = $schedule
+                ? $date->copy()->setTimeFromTimeString($schedule['start'])
+                : null;
+
+            foreach ($users as $user) {
+                $key = $date->toDateString().':'.$user->employee_id;
+                $records = $attendanceByDateEmployee->get($key, collect());
+                $checkIn = $this->preferred($records->where('action', 'CHECK_IN'));
+                $checkOut = $this->preferred($records->where('action', 'CHECK_OUT'));
+                $approvedRequest = $approvedRequests->get($key)?->first();
+                $arrival = match (true) {
+                    ! $checkIn => 'none',
+                    $checkIn->isCorrection() => 'correction',
+                    strtoupper((string) $checkIn->attendance_status) === 'LATE'
+                        || ($cutoff && $checkIn->logged_at && $checkIn->logged_at->greaterThan($cutoff)) => 'late',
+                    default => 'on_time',
+                };
+                $status = $approvedRequest
+                    ? 'leave'
+                    : (! $checkIn && ! $checkOut
+                        ? ($schedule ? 'absent' : 'off')
+                        : ($checkIn && $checkOut ? 'complete' : 'present'));
+
+                $rows->push([
+                    'date' => $date->copy(),
+                    'user' => $user,
+                    'office_name' => $user->assignedOffice?->office_name ?: ($user->branch ?: 'Belum dipetakan'),
+                    'office_id' => $user->office_id,
+                    'status' => $status,
+                    'arrival' => $arrival,
+                    'request_type' => $approvedRequest?->request_type,
+                    'check_in' => $checkIn,
+                    'check_out' => $checkOut,
+                    'late_minutes' => $arrival === 'late' && $cutoff && $checkIn?->logged_at && $checkIn->logged_at->greaterThan($cutoff)
+                        ? (int) round($cutoff->diffInMinutes($checkIn->logged_at))
+                        : 0,
+                    'face_score' => $checkIn?->face_score ?? $checkOut?->face_score,
+                ]);
+            }
+        }
+
+        return $rows;
     }
 
     public function samplingRows(): Collection
@@ -98,7 +194,7 @@ class AdminReportService
                 ? $officeById->get($row->office_id)
                 : $this->resolveOffice($branches->get($row->employee_id), $offices);
 
-            if (!$office) {
+            if (! $office) {
                 continue;
             }
 
@@ -121,7 +217,7 @@ class AdminReportService
                 ? $officeById->get($row->office_id)
                 : $this->resolveOffice($row->office_name ?: $row->branch, $offices);
 
-            if (!$office) {
+            if (! $office) {
                 continue;
             }
 
@@ -147,16 +243,21 @@ class AdminReportService
 
     private function preferred(Collection $rows): ?Attendance
     {
-        return $rows
-            ->sortByDesc(fn (Attendance $row) => $row->isCorrection() ? 1 : 0)
-            ->sortBy('logged_at')
-            ->first();
+        return $rows->sort(function (Attendance $left, Attendance $right): int {
+            $correctionOrder = (int) $right->isCorrection() <=> (int) $left->isCorrection();
+            if ($correctionOrder !== 0) {
+                return $correctionOrder;
+            }
+
+            return ($left->logged_at?->timestamp ?? PHP_INT_MAX)
+                <=> ($right->logged_at?->timestamp ?? PHP_INT_MAX);
+        })->first();
     }
 
     private function addPoint(Collection &$groups, Office $office, object $row): void
     {
         $group = $groups->get($office->id);
-        if (!$group) {
+        if (! $group) {
             $group = collect([
                 'office' => $office,
                 'points' => collect(),
@@ -181,13 +282,12 @@ class AdminReportService
         $points = $group->get('points');
         $radius = (int) ($office->radius_m ?: config('attendance.default_radius_m'));
         $seed = $this->densestPoint($points, max(50, $radius));
-        $cluster = $points->filter(fn (array $point) =>
-            OfficeResolver::distanceMeters(
-                $point['latitude'],
-                $point['longitude'],
-                $seed['latitude'],
-                $seed['longitude'],
-            ) <= max(50, $radius)
+        $cluster = $points->filter(fn (array $point) => OfficeResolver::distanceMeters(
+            $point['latitude'],
+            $point['longitude'],
+            $seed['latitude'],
+            $seed['longitude'],
+        ) <= max(50, $radius)
         )->values();
         $recommendation = $this->medianPoint($cluster);
         $spread = $cluster->max(fn (array $point) => OfficeResolver::distanceMeters(

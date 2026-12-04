@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Models\Attendance;
 use App\Models\AttendanceRequest;
 use App\Models\GeofenceLog;
+use App\Models\Holiday;
 use App\Models\Setting;
 use App\Models\User;
+use App\Models\WorkSchedule;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -18,9 +20,7 @@ class AttendanceService
         private readonly OfficeResolver $offices,
         private readonly AttendanceFactService $facts,
         private readonly FaceRecognitionService $faces,
-    )
-    {
-    }
+    ) {}
 
     public function state(User $user, Carbon $date): array
     {
@@ -40,7 +40,31 @@ class AttendanceService
 
     public function scheduleFor(Carbon $date): ?array
     {
-        $schedule = config('attendance.weekly_schedule.' . $date->isoWeekday());
+        try {
+            if (Holiday::query()->where('holiday_date', $date->toDateString())->where('active', true)->exists()) {
+                return null;
+            }
+
+            $stored = WorkSchedule::query()
+                ->where('weekday', $date->isoWeekday())
+                ->first();
+            if ($stored) {
+                if (! $stored->active || ! $stored->clock_in || ! $stored->clock_out) {
+                    return null;
+                }
+
+                return [
+                    'start' => substr((string) $stored->clock_in, 0, 5),
+                    'end' => substr((string) $stored->clock_out, 0, 5),
+                ];
+            }
+        } catch (\Throwable $error) {
+            // The config fallback keeps attendance usable during first deploys
+            // before the optional admin schedule tables have been migrated.
+            report($error);
+        }
+
+        $schedule = config('attendance.weekly_schedule.'.$date->isoWeekday());
 
         return is_array($schedule) ? $schedule : null;
     }
@@ -50,7 +74,7 @@ class AttendanceService
         $schedule = $this->scheduleFor($date);
 
         return $schedule
-            ? $schedule['start'] . '–' . $schedule['end']
+            ? $schedule['start'].'–'.$schedule['end']
             : 'Libur';
     }
 
@@ -62,10 +86,10 @@ class AttendanceService
         $distance = isset($match['distance_m']) ? (float) $match['distance_m'] : null;
         $radius = $office ? (int) ($office->radius_m ?: $radiusFallback) : null;
 
-        if (!$this->geofenceEnabled()) {
+        if (! $this->geofenceEnabled()) {
             return [
                 'status' => 'disabled',
-                'label' => 'Radius nonaktif · ' . $radiusFallback . ' m',
+                'label' => 'Radius nonaktif · '.$radiusFallback.' m',
                 'distance_m' => $distance !== null ? (int) round($distance) : null,
                 'radius_m' => $radius,
                 'office_name' => $office?->office_name,
@@ -74,7 +98,7 @@ class AttendanceService
             ];
         }
 
-        if (!$match) {
+        if (! $match) {
             return [
                 'status' => 'unmapped',
                 'label' => 'Kantor belum dipetakan',
@@ -89,7 +113,7 @@ class AttendanceService
 
         return [
             'status' => $within ? 'within' : 'outside',
-            'label' => ($within ? 'Dalam area · ' : 'Di luar area · ') . $radius . ' m',
+            'label' => ($within ? 'Dalam area · ' : 'Di luar area · ').$radius.' m',
             'distance_m' => (int) round($distance),
             'radius_m' => $radius,
             'office_name' => $office->office_name,
@@ -109,7 +133,7 @@ class AttendanceService
         $radius = $office ? (int) ($office->radius_m ?: config('attendance.default_radius_m')) : null;
         $status = $geofenceEnabled ? 'WITHIN_RADIUS' : 'RADIUS_DISABLED';
 
-        if ($geofenceEnabled && !$office) {
+        if ($geofenceEnabled && ! $office) {
             throw new RuntimeException('Koordinat kantor untuk branch Anda belum tersedia. Hubungi admin untuk melengkapi pemetaan kantor.');
         }
 
@@ -123,7 +147,7 @@ class AttendanceService
             ));
         }
 
-        if (!$geofenceEnabled) {
+        if (! $geofenceEnabled) {
             $this->logGeofence($user, $action, $latitude, $longitude, $accuracy, $office, $distance, $radius, $status, $userAgent);
         }
 
@@ -138,7 +162,7 @@ class AttendanceService
             ->first();
 
         if ($existing) {
-            throw new RuntimeException('Absensi ' . ($action === 'CHECK_IN' ? 'masuk' : 'pulang') . ' untuk tanggal ini sudah tercatat.');
+            throw new RuntimeException('Absensi '.($action === 'CHECK_IN' ? 'masuk' : 'pulang').' untuk tanggal ini sudah tercatat.');
         }
 
         try {
@@ -180,22 +204,23 @@ class AttendanceService
             $existingOut = $this->findAttendance($request->employee_id, $request->attendance_date, 'CHECK_OUT');
             $action = strtoupper((string) $request->correction_action);
 
-            if (!in_array($action, ['CHECK_IN', 'CHECK_OUT', 'BOTH'], true)) {
-                $action = !$existingIn || $this->isLate($existingIn) ? 'CHECK_IN' : 'CHECK_OUT';
+            if (! in_array($action, ['CHECK_IN', 'CHECK_OUT', 'BOTH'], true)) {
+                $action = ! $existingIn || $this->isLate($existingIn) ? 'CHECK_IN' : 'CHECK_OUT';
             }
-            if ($action === 'CHECK_OUT' && !$existingIn) {
+            if ($action === 'CHECK_OUT' && ! $existingIn) {
                 $action = 'BOTH';
             }
-            if ($action === 'BOTH' && $existingIn && !$this->isLate($existingIn)) {
+            if ($action === 'BOTH' && $existingIn && ! $this->isLate($existingIn)) {
                 $action = 'CHECK_OUT';
             }
 
+            $schedule = $this->scheduleFor($request->attendance_date);
             if (in_array($action, ['CHECK_IN', 'BOTH'], true)) {
-                $time = $request->correction_time_in ?: ($this->scheduleFor($request->attendance_date)['start'] ?? config('attendance.default_clock_in'));
+                $time = $request->correction_time_in ?: ($schedule['start'] ?? config('attendance.default_clock_in'));
                 $this->upsertCorrection($request, 'CHECK_IN', $time, $existingIn);
             }
             if (in_array($action, ['CHECK_OUT', 'BOTH'], true)) {
-                $time = $request->correction_time_out ?: ($this->scheduleFor($request->attendance_date)['end'] ?? config('attendance.default_clock_out'));
+                $time = $request->correction_time_out ?: ($schedule['end'] ?? config('attendance.default_clock_out'));
                 $this->upsertCorrection($request, 'CHECK_OUT', $time, $existingOut);
             }
         });
@@ -212,10 +237,10 @@ class AttendanceService
         $existing = $key->orderByDesc('id')->first();
         $incomingCorrection = $this->isCorrectionSource($data['source'] ?? '', $data['note'] ?? '');
 
-        if ($existing && $existing->isCorrection() && !$incomingCorrection) {
+        if ($existing && $existing->isCorrection() && ! $incomingCorrection) {
             return 'skipped';
         }
-        if ($existing && !$incomingCorrection && $existing->logged_at && Carbon::parse($existing->logged_at)->greaterThan(Carbon::parse($data['logged_at']))) {
+        if ($existing && ! $incomingCorrection && $existing->logged_at && Carbon::parse($existing->logged_at)->greaterThan(Carbon::parse($data['logged_at']))) {
             return 'skipped';
         }
 
@@ -243,26 +268,30 @@ class AttendanceService
 
         if ($existing) {
             $existing->update($values);
+
             return 'updated';
         }
 
         Attendance::create($values);
+
         return 'inserted';
     }
 
     public function geofenceEnabled(): bool
     {
-        $setting = Setting::query()->where('key', 'geofence_enabled')->value('value');
+        // Setting::get() is backed by a 1-hour cache; no DB hit on most requests.
+        $setting = Setting::get('geofence_enabled');
         if ($setting === null) {
             return (bool) config('attendance.geofence_enabled');
         }
 
-        return !in_array(strtolower(trim((string) $setting)), ['0', 'false', 'off', 'no', 'nonaktif'], true);
+        return ! in_array(strtolower(trim((string) $setting)), ['0', 'false', 'off', 'no', 'nonaktif'], true);
     }
 
     public function setGeofenceEnabled(bool $enabled): void
     {
         Setting::updateOrCreate(['key' => 'geofence_enabled'], ['value' => $enabled ? 'true' : 'false']);
+        // Model::saved event flushes the cache automatically.
     }
 
     private function upsertCorrection(AttendanceRequest $request, string $action, string $time, ?Attendance $current): void
@@ -278,7 +307,7 @@ class AttendanceService
         $target = $existingRows->first(fn (Attendance $row) => $row->isCorrection())
             ?: $existingRows->first()
             ?: $current;
-        $loggedAt = Carbon::parse($request->attendance_date->format('Y-m-d') . ' ' . $this->normalizeTime($time), config('attendance.timezone'));
+        $loggedAt = Carbon::parse($request->attendance_date->format('Y-m-d').' '.$this->normalizeTime($time), config('attendance.timezone'));
         $values = [
             'attendance_date' => $request->attendance_date,
             'logged_at' => $loggedAt,
@@ -286,9 +315,9 @@ class AttendanceService
             'employee_name' => $request->employee_name,
             'department' => $request->department,
             'action' => $action,
-            'note' => 'Koreksi ' . strtolower($action === 'CHECK_IN' ? 'clock in' : 'clock out') . ' disetujui admin: ' . $request->reason,
+            'note' => 'Koreksi '.strtolower($action === 'CHECK_IN' ? 'clock in' : 'clock out').' disetujui admin: '.$request->reason,
             'source' => 'attendance-error-approved',
-            'attendance_status' => $action === 'CHECK_IN' ? 'ON_TIME' : null,
+            'attendance_status' => $action === 'CHECK_IN' ? ($this->isLateAt($loggedAt) ? 'LATE' : 'ON_TIME') : null,
         ];
 
         if ($target) {
@@ -319,14 +348,14 @@ class AttendanceService
 
     private function isLateAt(?Carbon $loggedAt): bool
     {
-        if (!$loggedAt) {
+        if (! $loggedAt) {
             return false;
         }
 
         $schedule = $this->scheduleFor($loggedAt);
 
         // Hari libur tetap boleh dicatat secara fleksibel, tetapi tidak dianggap terlambat.
-        if (!$schedule) {
+        if (! $schedule) {
             return false;
         }
 
@@ -336,6 +365,7 @@ class AttendanceService
     private function normalizeAction(string $action): string
     {
         $action = strtoupper(trim($action));
+
         return match ($action) {
             'CHECK_IN', 'CLOCK_IN', 'MASUK' => 'CHECK_IN',
             'CHECK_OUT', 'CLOCK_OUT', 'PULANG' => 'CHECK_OUT',

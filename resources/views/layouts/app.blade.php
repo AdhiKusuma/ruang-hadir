@@ -1,3 +1,41 @@
+@php
+    $runtimeSettings = [];
+    try {
+        $runtimeSettings = \App\Models\Setting::query()
+            ->whereIn('key', ['theme_colors', 'sidebar_colors', 'login_colors'])
+            ->pluck('value', 'key')
+            ->all();
+    } catch (\Throwable) {
+        // Keep the default Ruang Hadir palette available during first install.
+    }
+
+    $runtimeColors = static function ($value, array $fallback): array {
+        $decoded = is_string($value) ? json_decode($value, true) : null;
+        $colors = is_array($decoded) ? array_values(array_filter($decoded, static fn ($color) => is_string($color) && preg_match('/^#[0-9a-fA-F]{6}$/', $color))) : [];
+
+        return $colors ?: $fallback;
+    };
+    $runtimeGradient = static fn (array $colors): string => count($colors) > 1
+        ? 'linear-gradient(135deg, '.implode(', ', $colors).')'
+        : $colors[0];
+    $runtimeForeground = static function (string $color): string {
+        $hex = ltrim($color, '#');
+        $red = hexdec(substr($hex, 0, 2));
+        $green = hexdec(substr($hex, 2, 2));
+        $blue = hexdec(substr($hex, 4, 2));
+        $luminance = (($red * 299) + ($green * 587) + ($blue * 114)) / 1000;
+
+        return $luminance > 155 ? '#17233d' : '#ffffff';
+    };
+    $runtimeThemeColors = $runtimeColors($runtimeSettings['theme_colors'] ?? null, ['#202022']);
+    $runtimeSidebarColors = $runtimeColors($runtimeSettings['sidebar_colors'] ?? null, ['#ffffff']);
+    $runtimeLoginColors = $runtimeColors($runtimeSettings['login_colors'] ?? null, ['#f5f5f7', '#ffffff', '#eef4f7']);
+    $runtimeThemePrimary = $runtimeThemeColors[0];
+    $runtimeThemeFill = $runtimeGradient($runtimeThemeColors);
+    $runtimeSidebarFill = $runtimeGradient($runtimeSidebarColors);
+    $runtimeLoginFill = $runtimeGradient($runtimeLoginColors);
+    $runtimeThemeForeground = $runtimeForeground($runtimeThemePrimary);
+@endphp
 <!doctype html>
 <html lang="id">
 <head>
@@ -5,7 +43,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ?? 'Ruang Hadir' }}</title>
+    <script>
+        (() => {
+            let savedTheme;
+            try { savedTheme = localStorage.getItem('ruang-hadir-theme'); } catch (_) {}
+            const theme = savedTheme === 'dark' || savedTheme === 'light'
+                ? savedTheme
+                : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.style.colorScheme = theme;
+        })();
+    </script>
     <link rel="stylesheet" href="{{ asset('app.css') }}?v={{ filemtime(public_path('app.css')) }}">
+    <style id="runtime-appearance">
+        :root {
+            --rh-theme-primary: {{ $runtimeThemePrimary }};
+            --rh-theme-fill: {{ $runtimeThemeFill }};
+            --rh-theme-foreground: {{ $runtimeThemeForeground }};
+            --rh-sidebar-fill: {{ $runtimeSidebarFill }};
+            --rh-login-fill: {{ $runtimeLoginFill }};
+        }
+    </style>
 </head>
 @php
     $loginConfirmation = request()->routeIs('login.confirmation');
@@ -21,13 +79,41 @@
                 </a>
                 <nav class="tabs" aria-label="Navigasi utama">
                     @if(auth()->user()->isAdmin())
-                        <a class="tab admin-tab {{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}" href="{{ route('admin.dashboard') }}">Ringkasan</a>
-                        <a class="tab admin-tab {{ request()->routeIs('admin.employees') ? 'is-active' : '' }}" href="{{ route('admin.employees') }}">Pegawai</a>
-                        <a class="tab admin-tab {{ request()->routeIs('admin.assignments*') ? 'is-active' : '' }}" href="{{ route('admin.assignments') }}">Penempatan</a>
-                        <a class="tab admin-tab {{ request()->routeIs('admin.approvals') ? 'is-active' : '' }}" href="{{ route('admin.approvals') }}">Persetujuan <span class="nav-count">{{ $pendingCount ?? 0 }}</span></a>
-                        <a class="tab admin-tab {{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}">Monitoring kantor</a>
-                        <a class="tab admin-tab {{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}">Kantor &amp; radius</a>
-                        <a class="tab admin-tab {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}">Import data</a>
+                        @php
+                            $attendanceNavActive = request()->routeIs('admin.dashboard', 'admin.attendance', 'admin.approvals');
+                            $peopleNavActive = request()->routeIs('admin.employees', 'admin.assignments*', 'admin.reports', 'admin.offices*');
+                            $adminNavActive = request()->routeIs('admin.imports.*', 'admin.audit-logs', 'admin.users*', 'admin.schedules', 'admin.holidays.*', 'admin.leave-types*', 'admin.documents*', 'admin.announcements.*', 'admin.claims', 'admin.overtime');
+                        @endphp
+                        <div class="admin-nav-group {{ $attendanceNavActive ? 'is-active' : '' }}" data-admin-nav-group>
+                            <button class="admin-nav-group-toggle" type="button" aria-expanded="false" aria-haspopup="menu">Kehadiran <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>
+                            <div class="admin-nav-group-menu" role="menu">
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}" href="{{ route('admin.dashboard') }}" role="menuitem"><span>Ringkasan</span><small>Ikhtisar kehadiran hari ini</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.attendance') ? 'is-active' : '' }}" href="{{ route('admin.attendance') }}" role="menuitem"><span>Laporan kehadiran</span><small>Filter, detail, dan ekspor</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.approvals') ? 'is-active' : '' }}" href="{{ route('admin.approvals') }}" role="menuitem"><span>Persetujuan <b class="nav-count">{{ $pendingCount ?? 0 }}</b></span><small>Periksa pengajuan pegawai</small></a>
+                            </div>
+                        </div>
+                        <div class="admin-nav-group {{ $peopleNavActive ? 'is-active' : '' }}" data-admin-nav-group>
+                            <button class="admin-nav-group-toggle" type="button" aria-expanded="false" aria-haspopup="menu">Pegawai &amp; lokasi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>
+                            <div class="admin-nav-group-menu" role="menu">
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.employees') ? 'is-active' : '' }}" href="{{ route('admin.employees') }}" role="menuitem"><span>Pegawai</span><small>Daftar dan status kehadiran</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.assignments*') ? 'is-active' : '' }}" href="{{ route('admin.assignments') }}" role="menuitem"><span>Penempatan</span><small>Atur kantor acuan pegawai</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}" role="menuitem"><span>Monitoring kantor</span><small>Pantau koordinat dan lokasi</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}" role="menuitem"><span>Kantor &amp; radius</span><small>Kelola titik dan radius absensi</small></a>
+                            </div>
+                        </div>
+                        <div class="admin-nav-group {{ $adminNavActive ? 'is-active' : '' }}" data-admin-nav-group>
+                            <button class="admin-nav-group-toggle" type="button" aria-expanded="false" aria-haspopup="menu">Administrasi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>
+                            <div class="admin-nav-group-menu" role="menu">
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}" role="menuitem"><span>Import data</span><small>Masukkan atau keluarkan data</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}" role="menuitem"><span>Jadwal kerja</span><small>Atur jam kerja dan hari libur</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.claims') ? 'is-active' : '' }}" href="{{ route('admin.claims') }}" role="menuitem"><span>Klaim</span><small>Tinjau reimbursement pegawai</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.overtime') ? 'is-active' : '' }}" href="{{ route('admin.overtime') }}" role="menuitem"><span>Lembur</span><small>Kelola pengajuan jam tambahan</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.documents*', 'admin.announcements.*') ? 'is-active' : '' }}" href="{{ route('admin.documents') }}" role="menuitem"><span>Dokumen</span><small>Dokumen internal dan pengumuman</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.leave-types*') ? 'is-active' : '' }}" href="{{ route('admin.leave-types') }}" role="menuitem"><span>Master pengajuan cuti</span><small>Atur jenis cuti pegawai</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.audit-logs') ? 'is-active' : '' }}" href="{{ route('admin.audit-logs') }}" role="menuitem"><span>Audit Logs</span><small>Jejak aktivitas admin</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.users*') ? 'is-active' : '' }}" href="{{ route('admin.users') }}" role="menuitem"><span>Manajemen Pengguna</span><small>Kelola akun admin</small></a>
+                            </div>
+                        </div>
                     @else
                         <a class="tab" data-tab="home" href="{{ route('employee.dashboard') }}#home">Beranda</a>
                         <a class="tab" data-tab="history" href="{{ route('employee.dashboard') }}#history">Riwayat</a>
@@ -35,11 +121,12 @@
                     @endif
                 </nav>
                 <div class="dright">
+                    @include('components.theme-switch')
                     @if(auth()->user()->isAdmin())
-                        <button class="icon-btn admin-bell" type="button" aria-label="Notifikasi admin" title="Notifikasi">
+                        <a class="icon-btn admin-bell" href="{{ route('admin.approvals') }}" aria-label="Buka persetujuan admin" title="Buka persetujuan">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
                             @if(($pendingCount ?? 0) > 0)<span class="badge" aria-hidden="true"></span>@endif
-                        </button>
+                        </a>
                         <button class="icon-btn" id="account-menu-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Menu admin">
                             <span class="avatar">{{ strtoupper(substr((string) auth()->user()->name, 0, 2)) }}</span>
                         </button>
@@ -51,10 +138,27 @@
                             </form>
                         </div>
                     @else
-                        <button class="icon-btn" type="button" aria-label="Notifikasi, belum dibaca" title="Notifikasi">
+                        <button class="icon-btn" id="employee-notification-toggle" type="button" aria-label="Notifikasi{{ ($unreadNotificationCount ?? 0) ? ', '.($unreadNotificationCount ?? 0).' belum dibaca' : '' }}" aria-expanded="false" aria-controls="employee-notification-panel" title="Notifikasi">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-                            <span class="badge" aria-hidden="true"></span>
+                            @if(($unreadNotificationCount ?? 0) > 0)<span class="badge" aria-hidden="true"></span>@endif
                         </button>
+                        <div class="employee-notification-panel" id="employee-notification-panel" aria-label="Notifikasi pegawai" hidden>
+                            <div class="employee-notification-heading"><strong>Notifikasi</strong><small>{{ $unreadNotificationCount ?? 0 }} belum dibaca</small></div>
+                            <div class="employee-notification-list">
+                                @forelse(($notifications ?? collect()) as $notification)
+                                    <form method="post" action="{{ route('employee.notifications.read', ['kind' => $notification['kind'], 'id' => $notification['id']]) }}">
+                                        @csrf
+                                        <button class="employee-notification-item {{ $notification['read'] ? '' : 'is-unread' }}" type="submit">
+                                            <span class="employee-notification-title">{{ $notification['title'] }}</span>
+                                            <span class="employee-notification-body">{{ Illuminate\Support\Str::limit($notification['body'], 110) }}</span>
+                                            <time>{{ $notification['at']?->locale('id')->diffForHumans() }}</time>
+                                        </button>
+                                    </form>
+                                @empty
+                                    <p class="employee-notification-empty">Belum ada notifikasi.</p>
+                                @endforelse
+                            </div>
+                        </div>
                         <button class="icon-btn" id="account-menu-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Menu akun">
                             <span class="avatar">{{ strtoupper(substr(auth()->user()->name, 0, 2)) }}</span>
                         </button>
@@ -122,6 +226,10 @@
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a2.5 2.5 0 0 1 0 5M16 14a4.5 4.5 0 0 1 4.5 5"/></svg>
                                 <span><b>Penempatan</b><small>Atur kantor dan siapkan jabatan pegawai</small></span>
                             </a>
+                            <a class="{{ request()->routeIs('admin.attendance') ? 'is-active' : '' }}" href="{{ route('admin.attendance') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 19h15M9 16v-3M13 16V8M17 16v-6"/></svg>
+                                <span><b>Laporan kehadiran</b><small>Filter dan ekspor riwayat absensi</small></span>
+                            </a>
                             <a class="{{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 16v-3M12 16V8M16 16v-6"/></svg>
                                 <span><b>Monitoring kantor</b><small>Pantau koordinat dan status lokasi</small></span>
@@ -134,7 +242,34 @@
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
                                 <span><b>Import data</b><small>Kelola data absensi, pengajuan, dan kantor</small></span>
                             </a>
-                        </nav>
+                            <a class="{{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
+                                <span><b>Jadwal kerja</b><small>Atur jam kerja dan hari libur</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.claims') ? 'is-active' : '' }}" href="{{ route('admin.claims') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m8 12 2.5 2.5L16 9"/></svg>
+                                <span><b>Klaim</b><small>Tinjau reimbursement pegawai</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.overtime') ? 'is-active' : '' }}" href="{{ route('admin.overtime') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
+                                <span><b>Lembur</b><small>Kelola pengajuan jam tambahan</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.documents*', 'admin.announcements.*') ? 'is-active' : '' }}" href="{{ route('admin.documents') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
+                                <span><b>Dokumen</b><small>Dokumen internal dan pengumuman</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.leave-types*') ? 'is-active' : '' }}" href="{{ route('admin.leave-types') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h.01M12 14h.01M16 14h.01"/></svg>
+                                <span><b>Master pengajuan cuti</b><small>Atur jenis cuti pegawai</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.audit-logs') ? 'is-active' : '' }}" href="{{ route('admin.audit-logs') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg>
+                                <span><b>Audit Logs</b><small>Jejak aktivitas admin</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.users*') ? 'is-active' : '' }}" href="{{ route('admin.users') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a2.5 2.5 0 0 1 0 5M16 14a4.5 4.5 0 0 1 4.5 5"/></svg>
+                                <span><b>Manajemen Pengguna</b><small>Kelola akun admin</small></span>
+                            </a>
                     </div>
                 </div>
             @endif
@@ -146,17 +281,57 @@
     @endif
 
     <script>
+        const themeButtons = document.querySelectorAll('[data-theme-switch]');
+        const syncThemeButtons = () => {
+            const dark = document.documentElement.dataset.theme === 'dark';
+            themeButtons.forEach((button) => {
+                button.setAttribute('aria-checked', String(dark));
+                button.setAttribute('aria-label', dark ? 'Mode gelap aktif. Aktifkan mode terang' : 'Mode terang aktif. Aktifkan mode gelap');
+                button.title = dark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap';
+            });
+        };
+        syncThemeButtons();
+        themeButtons.forEach((button) => button.addEventListener('click', () => {
+            const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.style.colorScheme = theme;
+            try { localStorage.setItem('ruang-hadir-theme', theme); } catch (_) {}
+            syncThemeButtons();
+        }));
+
         const accountMenuToggle = document.querySelector('#account-menu-toggle');
         const accountMenu = document.querySelector('#account-menu');
+        const notificationToggle = document.querySelector('#employee-notification-toggle');
+        const notificationPanel = document.querySelector('#employee-notification-panel');
+        notificationToggle?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const open = notificationPanel.hidden;
+            notificationPanel.hidden = !open;
+            notificationToggle.setAttribute('aria-expanded', String(open));
+            accountMenu?.classList.remove('open');
+            accountMenuToggle?.setAttribute('aria-expanded', 'false');
+        });
         accountMenuToggle?.addEventListener('click', (event) => {
             event.stopPropagation();
             const open = accountMenu?.classList.toggle('open') ?? false;
             accountMenuToggle.setAttribute('aria-expanded', String(open));
+            if (notificationPanel) notificationPanel.hidden = true;
+            notificationToggle?.setAttribute('aria-expanded', 'false');
         });
         document.addEventListener('click', (event) => {
+            if (notificationPanel && !notificationPanel.hidden && !notificationPanel.contains(event.target) && !notificationToggle?.contains(event.target)) {
+                notificationPanel.hidden = true;
+                notificationToggle?.setAttribute('aria-expanded', 'false');
+            }
             if (!accountMenu || !accountMenuToggle || accountMenu.contains(event.target) || accountMenuToggle.contains(event.target)) return;
             accountMenu.classList.remove('open');
             accountMenuToggle.setAttribute('aria-expanded', 'false');
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && notificationPanel) {
+                notificationPanel.hidden = true;
+                notificationToggle?.setAttribute('aria-expanded', 'false');
+            }
         });
 
         const adminMobileMenu = document.querySelector('#admin-mobile-menu');
@@ -174,13 +349,78 @@
             if (event.key === 'Escape') setAdminMobileMenu(false);
         });
 
+        const closeAdminNavGroups = (except = null) => {
+            document.querySelectorAll('[data-admin-nav-group].is-open').forEach((group) => {
+                if (group === except) return;
+                group.classList.remove('is-open');
+                group.querySelector('.admin-nav-group-toggle')?.setAttribute('aria-expanded', 'false');
+            });
+        };
+        document.querySelectorAll('[data-admin-nav-group]').forEach((group) => {
+            const toggle = group.querySelector('.admin-nav-group-toggle');
+            toggle?.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const open = !group.classList.contains('is-open');
+                closeAdminNavGroups(group);
+                group.classList.toggle('is-open', open);
+                toggle.setAttribute('aria-expanded', String(open));
+            });
+        });
+        document.addEventListener('click', (event) => {
+            if (!event.target.closest('[data-admin-nav-group]')) closeAdminNavGroups();
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') closeAdminNavGroups();
+        });
+
+        const restoreSelectMenu = (control, menu) => {
+            if (!menu) return;
+            if (menu.classList.contains('is-portal')) {
+                menu.classList.remove('is-portal', 'is-open-up');
+                menu.removeAttribute('style');
+                control.appendChild(menu);
+            }
+            menu.hidden = true;
+        };
+        const positionSelectMenu = (control) => {
+            const trigger = control.querySelector('.select-trigger');
+            const menu = control._selectMenu;
+            if (!trigger || !menu || menu.hidden || !menu.classList.contains('is-portal')) return;
+
+            const triggerRect = trigger.getBoundingClientRect();
+            const gap = 7;
+            const viewportPadding = 8;
+            const maxHeight = 260;
+            const spaceBelow = window.innerHeight - triggerRect.bottom - viewportPadding - gap;
+            const spaceAbove = triggerRect.top - viewportPadding - gap;
+            const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+            const availableHeight = Math.max(96, Math.min(maxHeight, openUp ? spaceAbove : spaceBelow));
+            const menuHeight = Math.min(menu.scrollHeight, availableHeight);
+            const left = Math.min(Math.max(viewportPadding, triggerRect.left), Math.max(viewportPadding, window.innerWidth - triggerRect.width - viewportPadding));
+            const top = openUp
+                ? Math.max(viewportPadding, triggerRect.top - menuHeight - gap)
+                : Math.min(window.innerHeight - menuHeight - viewportPadding, triggerRect.bottom + gap);
+
+            menu.style.top = `${top}px`;
+            menu.style.left = `${left}px`;
+            menu.style.width = `${triggerRect.width}px`;
+            menu.style.maxHeight = `${availableHeight}px`;
+            menu.classList.toggle('is-open-up', openUp);
+        };
+        const portalSelectMenu = (control) => {
+            const menu = control._selectMenu;
+            if (!menu) return;
+            menu.classList.add('is-portal');
+            document.body.appendChild(menu);
+            menu.hidden = false;
+            positionSelectMenu(control);
+        };
         const closeSelectMenus = (except = null) => {
             document.querySelectorAll('.select-control.is-open').forEach((control) => {
                 if (control !== except) {
                     control.classList.remove('is-open');
                     control.querySelector('.select-trigger')?.setAttribute('aria-expanded', 'false');
-                    const menu = control.querySelector('.select-menu');
-                    if (menu) menu.hidden = true;
+                    restoreSelectMenu(control, control._selectMenu || control.querySelector('.select-menu'));
                 }
             });
         };
@@ -205,6 +445,7 @@
             select.classList.add('select-native');
             select.parentNode.insertBefore(control, select);
             control.append(select, trigger, menu);
+            control._selectMenu = menu;
 
             const syncSelected = () => {
                 const selected = select.options[select.selectedIndex];
@@ -225,9 +466,7 @@
                     select.value = option.value;
                     select.dispatchEvent(new Event('change', { bubbles: true }));
                     syncSelected();
-                    control.classList.remove('is-open');
-                    trigger.setAttribute('aria-expanded', 'false');
-                    menu.hidden = true;
+                    closeSelectMenus();
                     trigger.focus();
                 });
                 menu.appendChild(item);
@@ -239,7 +478,8 @@
                 closeSelectMenus(control);
                 control.classList.toggle('is-open', open);
                 trigger.setAttribute('aria-expanded', String(open));
-                menu.hidden = !open;
+                if (open) portalSelectMenu(control);
+                else restoreSelectMenu(control, menu);
             });
             trigger.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape') {
@@ -257,12 +497,115 @@
         });
 
         document.addEventListener('click', (event) => {
-            if (!event.target.closest('.select-control')) closeSelectMenus();
+            if (!event.target.closest('.select-control, .select-menu')) closeSelectMenus();
+        });
+        window.addEventListener('resize', () => {
+            document.querySelectorAll('.select-control.is-open').forEach(positionSelectMenu);
+        }, { passive: true });
+        window.addEventListener('scroll', () => {
+            document.querySelectorAll('.select-control.is-open').forEach(positionSelectMenu);
+        }, { passive: true, capture: true });
+
+        const dateDisplayInputs = [...document.querySelectorAll('[data-date-display]')];
+        const dateDigits = (value) => String(value || '').replace(/\D/g, '').slice(0, 8);
+        const formatDateDisplay = (input) => {
+            const digits = dateDigits(input.value);
+            const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean);
+            input.value = parts.join('/');
+        };
+        const findDateTarget = (input) => {
+            const form = input.form;
+            const name = input.dataset.dateTarget;
+            return [...(form?.elements || [])].find((element) => element.type === 'hidden' && element.name === name);
+        };
+        const syncDateDisplay = (input) => {
+            const target = findDateTarget(input);
+            if (!target) return true;
+            const value = input.value.trim();
+            if (!value) {
+                target.value = '';
+                const optional = input.dataset.dateRequired !== 'true';
+                input.dataset.invalid = optional ? 'false' : 'true';
+                return optional;
+            }
+            const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+            if (!match) {
+                target.value = '';
+                input.dataset.invalid = 'true';
+                return false;
+            }
+            const day = Number(match[1]);
+            const month = Number(match[2]);
+            const year = Number(match[3]);
+            const candidate = new Date(Date.UTC(year, month - 1, day));
+            const valid = candidate.getUTCFullYear() === year && candidate.getUTCMonth() === month - 1 && candidate.getUTCDate() === day;
+            target.value = valid ? `${match[3]}-${match[2]}-${match[1]}` : '';
+            input.dataset.invalid = valid ? 'false' : 'true';
+            return valid;
+        };
+        const findDatePicker = (input) => {
+            const form = input.form;
+            const name = input.dataset.dateTarget;
+            return [...(form?.querySelectorAll('[data-date-picker]') || [])].find((element) => element.dataset.dateTarget === name);
+        };
+        dateDisplayInputs.forEach((input) => {
+            input.dataset.dateRequired = input.hasAttribute('required') ? 'true' : 'false';
+            input.removeAttribute('required');
+            input.addEventListener('input', () => { formatDateDisplay(input); syncDateDisplay(input); });
+            input.addEventListener('blur', () => { formatDateDisplay(input); syncDateDisplay(input); });
+            const picker = findDatePicker(input);
+            const openButton = input.closest('.ui-date-field')?.querySelector('[data-date-open]');
+            picker?.addEventListener('change', () => {
+                if (!picker.value) return;
+                const [year, month, day] = picker.value.split('-');
+                input.value = `${day}/${month}/${year}`;
+                syncDateDisplay(input);
+            });
+            openButton?.addEventListener('click', (event) => {
+                event.preventDefault();
+                if (!picker) return;
+                try {
+                    if (typeof picker.showPicker === 'function') picker.showPicker();
+                    else picker.click();
+                } catch {
+                    picker.focus();
+                    picker.click();
+                }
+            });
+            syncDateDisplay(input);
+        });
+
+        const timeInputs = [...document.querySelectorAll('[data-time-input]')];
+        const formatTimeInput = (input) => {
+            const digits = String(input.value || '').replace(/\D/g, '').slice(0, 4);
+            input.value = digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+        };
+        const syncTimeInput = (input) => {
+            const value = input.value.trim();
+            if (!value) {
+                input.dataset.invalid = input.required ? 'true' : 'false';
+                return !input.required;
+            }
+            const valid = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+            input.dataset.invalid = valid ? 'false' : 'true';
+            return valid;
+        };
+        timeInputs.forEach((input) => {
+            input.addEventListener('input', () => { formatTimeInput(input); syncTimeInput(input); });
+            input.addEventListener('blur', () => { formatTimeInput(input); syncTimeInput(input); });
+            syncTimeInput(input);
         });
 
         document.querySelectorAll('form').forEach((form) => {
             form.addEventListener('submit', (event) => {
                 if (event.defaultPrevented) return;
+                const invalidDate = [...form.querySelectorAll('[data-date-display]')].find((input) => !syncDateDisplay(input));
+                const invalidTime = [...form.querySelectorAll('[data-time-input]')].find((input) => !syncTimeInput(input));
+                if (invalidDate || invalidTime) {
+                    event.preventDefault();
+                    (invalidDate || invalidTime)?.focus();
+                    return;
+                }
                 if (form.hasAttribute('data-download-form')) return;
                 const submit = event.submitter || form.querySelector('button[type="submit"]');
                 if (submit && !submit.disabled) {
@@ -273,5 +616,6 @@
             });
         });
     </script>
+@yield('page-scripts')
 </body>
 </html>

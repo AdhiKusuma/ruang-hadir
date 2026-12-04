@@ -67,3 +67,8 @@ Artisan::command('ruang:olap:refresh {--date=} {--from=} {--to=}', function (Att
 Schedule::command('ruang:olap:refresh --date=today')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+// Prune notifications older than 90 days, runs daily at midnight.
+Schedule::command('notifications:prune --days=90')
+    ->dailyAt('00:30')
+    ->withoutOverlapping();

@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendanceRequest;
+use App\Models\Notification;
+use App\Models\User;
 use App\Services\AttendanceFactService;
 use App\Services\AttendanceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class AttendanceRequestController extends Controller
@@ -14,9 +17,7 @@ class AttendanceRequestController extends Controller
     public function __construct(
         private readonly AttendanceService $attendance,
         private readonly AttendanceFactService $facts,
-    )
-    {
-    }
+    ) {}
 
     public function approve(Request $request, AttendanceRequest $attendanceRequest): RedirectResponse
     {
@@ -39,6 +40,8 @@ class AttendanceRequestController extends Controller
             return back()->withErrors(['request' => $error->getMessage()]);
         }
 
+        $this->notifyEmployee($attendanceRequest, 'APPROVED');
+
         return back()->with('success', 'Pengajuan disetujui.');
     }
 
@@ -53,6 +56,70 @@ class AttendanceRequestController extends Controller
             'reviewed_by' => $request->user()->id,
         ]);
 
+        $this->notifyEmployee($attendanceRequest, 'REJECTED');
+
         return back()->with('success', 'Pengajuan ditolak.');
+    }
+
+    public function downloadAttachment(AttendanceRequest $attendanceRequest)
+    {
+        abort_unless(filled($attendanceRequest->attachment_path), 404);
+        abort_unless(Storage::disk('local')->exists($attendanceRequest->attachment_path), 404);
+
+        $extension = pathinfo($attendanceRequest->attachment_path, PATHINFO_EXTENSION) ?: 'bin';
+
+        return Storage::disk('local')->download(
+            $attendanceRequest->attachment_path,
+            'lampiran-'.$attendanceRequest->request_id.'.'.$extension,
+        );
+    }
+
+    // ── Private helpers ────────────────────────────────────────────────────
+
+    private function notifyEmployee(AttendanceRequest $attendanceRequest, string $status): void
+    {
+        $employee = User::query()
+            ->where('employee_id', $attendanceRequest->employee_id)
+            ->where('role', 'employee')
+            ->first();
+
+        if (! $employee) {
+            return;
+        }
+
+        $typeLabel = match ($attendanceRequest->request_type) {
+            'ATTENDANCE_ERROR' => 'Koreksi absensi',
+            'CUTI'             => 'Cuti',
+            'SAKIT'            => 'Izin sakit',
+            'DINAS_LUAR'       => 'Dinas luar',
+            'KLAIM'            => 'Klaim',
+            'LEMBUR'           => 'Lembur',
+            default            => ucwords(strtolower(str_replace('_', ' ', $attendanceRequest->request_type))),
+        };
+
+        $dateLabel = $attendanceRequest->attendance_date
+            ? $attendanceRequest->attendance_date->locale('id')->translatedFormat('d M Y')
+            : '—';
+
+        if ($status === 'APPROVED') {
+            $title = "Pengajuan {$typeLabel} disetujui";
+            $body  = "Pengajuan {$typeLabel} Anda untuk tanggal {$dateLabel} telah disetujui.";
+        } else {
+            $title = "Pengajuan {$typeLabel} ditolak";
+            $note  = $attendanceRequest->admin_note ? " Alasan: {$attendanceRequest->admin_note}" : '';
+            $body  = "Pengajuan {$typeLabel} Anda untuk tanggal {$dateLabel} ditolak.{$note}";
+        }
+
+        try {
+            Notification::deliver(
+                userId: $employee->id,
+                kind: 'request',
+                sourceId: $attendanceRequest->id,
+                title: $title,
+                body: $body,
+            );
+        } catch (Throwable) {
+            // Non-critical — never fail the approval because of a notif error.
+        }
     }
 }

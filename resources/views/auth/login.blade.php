@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'Masuk · Ruang Hadir'])
 
 @section('content')
-<header class="top"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Ruang Hadir</div><div class="clock" id="login-clock"></div></header>
+<header class="top"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>Ruang Hadir</div><div class="guest-top-actions"><div class="clock" id="login-clock"></div>@include('components.theme-switch')</div></header>
 <main class="login-main">
     <section class="stage" aria-labelledby="login-title">
         <div class="orb" id="login-orb" aria-hidden="true"><svg viewBox="0 0 88 88"><circle class="track" cx="44" cy="44" r="40" fill="none" stroke-width="4"/><circle class="prog" id="login-progress" cx="44" cy="44" r="40" fill="none" stroke-width="4" stroke-dasharray="251.3" stroke-dashoffset="251.3"/></svg><div class="core"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg></div></div>
@@ -18,7 +18,7 @@
                     <div class="role" id="role-hint"><span class="dot"></span><span id="role-text">Peran belum dikenali</span></div>
                     <div class="divider">atau</div>
                     <button class="ghost" id="passkey-button" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2M9 9v1M15 9v1M12 9v4h-1M9 16c1.6 1.2 4.4 1.2 6 0"/></svg>Masuk dengan Passkey</button>
-                    <p class="hint demo-hint">ID: pegawai <code>102-100</code> · admin <code>ADMIN-001</code></p>
+                    @if(app()->environment('local'))<p class="hint demo-hint">ID uji lokal: pegawai <code>102-100</code> · admin <code>ADMIN-001</code></p>@endif
                 </div>
 
                 <div class="step" id="login-step-pin">
@@ -31,9 +31,19 @@
             </div>
             <input type="hidden" name="login_type" id="login_type" value="employee">
         </form>
+        @error('session')<p class="err server-error" role="alert">{{ $message }}</p>@enderror
     </section>
 </main>
 <footer class="login-footer"><span>Hak cipta &copy; 2026 Ruang Hadir. Seluruh hak dilindungi.</span><nav aria-label="Tautan hukum"><a href="#privacy">Privasi</a><a href="#terms">Ketentuan</a><a href="#help">Bantuan</a><a href="#language">Indonesia</a></nav></footer>
+@if(!empty($supportContacts))
+    <div class="login-support-contacts" aria-label="Kontak bantuan WhatsApp">
+        <span>Butuh bantuan?</span>
+        @foreach($supportContacts as $contact)
+            @php($phone = preg_replace('/[^0-9]/', '', (string) ($contact['phone'] ?? '')))
+            <a href="https://wa.me/{{ $phone }}" target="_blank" rel="noreferrer">{{ $contact['name'] }}</a>
+        @endforeach
+    </div>
+@endif
 
 <script>
 (() => {

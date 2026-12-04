@@ -85,7 +85,7 @@
                             @endif
                         </td>
                         <td>
-                            <button class="admin-employee-action-button" type="button" data-open-assignment data-employee-id="{{ $employee->employee_id }}" data-employee-name="{{ $employeeName }}" data-office-id="{{ $employee->office_id ?: '' }}" data-office-name="{{ $officeName }}">
+                            <button class="admin-employee-action-button" type="button" data-open-assignment data-employee-id="{{ $employee->employee_id }}" data-employee-name="{{ $employeeName }}" data-department="{{ $employee->department ?: '' }}" data-office-id="{{ $employee->office_id ?: '' }}" data-office-name="{{ $officeName }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
                                 <span>Atur kantor</span>
                             </button>
@@ -126,6 +126,9 @@
                         @endforeach
                     </div>
                 </div>
+            </label>
+            <label>Unit / jabatan
+                <input type="text" name="department" id="admin-assignment-department" maxlength="255" placeholder="Contoh: AO Kredit">
             </label>
         </div>
         <input type="hidden" name="employee_id" id="admin-assignment-employee-input">
@@ -248,6 +251,7 @@
     const employeeName = document.querySelector('#admin-assignment-employee-name');
     const employeeId = document.querySelector('#admin-assignment-employee-id');
     const employeeInput = document.querySelector('#admin-assignment-employee-input');
+    const departmentInput = document.querySelector('#admin-assignment-department');
     const closeDialog = () => dialog?.close();
 
     document.querySelectorAll('[data-open-assignment]').forEach((button) => {
@@ -255,6 +259,7 @@
             if (employeeName) employeeName.textContent = button.dataset.employeeName || 'Pegawai';
             if (employeeId) employeeId.textContent = button.dataset.employeeId || '—';
             if (employeeInput) employeeInput.value = button.dataset.employeeId || '';
+            if (departmentInput) departmentInput.value = button.dataset.department || '';
             const currentOfficeId = button.dataset.officeId || '';
             const currentOffice = assignmentOfficeOptions.find((option) => option.dataset.value === currentOfficeId) || assignmentOfficeOptions[0];
             if (currentOffice) {

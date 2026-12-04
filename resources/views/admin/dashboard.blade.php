@@ -34,6 +34,7 @@
         $greeting = $hour < 11 ? 'Selamat pagi' : ($hour < 15 ? 'Selamat siang' : ($hour < 18 ? 'Selamat sore' : 'Selamat malam'));
         $activeCount = (int) ($summary['activeEmployees'] ?? 0);
         $maxBucket = max(1, (int) $arrivalBuckets->max(fn (array $bucket) => $bucket['on_time'] + $bucket['late']));
+        $hasArrivals = $arrivalBuckets->contains(fn (array $bucket) => ($bucket['on_time'] + $bucket['late']) > 0);
     @endphp
     <section class="admin-hero">
         <div>
@@ -43,11 +44,17 @@
         <div class="admin-hero-actions">
             <span class="admin-live"><i></i> Langsung · {{ $now->format('H.i') }}</span>
             <div class="admin-radius-inline">
-                <span class="admin-radius-state"><i class="{{ $geofenceEnabled ? 'is-on' : '' }}"></i> Radius {{ $geofenceEnabled ? 'aktif' : 'nonaktif' }}</span>
-                <form method="post" action="{{ route('admin.geofence.toggle') }}">
+                <form method="post" action="{{ route('admin.geofence.toggle') }}" class="admin-radius-toggle-form" data-radius-toggle-form>
                     @csrf
                     <input type="hidden" name="enabled" value="{{ $geofenceEnabled ? 0 : 1 }}">
-                    <button class="admin-tool-button" type="submit">{{ $geofenceEnabled ? 'Nonaktifkan' : 'Aktifkan radius' }}</button>
+                    <div class="admin-radius-control">
+                        <span class="admin-radius-status {{ $geofenceEnabled ? 'is-on' : 'is-off' }}" data-radius-status>
+                            <i></i><span data-radius-status-label>{{ $geofenceEnabled ? 'Radius aktif' : 'Radius nonaktif' }}</span>
+                        </span>
+                        <button class="admin-radius-action" type="submit" data-radius-action aria-label="{{ $geofenceEnabled ? 'Nonaktifkan radius kantor' : 'Aktifkan radius kantor' }}">
+                            <span data-radius-action-label>{{ $geofenceEnabled ? 'Nonaktifkan' : 'Aktifkan radius' }}</span>
+                        </button>
+                    </div>
                 </form>
             </div>
             <a class="admin-export" href="{{ route('admin.export', ['date' => $date->toDateString()]) }}" aria-label="Ekspor laporan kehadiran">
@@ -76,14 +83,17 @@
         <article class="admin-metric">
             <div class="admin-metric-label"><i class="metric-dot dot-gray"></i> Belum absen</div>
             <div class="admin-metric-value">{{ $dashboardStats['absent'] }}</div>
-            <p>Ditandai alpa pukul 10.00</p>
+            <p>{{ $schedule ? 'Belum tercatat sampai sekarang' : 'Hari libur, tidak dihitung' }}</p>
         </article>
     </section>
 
     <section class="admin-chart-grid">
         <article class="admin-card arrival-card">
-            <div class="admin-card-heading"><h2>Arus kedatangan</h2><span>Per 10 menit · jam masuk {{ $schedule['start'] ?? config('attendance.default_clock_in') }}</span></div>
+            <div class="admin-card-heading"><h2>Arus kedatangan</h2><span>Per 10 menit · jam masuk {{ $schedule['start'] ?? '—' }}</span></div>
             <div class="arrival-chart" aria-label="Grafik arus kedatangan">
+                @unless($hasArrivals)
+                    <p class="arrival-empty">Belum ada kedatangan pada rentang waktu ini.</p>
+                @endunless
                 <div class="arrival-bars">
                     @foreach($arrivalBuckets as $index => $bucket)
                         @php
@@ -98,13 +108,14 @@
                 </div>
             </div>
             <div class="chart-legend"><span><i class="legend-dot dot-dark"></i> Tepat waktu</span><span><i class="legend-dot dot-orange"></i> Terlambat</span></div>
+            @if($activityRows->isEmpty())<p class="arrival-activity-note">Belum ada aktivitas masuk hari ini.</p>@endif
         </article>
 
         <article class="admin-card unit-card">
-            <div class="admin-card-heading"><h2>Kehadiran per unit</h2><span>Hari ini</span></div>
+            <div class="admin-card-heading"><h2>Kehadiran per jabatan</h2><span>Hari ini · 6 teratas</span></div>
             <div class="unit-list">
                 @forelse($unitRows as $unit)
-                    <div class="unit-row"><span class="unit-name">{{ $unit['name'] }}</span><div class="unit-progress"><i class="unit-on-time" style="width: {{ $unit['on_time_percentage'] }}%"></i><i class="unit-late" style="width: {{ $unit['late_percentage'] }}%"></i></div><strong>{{ $unit['percentage'] }}%</strong></div>
+                    <div class="unit-row"><span class="unit-name">{{ $unit['name'] }}<small>{{ $unit['employee_count'] }} pegawai</small></span><div class="unit-progress"><i class="unit-on-time" style="width: {{ $unit['on_time_percentage'] }}%"></i><i class="unit-late" style="width: {{ $unit['late_percentage'] }}%"></i></div><strong>{{ $unit['percentage'] }}%</strong></div>
                 @empty
                     <p class="muted">Belum ada data kehadiran.</p>
                 @endforelse
@@ -112,7 +123,8 @@
         </article>
     </section>
 
-    <section class="admin-lower-grid">
+    <section class="admin-lower-grid {{ $activityRows->isEmpty() ? 'has-no-activity' : '' }}">
+        @if($activityRows->isNotEmpty())
         <article class="admin-card activity-card">
             <div class="admin-card-heading"><h2>Aktivitas langsung</h2><span>Diperbarui {{ $now->format('H.i.s') }}</span></div>
             <div class="activity-list">
@@ -120,8 +132,8 @@
                     @php
                         $activityName = trim((string) $activity->employee_name);
                         $activityInitials = strtoupper(mb_substr(preg_replace('/[^\pL\pN]+/u', '', $activityName), 0, 2));
-                        $lateFrom = $date->copy()->setTime(8, 0);
-                        $lateBy = $activity->logged_at && $activity->logged_at->greaterThan($lateFrom) ? $lateFrom->diffInMinutes($activity->logged_at) : 0;
+                        $lateFrom = $schedule ? $date->copy()->setTimeFromTimeString($schedule['start']) : null;
+                        $lateBy = $lateFrom && $activity->logged_at && $activity->logged_at->greaterThan($lateFrom) ? $lateFrom->diffInMinutes($activity->logged_at) : 0;
                     @endphp
                     <div class="activity-row"><span class="initial-avatar">{{ $activityInitials ?: '—' }}</span><div class="activity-person"><strong>{{ $activityName }}</strong><span>{{ $activity->department ?: 'Pegawai' }} · {{ $activity->office?->office_name ?: 'Kantor terkait' }}</span></div>@if($lateBy > 0)<em>{{ $formatLateDuration($lateBy) }}</em>@endif<span class="activity-time">{{ $activity->logged_at?->format('H.i') ?: '—' }}</span></div>
                 @empty
@@ -129,6 +141,7 @@
                 @endforelse
             </div>
         </article>
+        @endif
 
         <article class="admin-card approval-card">
             <div class="admin-card-heading"><h2>Menunggu persetujuan</h2><a href="{{ route('admin.approvals') }}">Lihat semua</a></div>
@@ -208,6 +221,31 @@
     </div>
 
     <article class="admin-card admin-directory-card">
+        @php
+            $employeeStatusLabel = match ($employeeStatus) {
+                'ok' => 'Tepat waktu',
+                'late' => 'Terlambat',
+                'leave' => 'Izin',
+                'none' => 'Belum absen',
+                'off' => 'Hari libur',
+                default => null,
+            };
+            $employeeAllUrl = route('admin.employees', array_filter([
+                'date' => $date->toDateString(),
+                'employee_search' => $employeeSearch,
+                'employee_office' => $employeeOfficeValue,
+                'employee_per_page' => $employeePerPage,
+            ], fn ($value) => $value !== null && $value !== ''));
+            $employeeFilterUrl = function (string $status) use ($date, $employeeSearch, $employeeOfficeValue, $employeePerPage): string {
+                return route('admin.employees', array_filter([
+                    'date' => $date->toDateString(),
+                    'employee_search' => $employeeSearch,
+                    'employee_office' => $employeeOfficeValue,
+                    'employee_per_page' => $employeePerPage,
+                    'employee_status' => $status,
+                ], fn ($value) => $value !== null && $value !== ''));
+            };
+        @endphp
         <form class="admin-directory-toolbar admin-employee-toolbar" method="get" action="{{ route('admin.employees') }}">
             <div class="admin-directory-toolbar-main">
                 <input type="hidden" name="date" value="{{ $date->toDateString() }}">
@@ -224,11 +262,12 @@
             </div>
             <div class="admin-directory-toolbar-side">
                 <div class="admin-directory-filter" role="group" aria-label="Filter status pegawai">
-                    <button type="submit" name="employee_status" value="" aria-pressed="{{ $employeeStatus === '' ? 'true' : 'false' }}">Semua</button>
-                    <button type="submit" name="employee_status" value="ok" aria-pressed="{{ $employeeStatus === 'ok' ? 'true' : 'false' }}">Tepat</button>
-                    <button type="submit" name="employee_status" value="late" aria-pressed="{{ $employeeStatus === 'late' ? 'true' : 'false' }}">Terlambat</button>
-                    <button type="submit" name="employee_status" value="leave" aria-pressed="{{ $employeeStatus === 'leave' ? 'true' : 'false' }}">Izin</button>
-                    <button type="submit" name="employee_status" value="none" aria-pressed="{{ $employeeStatus === 'none' ? 'true' : 'false' }}">Belum</button>
+                    <a href="{{ $employeeAllUrl }}" aria-current="{{ $employeeStatus === '' ? 'page' : 'false' }}">Semua</a>
+                    <a href="{{ $employeeFilterUrl('ok') }}" aria-current="{{ $employeeStatus === 'ok' ? 'page' : 'false' }}">Tepat</a>
+                    <a href="{{ $employeeFilterUrl('late') }}" aria-current="{{ $employeeStatus === 'late' ? 'page' : 'false' }}">Terlambat</a>
+                    <a href="{{ $employeeFilterUrl('leave') }}" aria-current="{{ $employeeStatus === 'leave' ? 'page' : 'false' }}">Izin</a>
+                    <a href="{{ $employeeFilterUrl('off') }}" aria-current="{{ $employeeStatus === 'off' ? 'page' : 'false' }}">Libur</a>
+                    <a href="{{ $employeeFilterUrl('none') }}" aria-current="{{ $employeeStatus === 'none' ? 'page' : 'false' }}">Belum</a>
                 </div>
                 <div class="admin-directory-toolbar-actions">
                     <label class="admin-page-size"><span>Per halaman</span>
@@ -249,6 +288,13 @@
                 <span>Menampilkan</span><strong>0</strong><span>dari</span><strong>0</strong><span>pegawai</span>
             @endif
         </p>
+        @if($employeeStatusLabel)
+            <div class="admin-filter-result-note" role="status">
+                <span class="admin-filter-result-dot" aria-hidden="true"></span>
+                <span>Filter aktif: <strong>{{ $employeeStatusLabel }}</strong> pada {{ $date->format('d/m/Y') }}.</span>
+                <a href="{{ $employeeAllUrl }}">Tampilkan semua</a>
+            </div>
+        @endif
         <div class="admin-directory-table-wrap">
             <table class="admin-directory-table">
                 <thead><tr><th>Pegawai</th><th>Masuk</th><th>Pulang</th><th>Status</th><th>Unit</th><th>Lokasi</th><th>Aksi</th></tr></thead>
@@ -261,7 +307,11 @@
                         $nameParts = preg_split('/\s+/', $employeeName, -1, PREG_SPLIT_NO_EMPTY);
                         $initials = collect($nameParts)->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode('');
                         $hasApprovedLeave = in_array($employeeId, $approvedLeaveEmployeeIds, true);
-                        $employeeFilter = $hasApprovedLeave ? 'leave' : ($row['arrival'] === 'late' ? 'late' : ($row['arrival'] === 'none' ? 'none' : 'ok'));
+                        $employeeFilter = $hasApprovedLeave
+                            ? 'leave'
+                            : ($row['status'] === 'off'
+                                ? 'off'
+                                : ($row['arrival'] === 'late' ? 'late' : ($row['arrival'] === 'none' ? 'none' : 'ok')));
                         $lateFrom = $date->copy()->setTimeFromTimeString($schedule['start'] ?? config('attendance.default_clock_in'));
                         $lateMinutes = $employeeFilter === 'late' && $row['check_in']?->logged_at ? $lateFrom->diffInMinutes($row['check_in']->logged_at) : 0;
                     @endphp
@@ -274,6 +324,8 @@
                                 <span class="admin-directory-status admin-directory-status-leave">Izin</span>
                             @elseif($employeeFilter === 'late')
                                 <span class="admin-directory-status admin-directory-status-late">{{ $formatLateDuration($lateMinutes) }}</span>
+                            @elseif($employeeFilter === 'off')
+                                <span class="admin-directory-status admin-directory-status-info">Hari libur</span>
                             @elseif($employeeFilter === 'none')
                                 <span class="admin-directory-status admin-directory-status-none">Belum absen</span>
                             @else
@@ -290,12 +342,20 @@
                         </div></td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="admin-directory-empty">Tidak ada pegawai yang cocok.</td></tr>
+                    <tr><td colspan="7" class="admin-directory-empty">
+                        @if($employeeStatusLabel)
+                            Tidak ada pegawai berstatus <strong>{{ $employeeStatusLabel }}</strong> pada tanggal {{ $date->format('d/m/Y') }}.
+                        @else
+                            Tidak ada pegawai yang cocok dengan pencarian atau kantor yang dipilih.
+                        @endif
+                    </td></tr>
                 @endforelse
                 </tbody>
             </table>
-            @if($employeeRows->hasPages())<div class="pagination admin-directory-pagination">{{ $employeeRows->links() }}</div>@endif
         </div>
+        @if($employeeRows->hasPages())
+            <div class="pagination admin-directory-pagination">{{ $employeeRows->links() }}</div>
+        @endif
     </article>
 </section>
 
@@ -313,7 +373,7 @@
             <small id="admin-reset-employee-id">—</small>
         </div>
         <div class="admin-reset-fields">
-            <label>Tanggal absensi<input type="date" name="attendance_date" id="admin-reset-attendance-date" value="{{ $date->toDateString() }}" required></label>
+            <label>Tanggal absensi<input type="hidden" name="attendance_date" value="{{ $date->toDateString() }}"><span class="ui-date-field"><input class="ui-date-input" type="text" id="admin-reset-attendance-date" value="{{ $date->format('d/m/Y') }}" data-date-display data-date-target="attendance_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal absensi" required><button class="ui-date-picker-button" type="button" data-date-open aria-label="Buka kalender tanggal absensi"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg></button><input class="ui-date-picker-native" type="date" value="{{ $date->toDateString() }}" data-date-picker data-date-target="attendance_date" tabindex="-1" aria-hidden="true"></span></label>
             <label>Data yang dihapus
                 <select name="action" required>
                     <option value="BOTH">Clock in dan clock out</option>
@@ -352,6 +412,13 @@
                 ['key' => 'CUTI', 'label' => 'Cuti', 'count' => $approvalCounts['CUTI'] ?? 0],
                 ['key' => 'DINAS_LUAR', 'label' => 'Dinas', 'count' => $approvalCounts['DINAS_LUAR'] ?? 0],
             ];
+            foreach (($approvalLeaveTypes ?? collect()) as $leaveType) {
+                $approvalTabs[] = [
+                    'key' => $leaveType->code,
+                    'label' => $leaveType->name,
+                    'count' => $approvalCounts[$leaveType->code] ?? 0,
+                ];
+            }
         @endphp
         <div class="admin-approval-toolbar">
             <div class="admin-directory-filter admin-approval-filter" role="tablist" aria-label="Kategori pengajuan">
@@ -374,7 +441,7 @@
             @endphp
             <div class="admin-approval-row">
                 <span class="admin-avatar" aria-hidden="true">{{ strtoupper($approvalInitials ?: '—') }}</span>
-                <div class="admin-approval-copy"><b>{{ $approvalName }} · {{ $approvalType }}</b><span>{{ $item->attendance_date?->locale('id')->translatedFormat('d M Y') }} · {{ $approvalReason }}</span></div>
+                <div class="admin-approval-copy"><b>{{ $approvalName }} · {{ $approvalType }}</b><span>{{ $item->attendance_date?->locale('id')->translatedFormat('d M Y') }} · {{ $approvalReason }}</span>@if($item->attachment_path)<a class="admin-approval-attachment" href="{{ route('admin.requests.attachment', $item) }}">Lihat lampiran</a>@endif</div>
                 <div class="admin-approval-actions">
                     <button class="admin-approval-reject" type="button" data-open-reject-request data-reject-url="{{ route('admin.requests.reject', $item) }}" data-request-name="{{ $approvalName }}" data-request-type="{{ $approvalType }}" data-request-date="{{ $item->attendance_date?->format('d/m/Y') }}" aria-label="Tolak {{ $approvalType }} {{ $approvalName }}">×</button>
                     <form method="post" action="{{ route('admin.requests.approve', $item) }}">@csrf<button class="admin-approval-approve" type="submit">Setujui</button></form>
@@ -415,6 +482,28 @@
 
 <script>
 (() => {
+    const radiusToggleForm = document.querySelector('[data-radius-toggle-form]');
+    const radiusStatus = radiusToggleForm?.querySelector('[data-radius-status]');
+    const radiusStatusLabel = radiusToggleForm?.querySelector('[data-radius-status-label]');
+    const radiusAction = radiusToggleForm?.querySelector('[data-radius-action]');
+    const radiusActionLabel = radiusToggleForm?.querySelector('[data-radius-action-label]');
+    const radiusTargetInput = radiusToggleForm?.querySelector('input[name="enabled"]');
+    radiusToggleForm?.addEventListener('submit', (event) => {
+        if (!radiusStatus || !radiusAction || !radiusTargetInput || radiusToggleForm.dataset.submitting === '1') return;
+        event.preventDefault();
+        radiusToggleForm.dataset.submitting = '1';
+        const nextEnabled = radiusTargetInput.value === '1';
+        radiusStatus.classList.toggle('is-on', nextEnabled);
+        radiusStatus.classList.toggle('is-off', !nextEnabled);
+        if (radiusStatusLabel) radiusStatusLabel.textContent = nextEnabled ? 'Radius aktif' : 'Radius nonaktif';
+        if (radiusActionLabel) radiusActionLabel.textContent = nextEnabled ? 'Nonaktifkan' : 'Aktifkan radius';
+        radiusAction.setAttribute('aria-label', nextEnabled ? 'Nonaktifkan radius kantor' : 'Aktifkan radius kantor');
+        radiusAction.disabled = true;
+        const submit = () => HTMLFormElement.prototype.submit.call(radiusToggleForm);
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) submit();
+        else window.setTimeout(submit, 220);
+    });
+
     const officeCombobox = document.querySelector('[data-office-combobox]');
     const officeInput = officeCombobox?.querySelector('.admin-directory-office-search');
     const officeMenu = officeCombobox?.querySelector('[data-office-combobox-menu]');

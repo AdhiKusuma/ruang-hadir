@@ -7,6 +7,7 @@ use App\Models\AttendanceRequest;
 use App\Models\GeofenceLog;
 use App\Models\ImportBatch;
 use App\Models\Office;
+use App\Models\PinResetRequest;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\SpreadsheetImportService;
@@ -20,6 +21,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ImportController extends Controller
 {
+    private const DATASETS = 'employees,offices,branch_map,attendance,geofence_logs,attendance_requests,pin_reset_requests,admins,settings';
+
     public function create(): View
     {
         return view('imports.create', [
@@ -30,7 +33,7 @@ class ImportController extends Controller
     public function store(Request $request, SpreadsheetImportService $importer): RedirectResponse
     {
         $validated = $request->validate([
-            'dataset' => ['required', 'in:employees,offices,branch_map,attendance,geofence_logs,attendance_requests,pin_reset_requests,admins,settings'],
+            'dataset' => ['required', 'in:'.self::DATASETS],
             'sheet_name' => ['nullable', 'string', 'max:100'],
             'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:51200'],
         ]);
@@ -49,13 +52,13 @@ class ImportController extends Controller
     public function export(Request $request): StreamedResponse
     {
         $validated = $request->validate([
-            'dataset' => ['required', 'in:offices,attendance,attendance_requests'],
+            'dataset' => ['required', 'in:'.self::DATASETS],
             'date' => ['nullable', 'date'],
         ]);
 
         $dataset = $validated['dataset'];
         $date = $validated['date'] ?? null;
-        $filename = 'ruang-hadir-' . $dataset . '-' . now(config('attendance.timezone'))->format('Ymd-His') . '.csv';
+        $filename = 'ruang-hadir-'.$dataset.'-'.now(config('attendance.timezone'))->format('Ymd-His').'.csv';
 
         return response()->streamDownload(function () use ($dataset, $date): void {
             $handle = fopen('php://output', 'wb');
@@ -68,6 +71,8 @@ class ImportController extends Controller
                 'attendance' => $this->exportAttendance($handle, $date),
                 'geofence_logs' => $this->exportGeofenceLogs($handle, $date),
                 'attendance_requests' => $this->exportAttendanceRequests($handle, $date),
+                'pin_reset_requests' => $this->exportPinResetRequests($handle, $date),
+                'admins' => $this->exportAdmins($handle),
                 'settings' => $this->exportSettings($handle),
             };
 
@@ -80,12 +85,12 @@ class ImportController extends Controller
     public function template(Request $request): StreamedResponse
     {
         $dataset = $request->validate([
-            'dataset' => ['required', 'in:offices,attendance,attendance_requests'],
+            'dataset' => ['required', 'in:'.self::DATASETS],
         ])['dataset'];
-        $filename = 'template-import-' . $dataset . '.xlsx';
+        $filename = 'template-import-'.$dataset.'.xlsx';
 
         return response()->streamDownload(function () use ($dataset): void {
-            $workbook = new Spreadsheet();
+            $workbook = new Spreadsheet;
             $importSheet = $workbook->getActiveSheet();
             $importSheet->setTitle('Import');
             $this->fillTemplateSheet($importSheet, $this->templateHeaders($dataset));
@@ -106,7 +111,7 @@ class ImportController extends Controller
     {
         $this->csv($handle, ['employee_id', 'name', 'department', 'branch', 'role', 'active']);
 
-        foreach (User::query()->select(['employee_id', 'name', 'department', 'branch', 'role', 'active'])->orderBy('name')->cursor() as $user) {
+        foreach (User::query()->where('role', 'employee')->select(['employee_id', 'name', 'department', 'branch', 'role', 'active'])->orderBy('name')->cursor() as $user) {
             $this->csv($handle, [$user->employee_id, $user->name, $user->department, $user->branch, $user->role, $user->active ? 1 : 0]);
         }
     }
@@ -164,12 +169,49 @@ class ImportController extends Controller
             ->each(fn (AttendanceRequest $row) => $this->csv($handle, [$row->request_id, $row->submitted_at?->format('Y-m-d H:i:s'), $row->attendance_date?->format('Y-m-d'), $row->employee_id, $row->employee_name, $row->department, $row->request_type, $row->correction_action, $row->correction_time_in, $row->correction_time_out, $row->reason, $row->attachment_path, $row->status, $row->admin_note, $row->reviewed_at?->format('Y-m-d H:i:s'), $row->reviewed_by]));
     }
 
+    private function exportPinResetRequests($handle, ?string $date): void
+    {
+        $this->csv($handle, $this->templateHeaders('pin_reset_requests'));
+
+        PinResetRequest::query()
+            ->when($date, fn ($query) => $query->whereDate('created_at_source', $date))
+            ->orderBy('created_at_source')
+            ->cursor()
+            ->each(fn (PinResetRequest $row) => $this->csv($handle, [
+                $row->request_id,
+                $row->created_at_source?->format('Y-m-d H:i:s'),
+                $row->employee_id,
+                $row->employee_name,
+                $row->department,
+                $row->email,
+                $row->reason,
+                $row->status,
+                $row->admin_note,
+                $row->reviewed_at?->format('Y-m-d H:i:s'),
+                $row->reviewed_by,
+                $row->attachment_name,
+                $row->attachment_url,
+                $row->attachment_file_id,
+                $row->notification_status,
+            ]));
+    }
+
+    private function exportAdmins($handle): void
+    {
+        $this->csv($handle, $this->templateHeaders('admins'));
+
+        User::query()
+            ->where('role', 'admin')
+            ->orderBy('name')
+            ->cursor()
+            ->each(fn (User $user) => $this->csv($handle, [$user->employee_id, $user->name, $user->active ? 1 : 0]));
+    }
+
     private function exportSettings($handle): void
     {
         $this->csv($handle, ['key', 'value']);
 
         Setting::query()
-            ->whereIn('key', ['geofence_enabled', 'default_radius_m'])
             ->orderBy('key')
             ->cursor()
             ->each(fn (Setting $setting) => $this->csv($handle, [$setting->key, $setting->value]));
@@ -185,30 +227,42 @@ class ImportController extends Controller
     private function templateHeaders(string $dataset): array
     {
         return match ($dataset) {
+            'employees' => ['employee_id', 'name', 'department', 'branch', 'role', 'active', 'pin'],
             'offices' => ['Nama kantor', 'Jenis kantor', 'Kode cabang', 'Nama cabang', 'Latitude kantor', 'Longitude kantor', 'Radius (meter)', 'Aktif'],
+            'branch_map' => ['employee_id', 'name', 'branch'],
             'attendance' => ['Tanggal absensi', 'Jam tercatat', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Aksi absensi', 'Catatan', 'Latitude', 'Longitude', 'Akurasi (m)', 'Sumber', 'User agent', 'Status absensi', 'ID kantor', 'Nama kantor', 'Jarak (m)', 'Status radius', 'Skor wajah (%)', 'Waktu verifikasi wajah', 'Versi model wajah'],
+            'geofence_logs' => ['logged_at', 'employee_id', 'employee_name', 'department', 'branch', 'expected_action', 'latitude', 'longitude', 'accuracy_m', 'office_id', 'office_name', 'distance_m', 'radius_m', 'status', 'source', 'user_agent'],
             'attendance_requests' => ['ID pengajuan', 'Diajukan pada', 'Tanggal absensi', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Jenis pengajuan', 'Bagian koreksi', 'Jam clock in', 'Jam clock out', 'Alasan', 'Lampiran', 'Status', 'Catatan admin', 'Ditinjau pada', 'Ditinjau oleh'],
+            'pin_reset_requests' => ['request_id', 'created_at', 'employee_id', 'employee_name', 'department', 'email', 'reason', 'status', 'admin_note', 'reviewed_at', 'reviewed_by', 'attachment_name', 'attachment_url', 'attachment_file_id', 'notification_status'],
+            'admins' => ['admin_id', 'name', 'active', 'pin'],
+            'settings' => ['key', 'value'],
         };
     }
 
     private function templateExamples(string $dataset): array
     {
         return match ($dataset) {
+            'employees' => [['EMP-001', 'Contoh Pegawai', 'Keuangan', 'Kantor Pusat', 'employee', 1, '1234']],
             'offices' => [[
                 'Kantor Contoh', 'Kantor Pusat', 'PUSAT', 'Kantor Pusat',
                 '-6.2000000', '106.8166667', 100, 1,
             ]],
+            'branch_map' => [['EMP-001', 'Contoh Pegawai', 'Kantor Pusat']],
             'attendance' => [[
                 '2026-12-03', '2026-12-03 07:45:00', 'EMP-001', 'Contoh Pegawai',
                 'Keuangan', 'CHECK_IN', 'Contoh absensi', '-6.2000000', '106.8166667',
                 10, 'WEB', 'Mozilla/5.0', 'ON_TIME', 1, 'Kantor Contoh', 10,
                 'WITHIN_RADIUS', 87.5, '2026-12-03 07:45:03', 'vladmandic-face-api-tiny-1.7.15',
             ]],
+            'geofence_logs' => [['2026-12-03 07:45:00', 'EMP-001', 'Contoh Pegawai', 'Keuangan', 'Kantor Pusat', 'CHECK_IN', '-6.2000000', '106.8166667', 10, 1, 'Kantor Contoh', 10, 100, 'WITHIN_RADIUS', 'WEB', 'Mozilla/5.0']],
             'attendance_requests' => [[
                 'REQ-CONTOH-001', '2026-12-03 08:00:00', '2026-12-03', 'EMP-001',
                 'Contoh Pegawai', 'Keuangan', 'IZIN', '', '', '',
                 'Contoh alasan pengajuan', 'contoh.pdf', 'PENDING', '', '', '',
             ]],
+            'pin_reset_requests' => [['PIN-001', '2026-12-03 08:00:00', 'EMP-001', 'Contoh Pegawai', 'Keuangan', 'pegawai@example.test', 'Lupa PIN', 'PENDING', '', '', '', '', '', '', '']],
+            'admins' => [['ADMIN-002', 'Admin Contoh', 1, '1234']],
+            'settings' => [['geofence_enabled', 'true']],
         };
     }
 
@@ -219,10 +273,10 @@ class ImportController extends Controller
         $lastRow = max(1, $sheet->getHighestRow());
 
         $sheet->freezePane('A2');
-        $sheet->setAutoFilter('A1:' . $lastColumn . $lastRow);
+        $sheet->setAutoFilter('A1:'.$lastColumn.$lastRow);
         $sheet->getDefaultColumnDimension()->setWidth(20);
-        $sheet->getStyle('A1:' . $lastColumn . '1')->getFont()->setBold(true);
-        $sheet->getStyle('A1:' . $lastColumn . $lastRow)->getAlignment()->setVertical('center')->setWrapText(true);
+        $sheet->getStyle('A1:'.$lastColumn.'1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:'.$lastColumn.$lastRow)->getAlignment()->setVertical('center')->setWrapText(true);
         $sheet->getRowDimension(1)->setRowHeight(30);
     }
 }

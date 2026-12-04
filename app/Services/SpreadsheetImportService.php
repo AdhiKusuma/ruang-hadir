@@ -8,17 +8,16 @@ use App\Models\ImportBatch;
 use App\Models\Office;
 use App\Models\PinResetRequest;
 use App\Models\Setting;
-use App\Services\AttendanceFactService;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\Csv;
 use PhpOffice\PhpSpreadsheet\Reader\IReader;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
-use PhpOffice\PhpSpreadsheet\Reader\Csv;
 
 class SpreadsheetImportService
 {
@@ -28,9 +27,7 @@ class SpreadsheetImportService
     public function __construct(
         private readonly AttendanceService $attendance,
         private readonly AttendanceFactService $facts,
-    )
-    {
-    }
+    ) {}
 
     public function import(string $path, string $filename, string $dataset, User $actor, ?string $sheetName = null): ImportBatch
     {
@@ -52,7 +49,7 @@ class SpreadsheetImportService
             $rows = $sheet->toArray('', true, true, false);
             $headerIndex = $this->findHeaderIndex($rows, $dataset);
             $headers = $this->canonicalHeaders($this->headers($rows[$headerIndex] ?? []), $dataset);
-            if ($dataset === 'attendance' && !in_array('employee_id', $headers, true)) {
+            if ($dataset === 'attendance' && ! in_array('employee_id', $headers, true)) {
                 // attendance_import_clean.txt dan export lama tertentu tidak
                 // memiliki baris header. Pertahankan urutan 13 kolom lama.
                 $headerIndex = -1;
@@ -66,7 +63,9 @@ class SpreadsheetImportService
 
             DB::transaction(function () use (&$stats, &$affectedDates, $rows, $headerIndex, $headers, $dataset) {
                 foreach (array_slice($rows, $headerIndex + 1) as $rowNumber => $row) {
-                    if ($this->isBlankRow($row)) continue;
+                    if ($this->isBlankRow($row)) {
+                        continue;
+                    }
                     if (++$stats['rows_read'] > config('attendance.max_import_rows')) {
                         throw new \RuntimeException('Jumlah baris melebihi batas import yang diizinkan.');
                     }
@@ -94,7 +93,7 @@ class SpreadsheetImportService
                         $stats[$result === 'inserted' ? 'rows_inserted' : ($result === 'updated' ? 'rows_updated' : 'rows_skipped')]++;
                     } catch (\Throwable $error) {
                         $stats['error_count']++;
-                        $stats['errors'][] = 'Baris ' . ($rowNumber + $headerIndex + 2) . ': ' . $error->getMessage();
+                        $stats['errors'][] = 'Baris '.($rowNumber + $headerIndex + 2).': '.$error->getMessage();
                     }
                 }
             });
@@ -122,11 +121,12 @@ class SpreadsheetImportService
     {
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         if (in_array($extension, ['csv', 'txt'], true)) {
-            $reader = new Csv();
+            $reader = new Csv;
             $reader->setDelimiter($extension === 'txt' ? "\t" : $this->detectCsvDelimiter($path));
             $reader->setEnclosure('"');
             $reader->setInputEncoding('UTF-8');
             $spreadsheet = $reader->load($path);
+
             return $spreadsheet->getActiveSheet();
         }
 
@@ -156,7 +156,9 @@ class SpreadsheetImportService
     private function detectCsvDelimiter(string $path): string
     {
         $sample = file_get_contents($path, false, null, 0, 16384);
-        if ($sample === false || $sample === '') return ',';
+        if ($sample === false || $sample === '') {
+            return ',';
+        }
 
         $firstLine = preg_split('/\r\n|\r|\n/', $sample, 2)[0] ?? $sample;
         $counts = [
@@ -194,7 +196,9 @@ class SpreadsheetImportService
         foreach (array_slice($rows, 0, 20) as $index => $row) {
             $headers = $this->canonicalHeaders($this->headers($row), $dataset);
             $matches = count(array_intersect($needles, $headers));
-            if ($matches >= 2) return $index;
+            if ($matches >= 2) {
+                return $index;
+            }
         }
 
         return 0;
@@ -206,6 +210,7 @@ class SpreadsheetImportService
             $value = ltrim((string) $value, "\xEF\xBB\xBF");
             $value = strtolower(trim($value));
             $value = preg_replace('/[^a-z0-9]+/', '_', $value);
+
             return trim($value, '_');
         }, array_values($row));
     }
@@ -274,7 +279,7 @@ class SpreadsheetImportService
     }
 
     /**
-     * Header contract for the three datasets exposed in the admin UI.
+     * Header contract for every dataset exposed in the admin UI.
      * The names here are the canonical database/import names, while friendly
      * Indonesian headers are translated by canonicalHeaders() first.
      *
@@ -283,6 +288,10 @@ class SpreadsheetImportService
     private function importHeaderContract(string $dataset): array
     {
         return match ($dataset) {
+            'employees' => [
+                'required' => ['employee_id', 'name'],
+                'allowed' => ['employee_id', 'name', 'department', 'branch', 'role', 'active', 'pin'],
+            ],
             'offices' => [
                 'required' => ['office_name', 'office_latitude', 'office_longitude', 'radius_m'],
                 'allowed' => [
@@ -300,6 +309,19 @@ class SpreadsheetImportService
                     'face_model_version',
                 ],
             ],
+            'branch_map' => [
+                'required' => ['employee_id', 'name', 'branch'],
+                'allowed' => ['employee_id', 'name', 'branch'],
+            ],
+            'geofence_logs' => [
+                'required' => ['logged_at', 'employee_id', 'expected_action'],
+                'allowed' => [
+                    'logged_at', 'employee_id', 'employee_name', 'department', 'branch',
+                    'expected_action', 'action', 'latitude', 'longitude', 'accuracy_m',
+                    'office_id', 'office_name', 'distance_m', 'radius_m', 'status', 'source',
+                    'user_agent',
+                ],
+            ],
             'attendance_requests' => [
                 'required' => [
                     'request_id', 'submitted_at', 'attendance_date', 'employee_id',
@@ -313,6 +335,22 @@ class SpreadsheetImportService
                     'attachment_name', 'status', 'admin_note', 'reviewed_at', 'reviewed_by',
                 ],
             ],
+            'pin_reset_requests' => [
+                'required' => ['request_id', 'employee_id', 'status'],
+                'allowed' => [
+                    'request_id', 'created_at', 'employee_id', 'employee_name', 'department',
+                    'email', 'reason', 'status', 'admin_note', 'reviewed_at', 'reviewed_by',
+                    'attachment_name', 'attachment_url', 'attachment_file_id', 'notification_status',
+                ],
+            ],
+            'admins' => [
+                'required' => ['admin_id', 'name'],
+                'allowed' => ['admin_id', 'name', 'pin', 'active'],
+            ],
+            'settings' => [
+                'required' => ['key', 'value'],
+                'allowed' => ['key', 'value'],
+            ],
             default => ['required' => [], 'allowed' => []],
         };
     }
@@ -320,7 +358,9 @@ class SpreadsheetImportService
     private function validateImportHeaders(array $headers, string $dataset): void
     {
         $contract = $this->importHeaderContract($dataset);
-        if ($contract['allowed'] === []) return;
+        if ($contract['allowed'] === []) {
+            return;
+        }
 
         $headers = array_values(array_filter($headers, static fn (string $header): bool => $header !== ''));
         if ($headers === []) {
@@ -329,28 +369,91 @@ class SpreadsheetImportService
 
         $duplicates = array_keys(array_filter(array_count_values($headers), static fn (int $count): bool => $count > 1));
         if ($duplicates !== []) {
-            throw new \RuntimeException('Header duplikat: ' . implode(', ', $duplicates) . '.');
+            throw new \RuntimeException('Header duplikat: '.implode(', ', $duplicates).'.');
         }
 
         $missing = array_values(array_diff($contract['required'], $headers));
         if ($missing !== []) {
-            throw new \RuntimeException('Kolom wajib belum ada: ' . implode(', ', $missing) . '.');
+            throw new \RuntimeException('Kolom wajib belum ada: '.implode(', ', $missing).'.');
         }
 
         $unknown = array_values(array_diff($headers, $contract['allowed']));
         if ($unknown !== []) {
-            throw new \RuntimeException('Kolom tidak dikenali: ' . implode(', ', $unknown) . '.');
+            throw new \RuntimeException('Kolom tidak dikenali: '.implode(', ', $unknown).'.');
         }
     }
 
     private function validateImportRow(array &$data, string $dataset): void
     {
         match ($dataset) {
+            'employees' => $this->validateEmployeeRow($data),
             'offices' => $this->validateOfficeRow($data),
             'attendance' => $this->validateAttendanceRow($data),
+            'branch_map' => $this->validateBranchMapRow($data),
+            'geofence_logs' => $this->validateGeofenceLogRow($data),
             'attendance_requests' => $this->validateAttendanceRequestRow($data),
+            'pin_reset_requests' => $this->validatePinResetRequestRow($data),
+            'admins' => $this->validateAdminRow($data),
+            'settings' => $this->validateSettingRow($data),
             default => null,
         };
+    }
+
+    private function validateEmployeeRow(array $data): void
+    {
+        $this->textValue($data['employee_id'] ?? null, 'ID pegawai', 80, true);
+        $this->textValue($data['name'] ?? null, 'Nama pegawai', 255, true);
+        $this->textValue($data['department'] ?? null, 'Departemen', 255);
+        $this->textValue($data['branch'] ?? null, 'Cabang', 255);
+        $this->enumValue($data['role'] ?? null, 'Role', ['EMPLOYEE', 'ADMIN']);
+        $this->booleanInput($data['active'] ?? null, 'Aktif');
+        $this->textValue($data['pin'] ?? null, 'PIN', 128);
+    }
+
+    private function validateBranchMapRow(array $data): void
+    {
+        $this->textValue($data['employee_id'] ?? null, 'ID pegawai', 80, true);
+        $this->textValue($data['name'] ?? null, 'Nama pegawai', 255, true);
+        $this->textValue($data['branch'] ?? null, 'Cabang', 255, true);
+    }
+
+    private function validateGeofenceLogRow(array &$data): void
+    {
+        $this->dateTime($data['logged_at'] ?? null);
+        $this->textValue($data['employee_id'] ?? null, 'ID pegawai', 80, true);
+        $data['expected_action'] = $this->normalizeAction($data['expected_action'] ?? $data['action'] ?? '');
+        $this->numberValue($data['latitude'] ?? null, 'Latitude', -90, 90);
+        $this->numberValue($data['longitude'] ?? null, 'Longitude', -180, 180);
+        $this->numberValue($data['accuracy_m'] ?? null, 'Akurasi (m)', 0, 100000);
+        $this->numberValue($data['distance_m'] ?? null, 'Jarak (m)', 0, 100000000);
+        $this->integerValue($data['radius_m'] ?? null, 'Radius (meter)', 1, 100000, false);
+        $this->textValue($data['status'] ?? null, 'Status radius', 40);
+        $this->textValue($data['source'] ?? null, 'Sumber', 80);
+        $this->textValue($data['user_agent'] ?? null, 'User agent', 1000);
+    }
+
+    private function validatePinResetRequestRow(array $data): void
+    {
+        $this->textValue($data['request_id'] ?? null, 'ID pengajuan', 80, true);
+        $this->textValue($data['employee_id'] ?? null, 'ID pegawai', 80, true);
+        $this->textValue($data['employee_name'] ?? null, 'Nama pegawai', 255);
+        $this->dateTime($data['created_at'] ?? now());
+        $this->enumValue($data['status'] ?? null, 'Status', ['PENDING', 'APPROVED', 'REJECTED']);
+        $this->nullableDateTime($data['reviewed_at'] ?? null);
+    }
+
+    private function validateAdminRow(array $data): void
+    {
+        $this->textValue($data['admin_id'] ?? null, 'ID admin', 80, true);
+        $this->textValue($data['name'] ?? null, 'Nama admin', 255, true);
+        $this->textValue($data['pin'] ?? null, 'PIN', 128);
+        $this->booleanInput($data['active'] ?? null, 'Aktif');
+    }
+
+    private function validateSettingRow(array $data): void
+    {
+        $this->textValue($data['key'] ?? null, 'Key pengaturan', 255, true);
+        $this->textValue($data['value'] ?? null, 'Value pengaturan', 10000, true);
     }
 
     private function validateOfficeRow(array $data): void
@@ -409,13 +512,13 @@ class SpreadsheetImportService
         $this->timeValue($data['correction_time'] ?? null);
         $this->timeValue($data['correction_time_in'] ?? null);
         $this->timeValue($data['correction_time_out'] ?? null);
-        if ($data['correction_action'] === 'CHECK_IN' && !$this->hasValue($data['correction_time_in'] ?? null) && !$this->hasValue($data['correction_time'] ?? null)) {
+        if ($data['correction_action'] === 'CHECK_IN' && ! $this->hasValue($data['correction_time_in'] ?? null) && ! $this->hasValue($data['correction_time'] ?? null)) {
             throw new \RuntimeException('Jam clock in wajib diisi untuk koreksi CHECK_IN.');
         }
-        if ($data['correction_action'] === 'CHECK_OUT' && !$this->hasValue($data['correction_time_out'] ?? null) && !$this->hasValue($data['correction_time'] ?? null)) {
+        if ($data['correction_action'] === 'CHECK_OUT' && ! $this->hasValue($data['correction_time_out'] ?? null) && ! $this->hasValue($data['correction_time'] ?? null)) {
             throw new \RuntimeException('Jam clock out wajib diisi untuk koreksi CHECK_OUT.');
         }
-        if ($data['correction_action'] === 'BOTH' && ((!$this->hasValue($data['correction_time_in'] ?? null) && !$this->hasValue($data['correction_time'] ?? null)) || (!$this->hasValue($data['correction_time_out'] ?? null) && !$this->hasValue($data['correction_time'] ?? null)))) {
+        if ($data['correction_action'] === 'BOTH' && ((! $this->hasValue($data['correction_time_in'] ?? null) && ! $this->hasValue($data['correction_time'] ?? null)) || (! $this->hasValue($data['correction_time_out'] ?? null) && ! $this->hasValue($data['correction_time'] ?? null)))) {
             throw new \RuntimeException('Jam clock in dan clock out wajib diisi untuk koreksi BOTH.');
         }
 
@@ -424,7 +527,9 @@ class SpreadsheetImportService
         $data['status'] = $this->normalizeRequestStatus($data['status'] ?? 'PENDING');
         $this->textValue($data['admin_note'] ?? null, 'Catatan admin', 2000);
         $this->nullableDateTime($data['reviewed_at'] ?? null);
-        if ($this->hasValue($data['reviewed_by'] ?? null)) $this->reviewerId($data['reviewed_by']);
+        if ($this->hasValue($data['reviewed_by'] ?? null)) {
+            $this->reviewerId($data['reviewed_by']);
+        }
     }
 
     private function validateOfficeReference(array $data): void
@@ -433,7 +538,7 @@ class SpreadsheetImportService
         if ($this->hasValue($officeId)) {
             $this->integerValue($officeId, 'ID kantor', 1, PHP_INT_MAX, true);
             $office = Office::query()->find((int) $officeId);
-            if (!$office) {
+            if (! $office) {
                 throw new \RuntimeException('ID kantor tidak ditemukan di tabel offices.');
             }
 
@@ -444,68 +549,89 @@ class SpreadsheetImportService
         }
 
         $officeName = trim((string) ($data['office_name'] ?? ''));
-        if ($officeName !== '' && !Office::query()->where('office_name', $officeName)->exists()) {
-            throw new \RuntimeException('Nama kantor tidak ditemukan di tabel offices: ' . $officeName . '.');
+        if ($officeName !== '' && ! Office::query()->where('office_name', $officeName)->exists()) {
+            throw new \RuntimeException('Nama kantor tidak ditemukan di tabel offices: '.$officeName.'.');
         }
     }
 
     private function textValue($value, string $label, int $maxLength, bool $required = false): void
     {
-        if ($value !== null && !is_scalar($value)) throw new \RuntimeException($label . ' harus berupa teks.');
+        if ($value !== null && ! is_scalar($value)) {
+            throw new \RuntimeException($label.' harus berupa teks.');
+        }
         if ($value === null || trim((string) $value) === '') {
-            if ($required) throw new \RuntimeException($label . ' wajib diisi.');
+            if ($required) {
+                throw new \RuntimeException($label.' wajib diisi.');
+            }
+
             return;
         }
         if (mb_strlen(trim((string) $value)) > $maxLength) {
-            throw new \RuntimeException($label . ' maksimal ' . $maxLength . ' karakter.');
+            throw new \RuntimeException($label.' maksimal '.$maxLength.' karakter.');
         }
     }
 
     private function numberValue($value, string $label, float $min, float $max): ?float
     {
-        if (!$this->hasValue($value)) return null;
+        if (! $this->hasValue($value)) {
+            return null;
+        }
         $number = $this->number($value);
         if ($number === null || $number < $min || $number > $max) {
-            throw new \RuntimeException($label . ' harus berupa angka antara ' . $min . ' dan ' . $max . '.');
+            throw new \RuntimeException($label.' harus berupa angka antara '.$min.' dan '.$max.'.');
         }
+
         return $number;
     }
 
     private function integerValue($value, string $label, int $min, int $max, bool $required = false): ?int
     {
-        if (!$this->hasValue($value)) {
-            if ($required) throw new \RuntimeException($label . ' wajib diisi.');
+        if (! $this->hasValue($value)) {
+            if ($required) {
+                throw new \RuntimeException($label.' wajib diisi.');
+            }
+
             return null;
         }
         $number = $this->number($value);
         if ($number === null || $number < $min || $number > $max || fmod($number, 1.0) !== 0.0) {
-            throw new \RuntimeException($label . ' harus berupa bilangan bulat antara ' . $min . ' dan ' . $max . '.');
+            throw new \RuntimeException($label.' harus berupa bilangan bulat antara '.$min.' dan '.$max.'.');
         }
+
         return (int) $number;
     }
 
     private function enumValue($value, string $label, array $allowed): void
     {
-        if (!$this->hasValue($value)) return;
+        if (! $this->hasValue($value)) {
+            return;
+        }
         $normalized = strtoupper(trim((string) $value));
-        if (!in_array($normalized, $allowed, true)) {
-            throw new \RuntimeException($label . ' tidak valid. Pilihan: ' . implode(', ', $allowed) . '.');
+        if (! in_array($normalized, $allowed, true)) {
+            throw new \RuntimeException($label.' tidak valid. Pilihan: '.implode(', ', $allowed).'.');
         }
     }
 
     private function booleanInput($value, string $label): void
     {
-        if (!$this->hasValue($value)) return;
-        if (is_bool($value)) return;
+        if (! $this->hasValue($value)) {
+            return;
+        }
+        if (is_bool($value)) {
+            return;
+        }
         $normalized = strtolower(trim((string) $value));
-        if (!in_array($normalized, ['1', '0', 'true', 'false', 'yes', 'no', 'ya', 'tidak', 'aktif', 'nonaktif', 'active', 'inactive'], true)) {
-            throw new \RuntimeException($label . ' harus berupa 1/0, true/false, ya/tidak, atau aktif/nonaktif.');
+        if (! in_array($normalized, ['1', '0', 'true', 'false', 'yes', 'no', 'ya', 'tidak', 'aktif', 'nonaktif', 'active', 'inactive'], true)) {
+            throw new \RuntimeException($label.' harus berupa 1/0, true/false, ya/tidak, atau aktif/nonaktif.');
         }
     }
 
     private function hasValue($value): bool
     {
-        if (is_bool($value)) return true;
+        if (is_bool($value)) {
+            return true;
+        }
+
         return $value !== null && trim((string) $value) !== '';
     }
 
@@ -513,7 +639,9 @@ class SpreadsheetImportService
     {
         $data = [];
         foreach ($headers as $index => $header) {
-            if ($header !== '') $data[$header] = $row[$index] ?? null;
+            if ($header !== '') {
+                $data[$header] = $row[$index] ?? null;
+            }
         }
 
         return $data;
@@ -523,27 +651,36 @@ class SpreadsheetImportService
     {
         $employeeId = trim((string) ($data['employee_id'] ?? $data['id'] ?? ''));
         $name = trim((string) ($data['name'] ?? $data['employee_name'] ?? ''));
-        if ($employeeId === '' || $name === '') throw new \RuntimeException('employee_id dan name wajib diisi.');
+        if ($employeeId === '' || $name === '') {
+            throw new \RuntimeException('employee_id dan name wajib diisi.');
+        }
 
         $user = User::firstOrNew(['employee_id' => $employeeId]);
         $user->name = $name;
         $user->department = trim((string) ($data['department'] ?? '')) ?: $user->department;
         $user->branch = trim((string) ($data['branch'] ?? $data['office_name'] ?? '')) ?: $user->branch;
-        $user->role = $user->role ?: 'employee';
+        $role = strtolower(trim((string) ($data['role'] ?? '')));
+        if ($role !== '' && ! in_array($role, ['employee', 'admin'], true)) {
+            throw new \RuntimeException('Role pegawai tidak valid.');
+        }
+        $user->role = $role ?: ($user->role ?: 'employee');
         $user->active = $this->booleanValue($data['active'] ?? true);
         $pin = trim((string) ($data['pin'] ?? ''));
+        if ($user->role === 'admin' && ! $user->exists && $pin === '') {
+            throw new \RuntimeException('PIN wajib diisi untuk akun admin baru. Gunakan dataset Akun admin untuk mengelolanya.');
+        }
         if ($pin !== '' && str_starts_with(strtolower($pin), 'sha256$')) {
             $user->legacy_pin_hash = $pin;
-            if (!$user->exists || !$user->password) {
+            if (! $user->exists || ! $user->password) {
                 $user->password = $this->hashPin('__legacy_pin_import__');
             }
-        } elseif (!$user->exists && $pin === '') {
+        } elseif (! $user->exists && $pin === '') {
             $user->password = $this->hashPin(substr(preg_replace('/\D/', '', $employeeId), -4) ?: '0000');
         } elseif ($pin !== '') {
             $user->password = $this->hashPin($pin);
             $user->legacy_pin_hash = null;
         }
-        $created = !$user->exists;
+        $created = ! $user->exists;
         $user->save();
 
         return $created ? 'inserted' : 'updated';
@@ -568,11 +705,13 @@ class SpreadsheetImportService
     private function importOffice(array $data): string
     {
         $name = trim((string) ($data['office_name'] ?? $data['name'] ?? $data['branch'] ?? ''));
-        if ($name === '') throw new \RuntimeException('office_name wajib diisi.');
+        if ($name === '') {
+            throw new \RuntimeException('office_name wajib diisi.');
+        }
 
         $branchCode = trim((string) ($data['branch_code'] ?? $data['code'] ?? '')) ?: null;
         $office = Office::query()->where('office_name', $name)->when($branchCode, fn ($query) => $query->where('branch_code', $branchCode))->first();
-        $office ??= new Office();
+        $office ??= new Office;
         $office->branch_code = $branchCode;
         $office->branch_name = trim((string) ($data['branch_name'] ?? $data['branch'] ?? '')) ?: $office->branch_name;
         $office->office_type = trim((string) ($data['office_type'] ?? $data['type'] ?? '')) ?: $office->office_type;
@@ -581,7 +720,7 @@ class SpreadsheetImportService
         $office->longitude = $this->number($data['office_longitude'] ?? $data['longitude'] ?? null);
         $office->radius_m = (int) ($this->number($data['radius_m'] ?? null) ?: config('attendance.default_radius_m'));
         $office->active = $this->booleanValue($data['active'] ?? true);
-        $created = !$office->exists;
+        $created = ! $office->exists;
         $office->save();
 
         return $created ? 'inserted' : 'updated';
@@ -591,7 +730,9 @@ class SpreadsheetImportService
     {
         $employeeId = trim((string) ($data['employee_id'] ?? ''));
         $action = $this->normalizeAction($data['action'] ?? '');
-        if ($employeeId === '') throw new \RuntimeException('employee_id wajib diisi.');
+        if ($employeeId === '') {
+            throw new \RuntimeException('employee_id wajib diisi.');
+        }
 
         $loggedAt = $this->dateTime($data['logged_at'] ?? null);
         $attendanceDate = $this->dateTime($data['date_key'] ?? $data['attendance_date'] ?? $loggedAt)->toDateString();
@@ -624,7 +765,9 @@ class SpreadsheetImportService
     private function importGeofenceLog(array $data): string
     {
         $employeeId = trim((string) ($data['employee_id'] ?? ''));
-        if ($employeeId === '') throw new \RuntimeException('employee_id wajib diisi.');
+        if ($employeeId === '') {
+            throw new \RuntimeException('employee_id wajib diisi.');
+        }
 
         $loggedAt = $this->dateTime($data['logged_at'] ?? null);
         $action = $this->normalizeAction($data['action'] ?? $data['expected_action'] ?? '');
@@ -662,18 +805,22 @@ class SpreadsheetImportService
 
         if ($existing) {
             $existing->update($values);
+
             return 'updated';
         }
 
         GeofenceLog::create($values);
+
         return 'inserted';
     }
 
     private function importAttendanceRequest(array $data): string
     {
-        $requestId = trim((string) ($data['request_id'] ?? '')) ?: 'IMPORT-' . strtoupper(Str::random(20));
+        $requestId = trim((string) ($data['request_id'] ?? '')) ?: 'IMPORT-'.strtoupper(Str::random(20));
         $employeeId = trim((string) ($data['employee_id'] ?? ''));
-        if ($employeeId === '') throw new \RuntimeException('employee_id wajib diisi.');
+        if ($employeeId === '') {
+            throw new \RuntimeException('employee_id wajib diisi.');
+        }
 
         $attendanceDate = $this->dateTime($data['attendance_date'] ?? $data['date_key'] ?? null)->toDateString();
         $submittedAt = $this->dateTime($data['created_at'] ?? $data['submitted_at'] ?? $attendanceDate);
@@ -683,10 +830,18 @@ class SpreadsheetImportService
         $correctionTimeIn = $this->timeValue($data['correction_time_in'] ?? null);
         $correctionTimeOut = $this->timeValue($data['correction_time_out'] ?? null);
 
-        if ($correctionAction === 'CHECK_IN' && !$correctionTimeIn) $correctionTimeIn = $correctionTime;
-        if ($correctionAction === 'CHECK_OUT' && !$correctionTimeOut) $correctionTimeOut = $correctionTime;
-        if ($correctionAction === 'BOTH' && !$correctionTimeIn) $correctionTimeIn = $correctionTime;
-        if ($correctionAction === 'BOTH' && !$correctionTimeOut) $correctionTimeOut = $correctionTime;
+        if ($correctionAction === 'CHECK_IN' && ! $correctionTimeIn) {
+            $correctionTimeIn = $correctionTime;
+        }
+        if ($correctionAction === 'CHECK_OUT' && ! $correctionTimeOut) {
+            $correctionTimeOut = $correctionTime;
+        }
+        if ($correctionAction === 'BOTH' && ! $correctionTimeIn) {
+            $correctionTimeIn = $correctionTime;
+        }
+        if ($correctionAction === 'BOTH' && ! $correctionTimeOut) {
+            $correctionTimeOut = $correctionTime;
+        }
 
         $values = [
             'request_id' => $requestId,
@@ -710,17 +865,21 @@ class SpreadsheetImportService
         $existing = AttendanceRequest::where('request_id', $requestId)->first();
         if ($existing) {
             $existing->update($values);
+
             return 'updated';
         }
 
         AttendanceRequest::create($values);
+
         return 'inserted';
     }
 
     private function importPinResetRequest(array $data): string
     {
         $requestId = trim((string) ($data['request_id'] ?? ''));
-        if ($requestId === '') throw new \RuntimeException('request_id wajib diisi.');
+        if ($requestId === '') {
+            throw new \RuntimeException('request_id wajib diisi.');
+        }
 
         $values = [
             'request_id' => $requestId,
@@ -743,10 +902,12 @@ class SpreadsheetImportService
         $existing = PinResetRequest::where('request_id', $requestId)->first();
         if ($existing) {
             $existing->update($values);
+
             return 'updated';
         }
 
         PinResetRequest::create($values);
+
         return 'inserted';
     }
 
@@ -754,7 +915,9 @@ class SpreadsheetImportService
     {
         $adminId = trim((string) ($data['admin_id'] ?? $data['employee_id'] ?? ''));
         $name = trim((string) ($data['name'] ?? ''));
-        if ($adminId === '' || $name === '') throw new \RuntimeException('admin_id dan name wajib diisi.');
+        if ($adminId === '' || $name === '') {
+            throw new \RuntimeException('admin_id dan name wajib diisi.');
+        }
 
         $user = User::firstOrNew(['employee_id' => $adminId]);
         $user->name = $name;
@@ -762,44 +925,65 @@ class SpreadsheetImportService
         $user->branch = $user->branch ?: 'Kantor Pusat';
         $user->active = $this->booleanValue($data['active'] ?? true);
         $pin = trim((string) ($data['pin'] ?? ''));
+        if (! $user->exists && $pin === '') {
+            throw new \RuntimeException('PIN wajib diisi untuk akun admin baru.');
+        }
         if ($pin !== '' && str_starts_with(strtolower($pin), 'sha256$')) {
             $user->legacy_pin_hash = $pin;
-            if (!$user->exists || !$user->password) $user->password = $this->hashPin('__legacy_pin_import__');
+            if (! $user->exists || ! $user->password) {
+                $user->password = $this->hashPin('__legacy_pin_import__');
+            }
         } elseif ($pin !== '') {
             $user->password = $this->hashPin($pin);
             $user->legacy_pin_hash = null;
-        } elseif (!$user->exists) {
+        } elseif (! $user->exists) {
             $user->password = $this->hashPin('__legacy_admin_import__');
         }
 
-        $created = !$user->exists;
+        $created = ! $user->exists;
         $user->save();
+
         return $created ? 'inserted' : 'updated';
     }
 
     private function importSetting(array $data): string
     {
         $key = trim((string) ($data['key'] ?? ''));
-        if ($key === '') throw new \RuntimeException('key wajib diisi.');
+        if ($key === '') {
+            throw new \RuntimeException('key wajib diisi.');
+        }
 
         $setting = Setting::updateOrCreate(['key' => $key], ['value' => $data['value'] ?? null]);
+
         return $setting->wasRecentlyCreated ? 'inserted' : 'updated';
     }
 
     private function dateTime($value): Carbon
     {
-        if ($value instanceof \DateTimeInterface) return Carbon::instance($value)->setTimezone(config('attendance.timezone'));
-        if (is_numeric($value)) return Carbon::instance(ExcelDate::excelToDateTimeObject((float) $value))->setTimezone(config('attendance.timezone'));
+        if ($value instanceof \DateTimeInterface) {
+            return Carbon::instance($value)->setTimezone(config('attendance.timezone'));
+        }
+        if (is_numeric($value)) {
+            return Carbon::instance(ExcelDate::excelToDateTimeObject((float) $value))->setTimezone(config('attendance.timezone'));
+        }
         $value = trim((string) $value);
-        if ($value === '') throw new \RuntimeException('Tanggal/jam wajib diisi.');
+        if ($value === '') {
+            throw new \RuntimeException('Tanggal/jam wajib diisi.');
+        }
+
         return Carbon::parse($value, config('attendance.timezone'));
     }
 
     private function number($value): ?float
     {
-        if ($value === null || trim((string) $value) === '') return null;
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
         $value = str_replace([' ', ','], ['', '.'], (string) $value);
-        if (!is_numeric($value)) throw new \RuntimeException('Nilai angka tidak valid: ' . $value . '.');
+        if (! is_numeric($value)) {
+            throw new \RuntimeException('Nilai angka tidak valid: '.$value.'.');
+        }
+
         return (float) $value;
     }
 
@@ -815,6 +999,7 @@ class SpreadsheetImportService
     private function normalizeCorrectionAction($value): ?string
     {
         $value = strtoupper(trim((string) $value));
+
         return match ($value) {
             'CHECK_IN', 'CLOCK_IN', 'KOREKSI CLOCK IN', 'MASUK' => 'CHECK_IN',
             'CHECK_OUT', 'CLOCK_OUT', 'KOREKSI CLOCK OUT', 'PULANG' => 'CHECK_OUT',
@@ -831,7 +1016,9 @@ class SpreadsheetImportService
             'SAKIT', 'IZIN' => 'SAKIT',
             'CUTI' => 'CUTI',
             'DINAS_LUAR', 'DINAS LUAR', 'DINAS' => 'DINAS_LUAR',
-            default => throw new \RuntimeException('Jenis pengajuan tidak valid. Pilihan: ATTENDANCE_ERROR, OVERNIGHT, SAKIT, CUTI, atau DINAS_LUAR.'),
+            'KLAIM', 'REIMBURSEMENT', 'REIMBURSE' => 'KLAIM',
+            'LEMBUR', 'OVERTIME' => 'LEMBUR',
+            default => throw new \RuntimeException('Jenis pengajuan tidak valid. Pilihan: ATTENDANCE_ERROR, OVERNIGHT, SAKIT, CUTI, DINAS_LUAR, KLAIM, atau LEMBUR.'),
         };
     }
 
@@ -847,7 +1034,9 @@ class SpreadsheetImportService
 
     private function timeValue($value): ?string
     {
-        if ($value === null || trim((string) $value) === '') return null;
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
         if (is_numeric($value) && (float) $value >= 0 && (float) $value < 1) {
             return Carbon::instance(ExcelDate::excelToDateTimeObject((float) $value))->format('H:i:s');
         }
@@ -861,22 +1050,30 @@ class SpreadsheetImportService
             }
         }
 
-        throw new \RuntimeException('Format jam tidak valid: ' . $value . '. Gunakan HH:MM atau HH:MM:SS.');
+        throw new \RuntimeException('Format jam tidak valid: '.$value.'. Gunakan HH:MM atau HH:MM:SS.');
     }
 
     private function nullableDateTime($value): ?Carbon
     {
-        if ($value === null || trim((string) $value) === '') return null;
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
+
         return $this->dateTime($value);
     }
 
     private function reviewerId($value): ?int
     {
         $value = trim((string) $value);
-        if ($value === '') return null;
+        if ($value === '') {
+            return null;
+        }
         if (ctype_digit($value)) {
             $id = User::query()->whereKey((int) $value)->value('id');
-            if (!$id) throw new \RuntimeException('Reviewer tidak ditemukan dengan ID: ' . $value . '.');
+            if (! $id) {
+                throw new \RuntimeException('Reviewer tidak ditemukan dengan ID: '.$value.'.');
+            }
+
             return (int) $id;
         }
 
@@ -884,7 +1081,10 @@ class SpreadsheetImportService
             ->where('employee_id', $value)
             ->orWhereRaw('LOWER(name) = ?', [mb_strtolower($value)])
             ->value('id');
-        if (!$id) throw new \RuntimeException('Reviewer tidak ditemukan: ' . $value . '.');
+        if (! $id) {
+            throw new \RuntimeException('Reviewer tidak ditemukan: '.$value.'.');
+        }
+
         return (int) $id;
     }
 
@@ -895,8 +1095,11 @@ class SpreadsheetImportService
 
     private function booleanValue($value): bool
     {
-        if (is_bool($value)) return $value;
-        return !in_array(strtolower(trim((string) $value)), ['0', 'false', 'no', 'nonaktif', 'inactive'], true);
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        return ! in_array(strtolower(trim((string) $value)), ['0', 'false', 'no', 'nonaktif', 'inactive'], true);
     }
 
     private function isBlankRow(array $row): bool
