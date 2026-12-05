@@ -4150,6 +4150,7 @@ html { scroll-padding-top: 76px; }
     }
     .admin-screen#admin-shell .admin-radius-status {
         gap: 7px;
+        padding-left: 10px;
         font-size: 13px;
     }
     .admin-screen#admin-shell .admin-radius-action {
