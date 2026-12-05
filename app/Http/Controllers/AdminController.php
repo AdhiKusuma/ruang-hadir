@@ -239,8 +239,10 @@ class AdminController extends Controller
     public function users(Request $request): View
     {
         $search = trim($request->string('search')->toString());
+        $role = $request->string('role')->toString();
+        $role = in_array($role, ['all', 'admin', 'employee'], true) ? $role : 'all';
         $users = User::query()
-            ->where('role', 'admin')
+            ->when($role !== 'all', fn ($query) => $query->where('role', $role))
             ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', '%'.$search.'%')->orWhere('employee_id', 'like', '%'.$search.'%');
             }))
@@ -252,6 +254,7 @@ class AdminController extends Controller
             'module' => 'users',
             'users' => $users,
             'search' => $search,
+            'role' => $role,
         ]);
     }
 
@@ -276,13 +279,15 @@ class AdminController extends Controller
 
     public function toggleUser(Request $request, User $user): RedirectResponse
     {
-        abort_unless($user->isAdmin(), 404);
+        abort_unless(in_array($user->role, ['admin', 'employee'], true), 404);
         if ($user->is($request->user())) {
             return back()->withErrors(['user' => 'Akun yang sedang digunakan tidak dapat dinonaktifkan.']);
         }
         $user->forceFill(['active' => ! $user->active])->save();
 
-        return back()->with('success', $user->active ? 'Akun admin diaktifkan.' : 'Akun admin dinonaktifkan.');
+        $label = $user->isAdmin() ? 'admin' : 'pegawai';
+
+        return back()->with('success', $user->active ? "Akun {$label} diaktifkan." : "Akun {$label} dinonaktifkan.");
     }
 
     public function updateUser(Request $request, User $user): RedirectResponse
@@ -318,11 +323,11 @@ class AdminController extends Controller
 
     public function resetUserPassword(Request $request, User $user): RedirectResponse
     {
-        abort_unless($user->isAdmin(), 404);
+        abort_unless(in_array($user->role, ['admin', 'employee'], true), 404);
         $validated = $request->validate(['pin' => ['required', 'string', 'min:4', 'max:128', 'confirmed']]);
         $user->forceFill(['password' => Hash::make($validated['pin'])])->save();
 
-        return back()->with('success', 'PIN akun admin berhasil diperbarui.');
+        return back()->with('success', 'PIN akun berhasil diperbarui.');
     }
 
     public function settings(): View

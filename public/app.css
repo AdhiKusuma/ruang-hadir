@@ -244,10 +244,17 @@
 .admin-users-card .admin-card-heading { align-items: center; }
 .admin-users-card .admin-card-heading h2 { margin-top: 5px; }
 .admin-users-card .admin-card-description { max-width: 720px; }
+.admin-user-filters { display: inline-flex; gap: 4px; margin-top: 18px; padding: 4px; border: 1px solid var(--admin-line, var(--line)); border-radius: 12px; background: var(--surface-soft); }
+.admin-user-filters a { padding: 8px 14px; border-radius: 9px; color: var(--admin-muted, var(--muted)); font-size: 12px; font-weight: 500; text-decoration: none; }
+.admin-user-filters a:hover { color: var(--admin-ink, var(--ink)); }
+.admin-user-filters a.is-active { color: var(--admin-ink, var(--ink)); background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .admin-users-add-button { display: inline-flex; align-items: center; gap: 7px; }
 .admin-users-add-button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .admin-users-table td:last-child { width: 1%; white-space: nowrap; }
 .admin-users-table .admin-management-actions { justify-content: flex-end; }
+.admin-user-role { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.admin-user-role.is-admin { color: var(--accent); background: var(--accent-soft); }
+.admin-user-role.is-employee { color: var(--muted-strong); background: var(--surface-soft); }
 .admin-user-dialog { width: min(560px, calc(100% - 32px)); }
 .admin-user-dialog .admin-reset-form { gap: 16px; }
 .admin-user-dialog label { display: grid; gap: 7px; color: var(--admin-muted); font-size: 12px; font-weight: 400; }
@@ -262,9 +269,10 @@
 .admin-icon-action:focus-visible { outline: 0; border-color: #aeb0b7; box-shadow: 0 0 0 3px rgba(29, 29, 31, .12); }
 .admin-icon-action.danger { color: var(--err); }
 .admin-icon-action.danger:hover { border-color: #f0c7c3; background: var(--err-soft); }
-.admin-users-table th:first-child { width: 28%; }
+.admin-users-table th:first-child { width: 32%; }
 .admin-users-table th:nth-child(2) { width: 16%; }
-.admin-users-table th:last-child { width: 56%; }
+.admin-users-table th:nth-child(3) { width: 16%; }
+.admin-users-table th:last-child { width: 36%; }
 .admin-setting-toggle { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border: 1px solid #e9e9ed; border-radius: 14px; background: var(--surface-soft); }
 .admin-setting-toggle input { margin-top: 2px !important; }
 .admin-setting-toggle span { display: grid; gap: 2px; }
@@ -385,6 +393,8 @@
     .admin-settings-save > * { width: 100%; }
     .admin-users-card .admin-card-heading { align-items: flex-start; flex-direction: column; }
     .admin-users-add-button { width: 100%; }
+    .admin-user-filters { width: 100%; }
+    .admin-user-filters a { flex: 1 1 0; text-align: center; }
     .admin-users-table { min-width: 0; }
     .admin-users-table thead { display: none; }
     .admin-users-table tbody { display: grid; }
@@ -394,7 +404,8 @@
     .admin-users-table td:last-child { width: auto; padding: 0; border: 0; }
     .admin-users-table td:nth-child(1) { grid-column: 1; }
     .admin-users-table td:nth-child(2) { grid-column: 2; align-self: start; }
-    .admin-users-table td:nth-child(3) { grid-column: 1 / -1; }
+    .admin-users-table td:nth-child(3) { grid-column: 2; align-self: start; }
+    .admin-users-table td:nth-child(4) { grid-column: 1 / -1; }
     .admin-users-table .admin-management-actions { justify-content: flex-start; }
     .admin-user-profile-fields,
     .admin-user-pin-fields { grid-template-columns: 1fr; }
@@ -492,10 +503,11 @@
 .admin-management-audit-logs .admin-management-table th:last-child,
 .admin-management-audit-logs .admin-management-table td:last-child { width: 140px; }
 .admin-management-table textarea { max-width: 100%; }
-.admin-users-table th:first-child { width: 35%; }
-.admin-users-table th:nth-child(2) { width: 18%; }
+.admin-users-table th:first-child { width: 32%; }
+.admin-users-table th:nth-child(2) { width: 16%; }
+.admin-users-table th:nth-child(3) { width: 16%; }
 .admin-users-table th:last-child,
-.admin-users-table td:last-child { width: 47%; }
+.admin-users-table td:last-child { width: 36%; }
 .admin-directory-table th:first-child { width: 27%; }
 .admin-directory-table th:nth-child(2) { width: 9%; }
 .admin-directory-table th:nth-child(3) { width: 9%; }

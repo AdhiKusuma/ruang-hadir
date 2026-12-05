@@ -386,4 +386,17 @@ class AttendanceScheduleTest extends TestCase
             'branch' => 'Cabang Uji',
         ]);
     }
+
+    public function test_user_management_can_filter_admin_and_employee_accounts(): void
+    {
+        $admin = User::factory()->create(['employee_id' => 'ADMIN-FILTER', 'role' => 'admin', 'name' => 'Admin Filter']);
+        $employee = User::factory()->create(['employee_id' => 'EMP-FILTER', 'role' => 'employee', 'name' => 'Pegawai Filter']);
+
+        $this->actingAs($admin)->get(route('admin.users', ['role' => 'admin']))
+            ->assertOk()->assertSee('ADMIN-FILTER')->assertDontSee('EMP-FILTER');
+        $this->actingAs($admin)->get(route('admin.users', ['role' => 'employee']))
+            ->assertOk()->assertSee('EMP-FILTER')->assertDontSee('ADMIN-FILTER');
+        $this->actingAs($admin)->get(route('admin.users', ['role' => 'all']))
+            ->assertOk()->assertSee('ADMIN-FILTER')->assertSee('EMP-FILTER');
+    }
 }
