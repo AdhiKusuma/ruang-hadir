@@ -141,9 +141,8 @@ class EmployeeController extends Controller
             ->where('source_id', $id)
             ->first();
 
-        if ($notification) {
-            $notification->markRead();
-        }
+        abort_unless($notification, 404);
+        $notification->markRead();
 
         $fragment = $kind === 'announcement' ? 'home' : 'requests';
 

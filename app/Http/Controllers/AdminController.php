@@ -622,6 +622,10 @@ class AdminController extends Controller
     public function deleteAnnouncement(Announcement $announcement): RedirectResponse
     {
         $announcement->update(['active' => false]);
+        \App\Models\Notification::query()
+            ->where('kind', 'announcement')
+            ->where('source_id', $announcement->id)
+            ->delete();
 
         return back()->with('success', 'Pengumuman dihapus dari tampilan pegawai.');
     }

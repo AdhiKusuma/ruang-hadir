@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Announcement;
 use App\Models\AttendanceRequest;
-use App\Models\NotificationRead;
+use App\Models\Notification;
 use App\Models\Office;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,18 +27,20 @@ class EmployeeNotificationTest extends TestCase
             'employee_id' => $employee->employee_id, 'employee_name' => $employee->name,
             'request_type' => 'CUTI', 'status' => 'REJECTED', 'admin_note' => 'Jadwal penuh', 'reviewed_at' => now(),
         ]);
+        Notification::deliver($employee->id, 'announcement', $announcement->id, 'Informasi Pusat', 'Pemberitahuan untuk Pusat');
+        Notification::deliver($employee->id, 'request', $review->id, 'Pengajuan Cuti ditolak', 'Pengajuan Cuti ditolak. Alasan: Jadwal penuh');
 
         $this->actingAs($employee)->get(route('employee.dashboard'))
-            ->assertOk()->assertSee('Informasi Pusat')->assertSee('Pengajuan ditolak')->assertSee('Jadwal penuh');
+            ->assertOk()->assertSee('Informasi Pusat')->assertSee('Pengajuan Cuti ditolak')->assertSee('Jadwal penuh');
         $this->actingAs($other)->get(route('employee.dashboard'))
-            ->assertOk()->assertDontSee('Informasi Pusat')->assertDontSee('Pengajuan ditolak');
+            ->assertOk()->assertDontSee('Informasi Pusat')->assertDontSee('Pengajuan Cuti ditolak');
         $this->actingAs($other)->post(route('employee.notifications.read', ['kind' => 'announcement', 'id' => $announcement->id]))->assertNotFound();
         $this->actingAs($other)->post(route('employee.notifications.read', ['kind' => 'request', 'id' => $review->id]))->assertNotFound();
 
         $this->actingAs($employee)->post(route('employee.notifications.read', ['kind' => 'announcement', 'id' => $announcement->id]))->assertRedirect(route('employee.dashboard').'#home');
-        $this->assertDatabaseHas('notification_reads', ['user_id' => $employee->id, 'kind' => 'announcement', 'source_id' => $announcement->id]);
+        $this->assertDatabaseHas('notifications', ['user_id' => $employee->id, 'kind' => 'announcement', 'source_id' => $announcement->id]);
         $this->actingAs($employee)->post(route('employee.notifications.read', ['kind' => 'request', 'id' => $review->id]))->assertRedirect(route('employee.dashboard').'#requests');
-        $this->assertSame(2, NotificationRead::query()->where('user_id', $employee->id)->count());
+        $this->assertSame(2, Notification::query()->where('user_id', $employee->id)->whereNotNull('read_at')->count());
 
         $this->actingAs($admin)->delete(route('admin.announcements.delete', $announcement))->assertRedirect();
         $this->assertDatabaseHas('announcements', ['id' => $announcement->id, 'active' => false]);
