@@ -24,8 +24,40 @@ class Office extends Model
         ];
     }
 
+    /**
+     * Return the compact office label used in the UI without changing the
+     * canonical value stored in the database.
+     *
+     * Older imports used "Kantor Cabang ...", while the current master data
+     * uses "Kc. ...". Both are intentionally accepted here so all screens
+     * render the same label without affecting matching, filtering, or joins.
+     */
+    public static function displayName(?string $name): string
+    {
+        $name = trim((string) $name);
+
+        if ($name === '') {
+            return '';
+        }
+
+        $name = preg_replace('/^kantor\s+cabang\b\s*/iu', 'KC. ', $name) ?: $name;
+        $name = preg_replace('/^kc\.\s*/iu', 'KC. ', $name) ?: $name;
+
+        return trim($name);
+    }
+
+    public function getDisplayNameAttribute(): string
+    {
+        return self::displayName($this->office_name);
+    }
+
     public function branchAccesses()
     {
         return $this->hasMany(BranchOfficeAccess::class);
+    }
+
+    public function employees()
+    {
+        return $this->belongsToMany(User::class, 'employee_office_accesses');
     }
 }

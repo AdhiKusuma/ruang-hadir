@@ -40,15 +40,21 @@
                             <input name="office_name" value="{{ old('office_name', $editingOffice?->office_name) }}" placeholder="Contoh: Kantor Pusat" required>
                         </label>
                         <label>Jenis kantor
-                            <input name="office_type" value="{{ old('office_type', $editingOffice?->office_type) }}" placeholder="Contoh: Kantor pusat">
+                            <select name="office_type" data-searchable aria-label="Jenis kantor">
+                                <option value="">Pilih jenis kantor</option>
+                                @foreach($officeTypes as $type)<option value="{{ $type }}" @selected(old('office_type', $editingOffice?->office_type) === $type)>{{ $type }}</option>@endforeach
+                            </select>
                         </label>
                     </div>
                     <div class="form-grid">
                         <label>Kode cabang
                             <input name="branch_code" value="{{ old('branch_code', $editingOffice?->branch_code) }}" placeholder="Contoh: PUSAT">
                         </label>
-                        <label>Nama cabang
-                            <input name="branch_name" value="{{ old('branch_name', $editingOffice?->branch_name) }}" placeholder="Contoh: Kantor Pusat">
+                        <label>Cabang induk
+                            <select name="branch_name" data-searchable aria-label="Cabang induk">
+                                <option value="">Tanpa cabang induk</option>
+                                @foreach($parentBranches as $branch)<option value="{{ $branch }}" @selected(old('branch_name', $editingOffice?->branch_name) === $branch)>{{ \App\Models\Office::displayName($branch) }}</option>@endforeach
+                            </select>
                         </label>
                     </div>
                 </div>
@@ -73,11 +79,19 @@
                         <label>Radius geofence
                             <div class="office-radius-input"><input name="radius_m" type="number" min="10" max="10000" value="{{ old('radius_m', $editingOffice?->radius_m ?? config('attendance.default_radius_m')) }}" required><span>meter</span></div>
                         </label>
-                        <label class="check-row office-active-row">
-                            <input name="active" type="checkbox" value="1" @checked(old('active', $editingOffice?->active ?? true))>
-                            <span>Jadikan kantor aktif untuk absensi</span>
-                        </label>
+                        <div class="office-active-field">
+                            <span class="office-active-label">Status kantor</span>
+                            <label class="check-row office-active-row">
+                                <input name="active" type="checkbox" value="1" @checked(old('active', $editingOffice?->active ?? true))>
+                                <span>Aktif untuk absensi</span>
+                            </label>
+                        </div>
                     </div>
+                </div>
+                <div class="office-map-preview">
+                    <div class="office-map-heading"><strong>Preview lokasi</strong><span id="office-map-radius">—</span></div>
+                    <div id="office-preview-map" class="office-preview-map" aria-label="Peta titik kantor dan radius absensi"></div>
+                    <p id="office-map-status" class="office-map-help" role="status">Memuat peta...</p>
                 </div>
                 <button class="button button-primary button-wide" type="submit">{{ $editingOffice ? 'Simpan perubahan' : 'Simpan kantor' }}</button>
             </form>
@@ -112,7 +126,7 @@
                     <tbody>
                     @forelse($offices as $office)
                         <tr>
-                            <td><strong>{{ $office->office_name }}</strong><small>{{ $office->branch_name ?: $office->branch_code ?: 'Cabang belum diisi' }}</small></td>
+                            <td><strong>{{ $office->display_name }}</strong><small>{{ $office->branch_name ? \App\Models\Office::displayName($office->branch_name) : ($office->branch_code ?: 'Cabang belum diisi') }}</small></td>
                             <td>
                                 @if($office->latitude !== null && $office->longitude !== null)
                                     <div class="office-data-with-icon">
@@ -138,7 +152,7 @@
                             </td>
                             <td><span class="status {{ $office->active ? 'status-ok' : 'status-rejected' }}">{{ $office->active ? 'Aktif' : 'Nonaktif' }}</span></td>
                             <td>
-                                <a class="button button-ghost office-edit-button" href="{{ route('admin.offices', ['edit' => $office->id, 'search' => request('search')]) }}" aria-label="Edit {{ $office->office_name }}" title="Edit kantor">
+                                <a class="button button-ghost office-edit-button" href="{{ route('admin.offices', ['edit' => $office->id, 'search' => request('search')]) }}" aria-label="Edit {{ $office->display_name }}" title="Edit kantor">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L18.8 8.7a2.1 2.1 0 0 0-3-3L4 16.5Z"/><path d="m14.5 7.5 2 2"/></svg>
                                 </a>
                             </td>
@@ -156,7 +170,48 @@
     </div>
 </section>
 
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
+(() => {
+    const officeSearchForm = document.querySelector('.admin-office-search');
+    const officeSearchInput = officeSearchForm?.querySelector('input[name="search"]');
+    let officeSearchTimer;
+    const officeSearchShouldRefocus = new URL(window.location.href).searchParams.get('office_focus') === '1';
+    const submitOfficeSearch = () => {
+        if (!officeSearchForm) return;
+        let focusMarker = officeSearchForm.querySelector('input[name="office_focus"]');
+        if (!focusMarker) {
+            focusMarker = document.createElement('input');
+            focusMarker.type = 'hidden';
+            focusMarker.name = 'office_focus';
+            officeSearchForm.appendChild(focusMarker);
+        }
+        focusMarker.value = '1';
+        officeSearchForm.requestSubmit();
+    };
+
+    if (officeSearchShouldRefocus && officeSearchInput) {
+        window.requestAnimationFrame(() => {
+            officeSearchInput.focus({ preventScroll: true });
+            officeSearchInput.setSelectionRange(officeSearchInput.value.length, officeSearchInput.value.length);
+            const cleanUrl = new URL(window.location.href);
+            cleanUrl.searchParams.delete('office_focus');
+            window.history.replaceState({}, '', cleanUrl);
+        });
+    }
+
+    officeSearchInput?.addEventListener('input', () => {
+        window.clearTimeout(officeSearchTimer);
+        officeSearchTimer = window.setTimeout(submitOfficeSearch, 400);
+    });
+    officeSearchInput?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        window.clearTimeout(officeSearchTimer);
+        submitOfficeSearch();
+    });
+
     const officeLocationButton = document.querySelector('#use-office-location');
     const officeLocationStatus = document.querySelector('#office-location-status');
     const officeDialog = document.querySelector('#office-dialog');
@@ -179,6 +234,7 @@
         navigator.geolocation.getCurrentPosition((position) => {
             document.querySelector('#office-latitude').value = position.coords.latitude.toFixed(7);
             document.querySelector('#office-longitude').value = position.coords.longitude.toFixed(7);
+            document.querySelector('#office-latitude').dispatchEvent(new Event('input', { bubbles: true }));
             officeLocationStatus.textContent = 'Koordinat terisi dari lokasi perangkat.';
             officeLocationButton.disabled = false;
             officeLocationButton.textContent = 'Gunakan lokasi perangkat';
@@ -188,5 +244,68 @@
             officeLocationButton.textContent = 'Gunakan lokasi perangkat';
         }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
     });
+    const latitude = document.querySelector('#office-latitude');
+    const longitude = document.querySelector('#office-longitude');
+    const radius = officeDialog?.querySelector('[name="radius_m"]');
+    const mapElement = document.querySelector('#office-preview-map');
+    const mapStatus = document.querySelector('#office-map-status');
+    const radiusLabel = document.querySelector('#office-map-radius');
+    let map, marker, circle;
+    const coordinates = () => {
+        if (!latitude.value.trim() || !longitude.value.trim()) return null;
+        const lat = Number(latitude.value), lng = Number(longitude.value);
+        return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
+    };
+    const updateMap = (fit = true) => {
+        if (!map) return;
+        const point = coordinates();
+        const meters = Number(radius.value);
+        const validRadius = Number.isFinite(meters) && meters >= 10 && meters <= 10000;
+        radiusLabel.textContent = validRadius ? `Radius ${meters.toLocaleString('id-ID')} meter` : 'Periksa radius';
+        if (!point) {
+            if (marker) map.removeLayer(marker);
+            if (circle) map.removeLayer(circle);
+            mapStatus.textContent = 'Klik peta untuk menentukan titik atau isi koordinat yang valid.';
+            return;
+        }
+        if (!marker) {
+            marker = L.marker(point, { draggable: true, title: 'Geser titik kantor', alt: 'Titik kantor' });
+            marker.on('drag', () => setCoordinates(marker.getLatLng(), false));
+        }
+        marker.setLatLng(point).addTo(map);
+        if (!circle) circle = L.circle(point, { color: '#168588', fillColor: '#168588', fillOpacity: .15, weight: 2, interactive: false });
+        if (validRadius) circle.setLatLng(point).setRadius(meters).addTo(map);
+        else map.removeLayer(circle);
+        if (fit) {
+            if (validRadius) map.fitBounds(circle.getBounds(), { padding: [30, 30], maxZoom: 18, animate: false });
+            else map.setView(point, 16);
+        }
+        mapStatus.textContent = 'Klik peta atau geser pin untuk mengubah titik. Simpan perubahan setelah lokasi sesuai.';
+    };
+    const setCoordinates = (point, fit = false) => {
+        latitude.value = point.lat.toFixed(7);
+        longitude.value = point.lng.toFixed(7);
+        updateMap(fit);
+    };
+    const showMap = () => {
+        if (!officeDialog?.open) return;
+        if (!window.L) {
+            mapStatus.textContent = 'Peta gagal dimuat. Periksa koneksi internet. Koordinat tetap dapat diisi manual.';
+            return;
+        }
+        if (!map) {
+            map = L.map(mapElement, { scrollWheelZoom: false }).setView([-6.9752, 110.4155], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+            }).on('tileerror', () => { mapStatus.textContent = 'Latar peta gagal dimuat. Periksa koneksi internet.'; }).addTo(map);
+            map.on('click', (event) => setCoordinates(event.latlng));
+        }
+        requestAnimationFrame(() => { map.invalidateSize(); updateMap(); });
+    };
+    [latitude, longitude, radius].forEach((input) => input?.addEventListener('input', () => updateMap()));
+    new MutationObserver(showMap).observe(officeDialog, { attributes: true, attributeFilter: ['open'] });
+    showMap();
+})();
 </script>
 @endsection

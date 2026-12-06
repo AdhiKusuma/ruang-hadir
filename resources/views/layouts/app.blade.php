@@ -81,7 +81,7 @@
                     @if(auth()->user()->isAdmin())
                         @php
                             $attendanceNavActive = request()->routeIs('admin.dashboard', 'admin.attendance', 'admin.approvals');
-                            $peopleNavActive = request()->routeIs('admin.employees', 'admin.assignments*', 'admin.reports', 'admin.offices*');
+                            $peopleNavActive = request()->routeIs('admin.employees', 'admin.offices*');
                             $adminNavActive = request()->routeIs('admin.imports.*', 'admin.audit-logs', 'admin.users*', 'admin.schedules', 'admin.holidays.*', 'admin.leave-types*', 'admin.documents*', 'admin.announcements.*', 'admin.claims', 'admin.overtime');
                         @endphp
                         <div class="admin-nav-group {{ $attendanceNavActive ? 'is-active' : '' }}" data-admin-nav-group>
@@ -96,8 +96,6 @@
                             <button class="admin-nav-group-toggle" type="button" aria-expanded="false" aria-haspopup="menu">Pegawai &amp; lokasi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>
                             <div class="admin-nav-group-menu" role="menu">
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.employees') ? 'is-active' : '' }}" href="{{ route('admin.employees') }}" role="menuitem"><span>Pegawai</span><small>Daftar dan status kehadiran</small></a>
-                                <a class="admin-nav-group-link {{ request()->routeIs('admin.assignments*') ? 'is-active' : '' }}" href="{{ route('admin.assignments') }}" role="menuitem"><span>Penempatan</span><small>Atur kantor acuan pegawai</small></a>
-                                <a class="admin-nav-group-link {{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}" role="menuitem"><span>Monitoring kantor</span><small>Pantau koordinat dan lokasi</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}" role="menuitem"><span>Kantor &amp; radius</span><small>Kelola titik dan radius absensi</small></a>
                             </div>
                         </div>
@@ -222,17 +220,9 @@
                             </button>
                         </div>
                         <nav aria-label="Menu admin lainnya">
-                            <a class="{{ request()->routeIs('admin.assignments*') ? 'is-active' : '' }}" href="{{ route('admin.assignments') }}">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a2.5 2.5 0 0 1 0 5M16 14a4.5 4.5 0 0 1 4.5 5"/></svg>
-                                <span><b>Penempatan</b><small>Atur kantor dan siapkan jabatan pegawai</small></span>
-                            </a>
                             <a class="{{ request()->routeIs('admin.attendance') ? 'is-active' : '' }}" href="{{ route('admin.attendance') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 19h15M9 16v-3M13 16V8M17 16v-6"/></svg>
                                 <span><b>Laporan kehadiran</b><small>Filter dan ekspor riwayat absensi</small></span>
-                            </a>
-                            <a class="{{ request()->routeIs('admin.reports') ? 'is-active' : '' }}" href="{{ route('admin.reports') }}">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 16v-3M12 16V8M16 16v-6"/></svg>
-                                <span><b>Monitoring kantor</b><small>Pantau koordinat dan status lokasi</small></span>
                             </a>
                             <a class="{{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
@@ -278,6 +268,18 @@
         <div class="guest-shell">
             @yield('content')
         </div>
+    @endif
+
+    @if(request()->is('admin*'))
+        <script>
+            // An admin page restored from the browser's Back/Forward Cache may
+            // contain data from a previous session. Revalidate it server-side.
+            window.addEventListener('pageshow', (event) => {
+                if (!event.persisted) return;
+                document.documentElement.style.visibility = 'hidden';
+                window.location.replace(window.location.href);
+            }, { once: true });
+        </script>
     @endif
 
     <script>
@@ -411,7 +413,9 @@
             const menu = control._selectMenu;
             if (!menu) return;
             menu.classList.add('is-portal');
-            document.body.appendChild(menu);
+            // Modal menus must stay in the dialog's top layer while floating
+            // outside the form grid, so opening them never stretches a row.
+            (control.closest('dialog') || document.body).appendChild(menu);
             menu.hidden = false;
             positionSelectMenu(control);
         };
@@ -455,6 +459,25 @@
                 });
             };
 
+            if (select.hasAttribute('data-searchable')) {
+                const search = document.createElement('input');
+                search.type = 'search';
+                search.className = 'select-search';
+                search.placeholder = 'Cari pilihan...';
+                search.setAttribute('aria-label', `Cari ${select.getAttribute('aria-label') || 'pilihan'}`);
+                search.addEventListener('click', (event) => event.stopPropagation());
+                search.addEventListener('input', () => {
+                    const query = search.value.trim().toLocaleLowerCase('id');
+                    menu.querySelectorAll('.select-option').forEach((item) => {
+                        item.hidden = !item.textContent.toLocaleLowerCase('id').includes(query);
+                    });
+                });
+                menu.appendChild(search);
+            }
+
+            const optionsList = document.createElement('div');
+            optionsList.className = 'select-options-list';
+            menu.appendChild(optionsList);
             Array.from(select.options).forEach((option) => {
                 const item = document.createElement('button');
                 item.type = 'button';
@@ -469,7 +492,7 @@
                     closeSelectMenus();
                     trigger.focus();
                 });
-                menu.appendChild(item);
+                optionsList.appendChild(item);
             });
 
             trigger.addEventListener('click', (event) => {
@@ -478,7 +501,13 @@
                 closeSelectMenus(control);
                 control.classList.toggle('is-open', open);
                 trigger.setAttribute('aria-expanded', String(open));
-                if (open) portalSelectMenu(control);
+                if (open) {
+                    const search = menu.querySelector('.select-search');
+                    if (search) { search.value = ''; menu.querySelectorAll('.select-option').forEach((item) => { item.hidden = false; }); }
+                    portalSelectMenu(control);
+                    optionsList.scrollTop = 0;
+                    search?.focus();
+                }
                 else restoreSelectMenu(control, menu);
             });
             trigger.addEventListener('keydown', (event) => {
@@ -509,6 +538,14 @@
         const dateDisplayInputs = [...document.querySelectorAll('[data-date-display]')];
         const dateDigits = (value) => String(value || '').replace(/\D/g, '').slice(0, 8);
         const formatDateDisplay = (input) => {
+            // Preserve day/month/year boundaries when a user edits one part.
+            if (input.value.includes('/')) {
+                const parts = input.value.trim().split('/');
+                if (parts.length === 3 && /^\d{1,2}$/.test(parts[0]) && /^\d{1,2}$/.test(parts[1]) && /^\d{4}$/.test(parts[2])) {
+                    input.value = `${parts[0].padStart(2, '0')}/${parts[1].padStart(2, '0')}/${parts[2]}`;
+                }
+                return;
+            }
             const digits = dateDigits(input.value);
             const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean);
             input.value = parts.join('/');
@@ -519,6 +556,7 @@
             return [...(form?.elements || [])].find((element) => element.type === 'hidden' && element.name === name);
         };
         const syncDateDisplay = (input) => {
+            if (input.disabled) return true;
             const target = findDateTarget(input);
             if (!target) return true;
             const value = input.value.trim();
@@ -551,7 +589,9 @@
         dateDisplayInputs.forEach((input) => {
             input.dataset.dateRequired = input.hasAttribute('required') ? 'true' : 'false';
             input.removeAttribute('required');
-            input.addEventListener('input', () => { formatDateDisplay(input); syncDateDisplay(input); });
+            // Let native text editing preserve the cursor and selection. Format
+            // only after editing, instead of moving digits across separators.
+            input.addEventListener('input', () => { syncDateDisplay(input); });
             input.addEventListener('blur', () => { formatDateDisplay(input); syncDateDisplay(input); });
             const picker = findDatePicker(input);
             const openButton = input.closest('.ui-date-field')?.querySelector('[data-date-open]');
@@ -617,5 +657,8 @@
         });
     </script>
 @yield('page-scripts')
+@if(auth()->user()?->isAdmin())
+    @include('admin.partials.attachment-preview')
+@endif
 </body>
 </html>

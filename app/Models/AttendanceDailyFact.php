@@ -19,6 +19,7 @@ class AttendanceDailyFact extends Model
             'attendance_date' => 'date:Y-m-d',
             'check_in_at' => 'datetime',
             'check_out_at' => 'datetime',
+            'face_score' => 'float',
             'late_minutes' => 'integer',
             'worked_minutes' => 'integer',
         ];

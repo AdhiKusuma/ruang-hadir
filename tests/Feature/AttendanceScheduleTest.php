@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Attendance;
 use App\Models\AttendanceRequest;
+use App\Models\FaceProfile;
 use App\Models\Holiday;
 use App\Models\LeaveType;
 use App\Models\Office;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkSchedule;
 use App\Services\AdminReportService;
 use App\Services\AttendanceService;
+use App\Services\OfficeResolver;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -19,6 +21,240 @@ use Tests\TestCase;
 class AttendanceScheduleTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_admin_login_accepts_employee_id_with_different_casing(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'admin',
+            'role' => 'admin',
+            'active' => true,
+        ]);
+
+        $this->postJson(route('login.identify'), ['employee_id' => 'ADMIN'])
+            ->assertOk()
+            ->assertJson(['status' => 'recognized', 'role' => 'admin']);
+
+        $this->post(route('login.store'), [
+            'employee_id' => 'ADMIN',
+            'pin' => 'password',
+            'login_type' => 'admin',
+        ])->assertRedirectToRoute('login.confirmation');
+
+        $this->assertAuthenticatedAs($admin);
+    }
+
+    public function test_admin_can_reset_employee_pin_and_employee_can_login(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-RESET',
+            'role' => 'admin',
+            'active' => true,
+        ]);
+        $employee = User::factory()->create([
+            'employee_id' => '102-157',
+            'role' => 'employee',
+            'active' => true,
+            'name' => 'Adhi Candra Kusuma',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.users.password', $employee), [
+                'pin' => '2468',
+                'pin_confirmation' => '2468',
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'PIN diperbarui untuk Adhi Candra Kusuma (102-157).');
+
+        $this->postJson(route('login.identify'), ['employee_id' => '102-157'])
+            ->assertOk()
+            ->assertJson(['status' => 'recognized', 'role' => 'employee']);
+
+        $this->post(route('login.store'), [
+            'employee_id' => '102-157',
+            'pin' => '2468',
+            'login_type' => 'employee',
+        ])->assertRedirectToRoute('login.confirmation');
+
+        $this->assertAuthenticatedAs($employee);
+    }
+
+    public function test_approved_reimbursement_never_fills_attendance_or_employee_leave_count(): void
+    {
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        // Even legacy master data must not classify a reimbursement as leave.
+        LeaveType::create(['code' => 'KLAIM', 'name' => 'Klaim lama', 'active' => true]);
+        $this->actingAs($employee)->post(route('employee.requests.general'), [
+            'request_type' => 'KLAIM', 'start_date' => '2026-12-07',
+            'reason' => 'Penggantian pembelian alat tulis Rp150.000',
+        ])->assertSessionHasNoErrors();
+        $request = AttendanceRequest::where('employee_id', $employee->employee_id)->firstOrFail();
+        $this->assertSame('2026-12-07', $request->start_date->toDateString());
+        $this->assertSame('2026-12-07', $request->end_date->toDateString());
+        $this->assertStringStartsWith('Tanggal transaksi: 07/12/2026', $request->reason);
+        $this->actingAs($admin)->post(route('admin.requests.approve', $request))->assertSessionHasNoErrors();
+        $this->assertSame('APPROVED', $request->fresh()->status);
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertDatabaseCount('attendance_daily_facts', 0);
+        $rows = app(AdminReportService::class)->attendanceReportRows(Carbon::parse('2026-12-07', config('attendance.timezone')), Carbon::parse('2026-12-08', config('attendance.timezone')));
+        $this->assertCount(2, $rows);
+        foreach ($rows as $row) {
+            $this->assertSame('absent', $row['status']);
+            $this->assertNull($row['check_in']);
+            $this->assertNull($row['check_out']);
+        }
+        $this->actingAs($employee)->get(route('employee.dashboard', ['date' => '2026-12-08']))->assertOk()->assertViewHas('approvedLeaveCount', 0);
+        $this->assertDatabaseHas('notifications', ['user_id' => $employee->id, 'kind' => 'request', 'source_id' => $request->id]);
+    }
+
+    public function test_employee_request_history_includes_upcoming_reviewed_requests(): void
+    {
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true]);
+        $tomorrow = Carbon::now(config('attendance.timezone'))->addDay()->toDateString();
+        $request = AttendanceRequest::create([
+            'request_id' => 'REQ-UPCOMING-HISTORY',
+            'submitted_at' => now(config('attendance.timezone')),
+            'attendance_date' => $tomorrow,
+            'start_date' => $tomorrow,
+            'end_date' => $tomorrow,
+            'employee_id' => $employee->employee_id,
+            'employee_name' => $employee->name,
+            'request_type' => 'CUTI',
+            'reason' => 'Cuti untuk keperluan keluarga',
+            'status' => 'APPROVED',
+        ]);
+
+        $this->actingAs($employee)
+            ->get(route('employee.dashboard'))
+            ->assertOk()
+            ->assertViewHas('requests', fn ($requests) => $requests->contains('id', $request->id));
+    }
+
+    public function test_attendance_excel_export_preserves_filters_and_native_dates_without_face_scores(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true, 'employee_id' => '001234', 'name' => '=EXPORT TEST']);
+        User::factory()->create(['role' => 'employee', 'active' => true, 'name' => 'Pegawai lain']);
+        AttendanceRequest::create(['request_id' => 'REQ-EXPORT', 'submitted_at' => now(), 'attendance_date' => '2026-12-06', 'start_date' => '2026-12-06', 'end_date' => '2026-12-10', 'employee_id' => $employee->employee_id, 'employee_name' => $employee->name, 'request_type' => 'DINAS_LUAR', 'status' => 'APPROVED']);
+        $response = $this->actingAs($admin)->get(route('admin.attendance.export', ['from' => '2026-12-07', 'to' => '2026-12-08', 'search' => 'EXPORT TEST', 'status' => 'leave']));
+        $response->assertOk()->assertDownload('ruang-hadir-laporan-kehadiran-2026-12-07-2026-12-08.xlsx');
+        $path = tempnam(sys_get_temp_dir(), 'attendance-export-');
+        try {
+            file_put_contents($path, $response->streamedContent());
+            $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+            $detail = $book->getSheetByName('Detail harian');
+            $summary = $book->getSheetByName('Rekap pegawai');
+            $this->assertSame(10, $detail->getHighestDataRow());
+            $this->assertSame('001234', $detail->getCell('D9')->getValue());
+            $this->assertSame('s', $detail->getCell('E9')->getDataType());
+            $this->assertSame('=EXPORT TEST', $detail->getCell('E9')->getValue());
+            $this->assertIsNumeric($detail->getCell('B9')->getValue());
+            $this->assertSame('dd/mm/yyyy', $detail->getStyle('B9')->getNumberFormat()->getFormatCode());
+            $this->assertSame('Dinas luar', $detail->getCell('H9')->getValue());
+            $this->assertSame('hh:mm', $detail->getStyle('I9')->getNumberFormat()->getFormatCode());
+            $this->assertSame('E9', $detail->getFreezePane());
+            $this->assertCount(1, $detail->getTableCollection());
+            $this->assertSame(2, $summary->getCell('I9')->getValue());
+            $this->assertSame(0, $summary->getCell('H9')->getValue());
+            $this->assertNotContains('Skor wajah', $detail->rangeToArray('A8:L8')[0]);
+            $book->disconnectWorksheets();
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function test_employee_directory_filters_accounts_locations_and_job_data(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $office = Office::create(['office_name' => 'Kantor filter uji', 'branch_name' => 'Cabang filter', 'latitude' => -7, 'longitude' => 110, 'radius_m' => 100, 'active' => true]);
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true, 'department' => 'Jabatan filter uji', 'branch' => 'Cabang filter', 'office_id' => $office->id]);
+        $inactive = User::factory()->create(['role' => 'employee', 'active' => false, 'department' => 'Jabatan lain', 'branch' => 'Cabang lain']);
+        $this->actingAs($admin)->get(route('admin.employees', [
+            'branch' => 'Cabang filter', 'department' => 'Jabatan filter uji', 'office_id' => $office->id,
+            'location_id' => $office->id, 'active' => '1', 'face' => 'unregistered', 'employee_search' => 'Jabatan filter',
+        ]))->assertOk()->assertViewHas('employeeRows', fn ($rows) => $rows->total() === 1 && $rows->first()['user']->id === $employee->id);
+        $this->get(route('admin.employees', ['active' => '0']))->assertOk()
+            ->assertViewHas('employeeRows', fn ($rows) => $rows->total() === 1 && $rows->first()['user']->id === $inactive->id);
+        $this->get(route('admin.employees', ['active' => 'all']))->assertOk()->assertViewHas('employeeRows', fn ($rows) => $rows->total() === 2);
+        $this->get(route('admin.employees', ['face' => 'registered']))->assertOk()->assertViewHas('employeeRows', fn ($rows) => $rows->total() === 0);
+    }
+
+    public function test_schedule_autosave_returns_json_and_rejects_invalid_active_hours(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $data = ['weekday' => 1, 'label' => 'Senin', 'clock_in' => '08:00', 'clock_out' => '16:30', 'active' => true];
+        $this->actingAs($admin)->postJson(route('admin.schedules.store'), $data)->assertOk()->assertJson(['message' => 'Tersimpan']);
+        $this->assertTrue(WorkSchedule::where('weekday', 1)->firstOrFail()->active);
+        $this->postJson(route('admin.schedules.store'), array_replace($data, ['active' => false]))->assertOk();
+        $this->assertFalse(WorkSchedule::where('weekday', 1)->firstOrFail()->active);
+        $this->postJson(route('admin.schedules.store'), array_replace($data, ['clock_in' => '']))->assertUnprocessable()->assertJsonValidationErrors('clock_in');
+        $this->assertFalse(WorkSchedule::where('weekday', 1)->firstOrFail()->active);
+    }
+
+    public function test_approved_multi_day_duty_fills_working_day_reports_and_facts_only(): void
+    {
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($employee)->post(route('employee.requests.general'), [
+            'request_type' => 'DINAS_LUAR', 'start_date' => '2026-12-06',
+            'end_date' => '2026-12-10', 'reason' => 'Perjalanan dinas uji',
+        ])->assertSessionHasNoErrors();
+        $request = AttendanceRequest::where('employee_id', $employee->employee_id)->firstOrFail();
+        $this->assertSame('2026-12-10', $request->end_date->toDateString());
+        $from = Carbon::parse('2026-12-06', config('attendance.timezone'));
+        $to = Carbon::parse('2026-12-11', config('attendance.timezone'));
+        $reports = app(AdminReportService::class);
+        $this->assertSame('absent', $reports->attendanceReportRows($from, $to)->first(fn ($row) => $row['date']->toDateString() === '2026-12-07')['status']);
+        $this->actingAs($admin)->post(route('admin.requests.approve', $request))->assertSessionHasNoErrors();
+        $rows = $reports->attendanceReportRows($from, $to);
+        foreach (['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'] as $day) {
+            $row = $rows->first(fn ($row) => $row['date']->toDateString() === $day);
+            $this->assertSame('leave', $row['status']);
+            $this->assertSame('leave', $row['arrival']);
+            $this->assertSame(0, $row['late_minutes']);
+            $schedule = app(AttendanceService::class)->scheduleFor(Carbon::parse($day));
+            $this->assertSame($schedule['start'], $row['check_in']->logged_at->format('H:i'));
+            $this->assertSame(config('attendance.timezone'), $row['check_in']->logged_at->timezoneName);
+            $this->assertSame($schedule['end'], $row['check_out']->logged_at->format('H:i'));
+            $this->assertNull($row['face_score']);
+            $this->assertDatabaseHas('attendance_daily_facts', ['employee_id' => $employee->employee_id, 'attendance_date' => $day, 'work_status' => 'LEAVE', 'arrival_status' => 'APPROVED_LEAVE', 'late_minutes' => 0]);
+        }
+        $this->assertSame('off', $rows->first(fn ($row) => $row['date']->toDateString() === '2026-12-06')['status']);
+        $this->assertSame('absent', $rows->first(fn ($row) => $row['date']->toDateString() === '2026-12-11')['status']);
+        $this->assertDatabaseCount('attendances', 0);
+    }
+
+    public function test_leave_type_crud_status_and_employee_cache_stay_in_sync(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        \Illuminate\Support\Facades\Cache::put('leave_types:active', collect(), 3600);
+        $this->actingAs($admin)->post(route('admin.leave-types.store'), [
+            'name' => 'Cuti keluarga uji', 'annual_days' => 3,
+        ])->assertSessionHasNoErrors();
+        $type = LeaveType::where('name', 'Cuti keluarga uji')->firstOrFail();
+        $code = $type->code;
+        $this->assertNull(\Illuminate\Support\Facades\Cache::get('leave_types:active'));
+        $this->put(route('admin.leave-types.update', $type), [
+            'name' => 'Cuti keluarga', 'annual_days' => 5,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame($code, $type->fresh()->code);
+        $this->patchJson(route('admin.leave-types.status', $type), ['active' => false])
+            ->assertOk()->assertJson(['active' => false]);
+        $this->assertContains($code, AttendanceRequest::leaveRequestTypes());
+        $this->assertFalse($type->fresh()->active);
+        $this->delete(route('admin.leave-types.delete', $type))->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('leave_types', ['id' => $type->id]);
+    }
+
+    public function test_office_display_name_compacts_legacy_branch_prefix_without_changing_stored_value(): void
+    {
+        $office = new Office(['office_name' => 'Kantor Cabang Rembang']);
+
+        $this->assertSame('KC. Rembang', $office->display_name);
+        $this->assertSame('Kantor Cabang Rembang', $office->office_name);
+        $this->assertSame('KC. Wonogiri', Office::displayName('Kc. Wonogiri'));
+        $this->assertSame('Kantor Pusat', Office::displayName('Kantor Pusat'));
+    }
 
     public function test_admin_pages_render_without_server_errors(): void
     {
@@ -33,7 +269,6 @@ class AttendanceScheduleTest extends TestCase
             'admin.assignments',
             'admin.approvals',
             'admin.attendance',
-            'admin.reports',
             'admin.audit-logs',
             'admin.users',
             'admin.settings',
@@ -49,6 +284,27 @@ class AttendanceScheduleTest extends TestCase
                 ->get(route($routeName))
                 ->assertOk();
         }
+
+        $this->actingAs($admin)->get('/admin/reports')->assertNotFound();
+    }
+
+    public function test_authenticated_pages_are_not_browser_cached(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-CACHE',
+            'role' => 'admin',
+        ]);
+
+        $response = $this->actingAs($admin)
+            ->get(route('admin.schedules'))
+            ->assertOk()
+            ->assertSee('event.persisted', false);
+
+        $cacheControl = (string) $response->headers->get('Cache-Control');
+        $this->assertStringContainsString('no-store', $cacheControl);
+        $this->assertStringContainsString('no-cache', $cacheControl);
+        $this->assertSame('no-cache', $response->headers->get('Pragma'));
+        $this->assertSame('0', $response->headers->get('Expires'));
     }
 
     public function test_stored_schedule_overrides_fallback_and_disabled_days_are_off(): void
@@ -346,6 +602,13 @@ class AttendanceScheduleTest extends TestCase
             ->get(route('admin.requests.attachment', $request))
             ->assertOk()
             ->assertDownload('lampiran-REQ-DOWNLOAD.pdf');
+
+        Storage::disk('local')->put('attendance-requests/REQ-DOWNLOAD.pdf', "%PDF-1.4\n% preview test\n");
+        $preview = $this->get(route('admin.requests.attachment', [$request, 'preview' => 1]));
+        $preview->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('inline;', $preview->headers->get('Content-Disposition'));
+        $employee = User::factory()->create(['role' => 'employee']);
+        $this->actingAs($employee)->get(route('admin.requests.attachment', [$request, 'preview' => 1]))->assertForbidden();
     }
 
     public function test_admin_can_assign_an_employee_to_an_office_and_update_department(): void
@@ -387,6 +650,102 @@ class AttendanceScheduleTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_allow_multiple_attendance_locations_for_an_employee(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-MULTI-OFFICE',
+            'role' => 'admin',
+        ]);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-MULTI-OFFICE',
+            'role' => 'employee',
+            'branch' => 'Cabang lama',
+        ]);
+        $offices = collect(['Kantor Satu', 'Kantor Dua'])->map(fn (string $name, int $index) => Office::query()->create([
+            'branch_code' => 'MULTI-'.$index,
+            'branch_name' => 'Cabang Uji',
+            'office_type' => 'Cabang',
+            'office_name' => $name,
+            'latitude' => -6.9752 + ($index / 1000),
+            'longitude' => 110.4155 + ($index / 1000),
+            'radius_m' => 100,
+            'active' => true,
+        ]));
+
+        $this->actingAs($admin)
+            ->post(route('admin.assignments.office'), [
+                'employee_id' => $employee->employee_id,
+                'office_ids' => $offices->pluck('id')->all(),
+                'department' => 'AO Kredit',
+            ])
+            ->assertRedirect(route('admin.assignments'));
+
+        $this->assertDatabaseCount('employee_office_accesses', 2);
+        $this->assertSame($offices->pluck('id')->sort()->values()->all(), app(OfficeResolver::class)->allowedFor($employee->fresh())->pluck('id')->sort()->values()->all());
+
+        $directoryUrl = route('admin.employees', ['employee_search' => $employee->employee_id]);
+        $this->actingAs($admin)->from($directoryUrl)
+            ->post(route('admin.employees.assign-office'), [
+                'employee_id' => $employee->employee_id,
+                'office_ids' => [$offices->last()->id],
+            ])
+            ->assertRedirect($directoryUrl)
+            ->assertSessionHas('success');
+        $this->assertSame([$offices->last()->id], app(OfficeResolver::class)->allowedFor($employee->fresh())->pluck('id')->all());
+    }
+
+    public function test_directory_checks_effective_branch_locations_and_employee_overrides(): void
+    {
+        Office::query()->update(['active' => false]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true, 'branch' => 'Kantor Pusat']);
+        $central = Office::create(['office_name' => 'Kantor Pusat', 'branch_code' => 'PUSAT', 'active' => true, 'latitude' => -6.9, 'longitude' => 110.4]);
+        $second = Office::create(['office_name' => 'Kc. Utama', 'branch_code' => 'PUSAT', 'branch_name' => 'Kantor Pusat', 'active' => true, 'latitude' => -6.91, 'longitude' => 110.41]);
+        $other = Office::create(['office_name' => 'Kantor Tegal', 'active' => true, 'latitude' => -6.92, 'longitude' => 110.42]);
+
+        $this->actingAs($admin)->get(route('admin.employees'))
+            ->assertOk()->assertViewHas('employeeLocationIds', function ($ids) use ($employee, $central, $second) {
+                $this->assertEqualsCanonicalizing([$central->id, $second->id], $ids[$employee->id]->all());
+
+                return true;
+            });
+        $employee->allowedOffices()->sync([$other->id]);
+        $this->actingAs($admin)->get(route('admin.employees'))
+            ->assertOk()->assertViewHas('employeeLocationIds', fn ($ids) => $ids[$employee->id]->all() === [$other->id]);
+    }
+
+    public function test_employee_directory_exposes_face_tracking_action(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-FACE-DIRECTORY',
+            'role' => 'admin',
+        ]);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-FACE-DIRECTORY',
+            'role' => 'employee',
+            'name' => 'Pegawai Face Directory',
+        ]);
+        FaceProfile::create([
+            'user_id' => $employee->id,
+            'embedding' => [0.1, 0.2, 0.3],
+            'model_version' => 'test-v1',
+            'consent_at' => now(),
+            'enrolled_at' => now(),
+            'last_verified_at' => now(),
+            'last_match_score' => 91.5,
+            'verification_count' => 4,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.employees'))
+            ->assertOk()
+            ->assertSee('data-open-employee-assignment')
+            ->assertSee('Data pengenalan wajah')
+            ->assertSee('data-open-face-profile')
+            ->assertSee('data-face-status="registered"', false)
+            ->assertSee('91.5%', false);
+    }
+
     public function test_user_management_can_filter_admin_and_employee_accounts(): void
     {
         $admin = User::factory()->create(['employee_id' => 'ADMIN-FILTER', 'role' => 'admin', 'name' => 'Admin Filter']);
@@ -395,8 +754,104 @@ class AttendanceScheduleTest extends TestCase
         $this->actingAs($admin)->get(route('admin.users', ['role' => 'admin']))
             ->assertOk()->assertSee('ADMIN-FILTER')->assertDontSee('EMP-FILTER');
         $this->actingAs($admin)->get(route('admin.users', ['role' => 'employee']))
-            ->assertOk()->assertSee('EMP-FILTER')->assertDontSee('ADMIN-FILTER');
+            ->assertOk()->assertSee('EMP-FILTER')->assertDontSee('ADMIN-FILTER')
+            ->assertSee('data-open-user-edit')
+            ->assertSee('data-open-user-delete');
         $this->actingAs($admin)->get(route('admin.users', ['role' => 'all']))
             ->assertOk()->assertSee('ADMIN-FILTER')->assertSee('EMP-FILTER');
+    }
+
+    public function test_admin_can_edit_and_delete_employee_accounts_from_user_management(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-CRUD',
+            'role' => 'admin',
+        ]);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-CRUD',
+            'name' => 'Pegawai Lama',
+            'role' => 'employee',
+        ]);
+
+        $this->actingAs($admin)
+            ->patch(route('admin.users.update', $employee), [
+                'employee_id' => 'EMP-CRUD-UPDATED',
+                'name' => 'Pegawai Baru',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('users', [
+            'id' => $employee->id,
+            'employee_id' => 'EMP-CRUD-UPDATED',
+            'name' => 'Pegawai Baru',
+        ]);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.users.delete', $employee))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('users', ['id' => $employee->id]);
+    }
+
+    public function test_employee_with_face_profile_can_be_deleted_after_confirmation(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create(['role' => 'employee']);
+        FaceProfile::create([
+            'user_id' => $employee->id,
+            'embedding' => [0.1, 0.2],
+            'model_version' => 'test-v1',
+            'consent_at' => now(),
+            'enrolled_at' => now(),
+        ]);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.users.delete', $employee))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('users', ['id' => $employee->id]);
+        $this->assertDatabaseMissing('face_profiles', ['user_id' => $employee->id]);
+    }
+
+    public function test_admin_can_filter_accounts_by_face_registration_status(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-FACE-FILTER',
+            'role' => 'admin',
+        ]);
+        $registered = User::factory()->create([
+            'employee_id' => 'EMP-FACE-YES',
+            'name' => 'Pegawai Wajah Terdaftar',
+            'role' => 'employee',
+        ]);
+        $unregistered = User::factory()->create([
+            'employee_id' => 'EMP-FACE-NO',
+            'name' => 'Pegawai Belum Terdaftar',
+            'role' => 'employee',
+        ]);
+
+        FaceProfile::create([
+            'user_id' => $registered->id,
+            'embedding' => [0.1, 0.2, 0.3],
+            'model_version' => 'test-v1',
+            'consent_at' => now(),
+            'enrolled_at' => now(),
+            'verification_count' => 2,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.users', ['role' => 'employee', 'face' => 'registered']))
+            ->assertOk()
+            ->assertSee('EMP-FACE-YES')
+            ->assertDontSee('EMP-FACE-NO')
+            ->assertSee('Wajah terdaftar');
+
+        $this->actingAs($admin)
+            ->get(route('admin.users', ['role' => 'employee', 'face' => 'unregistered']))
+            ->assertOk()
+            ->assertSee('EMP-FACE-NO')
+            ->assertDontSee('EMP-FACE-YES')
+            ->assertSee('Belum terdaftar');
     }
 }

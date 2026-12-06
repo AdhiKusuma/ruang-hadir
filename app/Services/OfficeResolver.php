@@ -9,13 +9,27 @@ use Illuminate\Support\Collection;
 
 class OfficeResolver
 {
-    public function allowedFor(User $user): Collection
+    public function allowedFor(User $user, ?Collection $offices = null): Collection
     {
-        $offices = Office::query()
+        $offices ??= Office::query()
             ->where('active', true)
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
             ->get();
+
+        // A per-employee list overrides the default office/branch mapping.
+        // An empty list preserves the existing branch fallback behavior.
+        $explicitEmployeeOfficeIds = $user->relationLoaded('allowedOffices')
+            ? $user->allowedOffices->pluck('id')->intersect($offices->pluck('id'))
+            : $user->allowedOffices()
+                ->where('offices.active', true)
+                ->whereNotNull('offices.latitude')
+                ->whereNotNull('offices.longitude')
+                ->pluck('offices.id');
+
+        if ($explicitEmployeeOfficeIds->isNotEmpty()) {
+            return $offices->whereIn('id', $explicitEmployeeOfficeIds)->values();
+        }
 
         if ($user->office_id !== null) {
             return $offices->where('id', (int) $user->office_id)->values();

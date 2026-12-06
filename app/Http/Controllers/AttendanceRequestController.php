@@ -33,8 +33,12 @@ class AttendanceRequestController extends Controller
                 'reviewed_at' => now(config('attendance.timezone')),
                 'reviewed_by' => $request->user()->id,
             ]);
-            if ($attendanceRequest->request_type !== 'ATTENDANCE_ERROR') {
-                $this->facts->refreshEmployeeDateSafely($attendanceRequest->employee_id, $attendanceRequest->attendance_date);
+            if (in_array($attendanceRequest->request_type, AttendanceRequest::leaveRequestTypes(), true)) {
+                $from = $attendanceRequest->start_date ?? $attendanceRequest->attendance_date;
+                $to = $attendanceRequest->end_date ?? $from;
+                for ($date = $from->copy(); $date->lte($to); $date->addDay()) {
+                    $this->facts->refreshEmployeeDateSafely($attendanceRequest->employee_id, $date);
+                }
             }
         } catch (Throwable $error) {
             return back()->withErrors(['request' => $error->getMessage()]);
@@ -61,12 +65,24 @@ class AttendanceRequestController extends Controller
         return back()->with('success', 'Pengajuan ditolak.');
     }
 
-    public function downloadAttachment(AttendanceRequest $attendanceRequest)
+    public function downloadAttachment(Request $request, AttendanceRequest $attendanceRequest)
     {
         abort_unless(filled($attendanceRequest->attachment_path), 404);
         abort_unless(Storage::disk('local')->exists($attendanceRequest->attachment_path), 404);
 
         $extension = pathinfo($attendanceRequest->attachment_path, PATHINFO_EXTENSION) ?: 'bin';
+
+        if ($request->boolean('preview')) {
+            $mime = Storage::disk('local')->mimeType($attendanceRequest->attachment_path);
+            abort_unless(in_array($mime, ['image/jpeg', 'image/png', 'application/pdf'], true), 415);
+
+            return Storage::disk('local')->response(
+                $attendanceRequest->attachment_path,
+                'lampiran.'.$extension,
+                ['Content-Type' => $mime, 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'],
+                'inline',
+            );
+        }
 
         return Storage::disk('local')->download(
             $attendanceRequest->attachment_path,
@@ -92,7 +108,7 @@ class AttendanceRequestController extends Controller
             'CUTI'             => 'Cuti',
             'SAKIT'            => 'Izin sakit',
             'DINAS_LUAR'       => 'Dinas luar',
-            'KLAIM'            => 'Klaim',
+            'KLAIM'            => 'Penggantian biaya',
             'LEMBUR'           => 'Lembur',
             default            => ucwords(strtolower(str_replace('_', ' ', $attendanceRequest->request_type))),
         };

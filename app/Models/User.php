@@ -59,6 +59,11 @@ class User extends Authenticatable
         return $this->role === 'admin';
     }
 
+    public function isEmployee(): bool
+    {
+        return $this->role === 'employee';
+    }
+
     public function attendanceRequests()
     {
         return $this->hasMany(AttendanceRequest::class, 'employee_id', 'employee_id');
@@ -67,6 +72,11 @@ class User extends Authenticatable
     public function assignedOffice()
     {
         return $this->belongsTo(Office::class, 'office_id');
+    }
+
+    public function allowedOffices()
+    {
+        return $this->belongsToMany(Office::class, 'employee_office_accesses');
     }
 
     public function passkeys()

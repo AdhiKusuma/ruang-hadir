@@ -29,7 +29,7 @@
                     <button class="admin-office-combobox-toggle" type="button" data-office-combobox-toggle aria-label="Buka daftar kantor" aria-expanded="false">⌄</button>
                     <div class="admin-office-options" id="assignment-office-options" data-office-combobox-menu role="listbox" hidden>
                     @foreach($offices as $office)
-                            <button type="button" class="admin-office-option" data-office-option role="option" data-value="{{ $office->office_name }}">{{ $office->office_name }}</button>
+                            <button type="button" class="admin-office-option" data-office-option role="option" data-value="{{ $office->office_name }}">{{ $office->display_name }}</button>
                     @endforeach
                     </div>
                 </div>
@@ -65,8 +65,12 @@
                         $employeeName = trim((string) $employee->name);
                         $nameParts = preg_split('/\s+/', $employeeName, -1, PREG_SPLIT_NO_EMPTY);
                         $initials = collect($nameParts)->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode('');
-                        $officeName = $employee->assignedOffice?->office_name ?: ($employee->branch ?: 'Belum dipetakan');
-                        $officeDetail = $employee->assignedOffice?->branch_name ?: ($employee->branch ?: 'Mengikuti cabang pegawai');
+                        $officeName = $employee->assignedOffice?->display_name ?: ($employee->branch ? \App\Models\Office::displayName($employee->branch) : 'Belum dipetakan');
+                        $officeDetail = $employee->assignedOffice?->branch_name ? \App\Models\Office::displayName($employee->assignedOffice->branch_name) : ($employee->branch ? \App\Models\Office::displayName($employee->branch) : 'Mengikuti cabang pegawai');
+                        $allowedOfficeIds = $employee->allowedOffices->pluck('id');
+                        if ($allowedOfficeIds->isEmpty() && $employee->office_id) {
+                            $allowedOfficeIds = collect([$employee->office_id]);
+                        }
                     @endphp
                     <tr>
                         <td>
@@ -78,16 +82,16 @@
                         <td class="muted">{{ $employee->department ?: 'Belum diisi' }}</td>
                         <td><strong class="assignment-office-name">{{ $officeName }}</strong><small>{{ $officeDetail }}</small></td>
                         <td>
-                            @if($employee->office_id)
-                                <span class="admin-directory-status admin-directory-status-ok">Penempatan khusus</span>
+                            @if($allowedOfficeIds->isNotEmpty())
+                                <span class="admin-directory-status admin-directory-status-ok">{{ $allowedOfficeIds->count() }} lokasi diizinkan</span>
                             @else
                                 <span class="admin-directory-status admin-directory-status-none">Mengikuti cabang</span>
                             @endif
                         </td>
                         <td>
-                            <button class="admin-employee-action-button" type="button" data-open-assignment data-employee-id="{{ $employee->employee_id }}" data-employee-name="{{ $employeeName }}" data-department="{{ $employee->department ?: '' }}" data-office-id="{{ $employee->office_id ?: '' }}" data-office-name="{{ $officeName }}">
+                            <button class="admin-employee-action-button" type="button" data-open-assignment data-employee-id="{{ $employee->employee_id }}" data-employee-name="{{ $employeeName }}" data-department="{{ $employee->department ?: '' }}" data-office-ids="{{ $allowedOfficeIds->implode(',') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
-                                <span>Atur kantor</span>
+                                <span>Atur lokasi</span>
                             </button>
                         </td>
                     </tr>
@@ -108,32 +112,39 @@
             <div><span class="eyebrow">PENEMPATAN PEGAWAI</span><h2 id="admin-assignment-title">Atur kantor pegawai</h2></div>
             <button class="admin-reset-close" type="button" data-close-assignment aria-label="Tutup">×</button>
         </div>
-        <p class="admin-reset-description">Pilih kantor yang menjadi acuan absensi pegawai. Riwayat absensi yang sudah tersimpan tidak berubah.</p>
+        <p class="admin-reset-description">Centang lokasi yang diizinkan untuk absensi pegawai. Riwayat absensi yang sudah tersimpan tidak berubah.</p>
         <div class="admin-reset-employee">
             <span>Pegawai</span>
             <strong id="admin-assignment-employee-name">—</strong>
             <small id="admin-assignment-employee-id">—</small>
         </div>
         <div class="admin-reset-fields admin-assignment-fields">
-            <label>Kantor penempatan
-                <div class="admin-office-combobox admin-assignment-combobox" data-assignment-office-combobox>
-                    <input class="admin-assignment-office-search" id="admin-assignment-office-search" type="search" value="Ikuti cabang pegawai (otomatis)" placeholder="Cari kantor..." aria-label="Cari kantor penempatan" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="admin-assignment-office-options">
-                    <button class="admin-office-combobox-toggle" type="button" data-assignment-office-toggle aria-label="Buka daftar kantor" aria-expanded="false">⌄</button>
-                    <div class="admin-office-options" id="admin-assignment-office-options" data-assignment-office-menu role="listbox" hidden>
-                        <button type="button" class="admin-office-option" data-assignment-office-option data-value="" data-label="Ikuti cabang pegawai (otomatis)" role="option">Ikuti cabang pegawai (otomatis)</button>
-                        @foreach($offices as $office)
-                            <button type="button" class="admin-office-option" data-assignment-office-option data-value="{{ $office->id }}" data-label="{{ $office->office_name }} · {{ $office->branch_name ?: 'Cabang terkait' }}" role="option">{{ $office->office_name }}{{ $office->branch_name ? ' · ' . $office->branch_name : '' }}</button>
-                        @endforeach
+            <div class="admin-location-field"><span class="admin-location-field-label">Lokasi yang diizinkan</span>
+                <div class="admin-location-picker" data-location-picker>
+                    <button class="admin-location-summary" type="button" data-location-toggle aria-expanded="false">
+                        <span data-location-summary>Pilih lokasi absensi</span><span aria-hidden="true">⌄</span>
+                    </button>
+                    <div class="admin-location-menu" data-location-menu hidden>
+                        <div class="admin-location-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input type="search" data-location-search placeholder="Cari lokasi yang diizinkan..." aria-label="Cari lokasi yang diizinkan" autocomplete="off"></div>
+                        <button type="button" class="admin-location-reset" data-location-reset>Ikuti kantor sesuai cabang pegawai</button>
+                        <div class="admin-location-options" role="group" aria-label="Daftar lokasi absensi">
+                            @foreach($offices as $office)
+                                <label class="admin-location-option" data-location-option data-label="{{ strtolower($office->office_name . ' ' . ($office->branch_name ?: '')) }}">
+                                    <input type="checkbox" name="office_ids[]" value="{{ $office->id }}" data-location-checkbox data-label="{{ $office->office_name }}">
+                                    <span class="admin-location-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span>
+                                    <span><b>{{ $office->display_name }}</b><small>{{ $office->branch_name ? \App\Models\Office::displayName($office->branch_name) : 'Lokasi kantor aktif' }}</small></span>
+                                </label>
+                            @endforeach
+                        </div>
                     </div>
                 </div>
-            </label>
+            </div>
             <label>Unit / jabatan
                 <input type="text" name="department" id="admin-assignment-department" maxlength="255" placeholder="Contoh: AO Kredit">
             </label>
         </div>
         <input type="hidden" name="employee_id" id="admin-assignment-employee-input">
-        <input type="hidden" name="office_id" id="admin-assignment-office-value" value="">
-        <div class="admin-reset-warning admin-assignment-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 20h18.4L12 3Zm0 6v5m0 3h.01"/></svg><span>Gunakan opsi otomatis jika pegawai kembali mengikuti kantor sesuai cabangnya.</span></div>
+        <div class="admin-reset-warning admin-assignment-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 20h18.4L12 3Zm0 6v5m0 3h.01"/></svg><span>Jika semua lokasi dikosongkan, sistem kembali mengikuti kantor sesuai cabang pegawai.</span></div>
         <div class="admin-reset-actions">
             <button class="admin-reset-cancel" type="button" data-close-assignment>Batal</button>
             <button class="admin-reset-submit admin-assignment-submit" type="submit">Simpan penempatan</button>
@@ -193,59 +204,28 @@
         if (officeCombobox && !officeCombobox.contains(event.target)) closeOfficeMenu();
     });
 
-    const assignmentOfficeCombobox = document.querySelector('[data-assignment-office-combobox]');
-    const assignmentOfficeInput = assignmentOfficeCombobox?.querySelector('.admin-assignment-office-search');
-    const assignmentOfficeValue = document.querySelector('#admin-assignment-office-value');
-    const assignmentOfficeMenu = assignmentOfficeCombobox?.querySelector('[data-assignment-office-menu]');
-    const assignmentOfficeToggle = assignmentOfficeCombobox?.querySelector('[data-assignment-office-toggle]');
-    const assignmentOfficeOptions = assignmentOfficeMenu ? [...assignmentOfficeMenu.querySelectorAll('[data-assignment-office-option]')] : [];
-    const closeAssignmentOfficeMenu = () => {
-        if (!assignmentOfficeMenu || !assignmentOfficeInput || !assignmentOfficeToggle) return;
-        assignmentOfficeMenu.hidden = true;
-        assignmentOfficeInput.setAttribute('aria-expanded', 'false');
-        assignmentOfficeToggle.setAttribute('aria-expanded', 'false');
+    const locationPicker = document.querySelector('[data-location-picker]');
+    const locationMenu = locationPicker?.querySelector('[data-location-menu]');
+    const locationToggle = locationPicker?.querySelector('[data-location-toggle]');
+    const locationSummary = locationPicker?.querySelector('[data-location-summary]');
+    const locationSearch = locationPicker?.querySelector('[data-location-search]');
+    const locationOptions = locationPicker ? [...locationPicker.querySelectorAll('[data-location-option]')] : [];
+    const locationCheckboxes = locationPicker ? [...locationPicker.querySelectorAll('[data-location-checkbox]')] : [];
+    const closeLocationMenu = () => { if (locationMenu) locationMenu.hidden = true; locationToggle?.setAttribute('aria-expanded', 'false'); };
+    const updateLocationSummary = () => {
+        const selected = locationCheckboxes.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.dataset.label);
+        if (locationSummary) locationSummary.textContent = selected.length ? `${selected.length} lokasi dipilih` : 'Ikuti kantor sesuai cabang pegawai';
     };
-    const renderAssignmentOfficeOptions = () => {
-        if (!assignmentOfficeInput || !assignmentOfficeMenu) return 0;
-        const query = assignmentOfficeInput.value.trim().toLowerCase();
-        let visible = 0;
-        assignmentOfficeOptions.forEach((option) => {
-            const label = option.dataset.label?.toLowerCase() || '';
-            const show = !query || label.includes(query);
-            option.hidden = !show;
-            if (show) visible += 1;
-        });
-        assignmentOfficeMenu.hidden = visible === 0;
-        assignmentOfficeInput.setAttribute('aria-expanded', String(visible > 0));
-        assignmentOfficeToggle?.setAttribute('aria-expanded', String(visible > 0));
-        return visible;
+    const filterLocationOptions = () => {
+        const query = (locationSearch?.value || '').trim().toLowerCase();
+        locationOptions.forEach((option) => { option.hidden = Boolean(query) && !option.dataset.label.includes(query); });
     };
-    const openAssignmentOfficeMenu = () => {
-        if (renderAssignmentOfficeOptions() > 0 && assignmentOfficeMenu) assignmentOfficeMenu.hidden = false;
-    };
-    assignmentOfficeInput?.addEventListener('focus', openAssignmentOfficeMenu);
-    assignmentOfficeInput?.addEventListener('input', openAssignmentOfficeMenu);
-    assignmentOfficeToggle?.addEventListener('click', () => {
-        if (assignmentOfficeMenu?.hidden) openAssignmentOfficeMenu();
-        else closeAssignmentOfficeMenu();
-        assignmentOfficeInput?.focus();
-    });
-    assignmentOfficeOptions.forEach((option) => option.addEventListener('click', () => {
-        if (assignmentOfficeInput) assignmentOfficeInput.value = option.dataset.label || option.textContent.trim();
-        if (assignmentOfficeValue) assignmentOfficeValue.value = option.dataset.value || '';
-        closeAssignmentOfficeMenu();
-    }));
-    assignmentOfficeInput?.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') closeAssignmentOfficeMenu();
-        if (event.key === 'ArrowDown' && assignmentOfficeMenu?.hidden === false) {
-            event.preventDefault();
-            assignmentOfficeMenu.querySelector('[data-assignment-office-option]:not([hidden])')?.focus();
-        }
-    });
-    assignmentOfficeMenu?.addEventListener('click', (event) => event.stopPropagation());
-    document.addEventListener('click', (event) => {
-        if (assignmentOfficeCombobox && !assignmentOfficeCombobox.contains(event.target)) closeAssignmentOfficeMenu();
-    });
+    locationToggle?.addEventListener('click', () => { locationMenu.hidden = !locationMenu.hidden; locationToggle.setAttribute('aria-expanded', String(!locationMenu.hidden)); if (!locationMenu.hidden) locationSearch?.focus(); });
+    locationSearch?.addEventListener('input', filterLocationOptions);
+    locationCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', updateLocationSummary));
+    locationPicker?.querySelector('[data-location-reset]')?.addEventListener('click', () => { locationCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateLocationSummary(); });
+    locationMenu?.addEventListener('click', (event) => event.stopPropagation());
+    document.addEventListener('click', (event) => { if (locationPicker && !locationPicker.contains(event.target)) closeLocationMenu(); });
 
     const dialog = document.querySelector('#admin-assignment-dialog');
     const employeeName = document.querySelector('#admin-assignment-employee-name');
@@ -260,13 +240,12 @@
             if (employeeId) employeeId.textContent = button.dataset.employeeId || '—';
             if (employeeInput) employeeInput.value = button.dataset.employeeId || '';
             if (departmentInput) departmentInput.value = button.dataset.department || '';
-            const currentOfficeId = button.dataset.officeId || '';
-            const currentOffice = assignmentOfficeOptions.find((option) => option.dataset.value === currentOfficeId) || assignmentOfficeOptions[0];
-            if (currentOffice) {
-                if (assignmentOfficeInput) assignmentOfficeInput.value = currentOffice.dataset.label || currentOffice.textContent.trim();
-                if (assignmentOfficeValue) assignmentOfficeValue.value = currentOffice.dataset.value || '';
-            }
-            closeAssignmentOfficeMenu();
+            const currentOfficeIds = new Set((button.dataset.officeIds || '').split(',').filter(Boolean));
+            locationCheckboxes.forEach((checkbox) => { checkbox.checked = currentOfficeIds.has(checkbox.value); });
+            if (locationSearch) locationSearch.value = '';
+            filterLocationOptions();
+            updateLocationSummary();
+            closeLocationMenu();
             dialog?.showModal();
         });
     });

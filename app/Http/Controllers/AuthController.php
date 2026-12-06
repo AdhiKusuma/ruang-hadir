@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\PasskeyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -14,13 +15,17 @@ use Illuminate\View\View;
 
 class AuthController extends Controller
 {
-    public function create(): View|RedirectResponse
+    public function create(): View|RedirectResponse|Response
     {
         if (Auth::check()) {
             return redirect()->route(Auth::user()->isAdmin() ? 'admin.dashboard' : 'employee.dashboard');
         }
 
-        return view('auth.login', ['supportContacts' => $this->supportContacts()]);
+        return response()
+            ->view('auth.login', ['supportContacts' => $this->supportContacts()])
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->header('Pragma', 'no-cache')
+            ->header('Expires', '0');
     }
 
     public function identify(Request $request): JsonResponse
@@ -34,10 +39,7 @@ class AuthController extends Controller
             return response()->json(['status' => 'pending']);
         }
 
-        $user = User::query()
-            ->where('employee_id', $employeeId)
-            ->where('active', true)
-            ->first(['role']);
+        $user = $this->findActiveUser($employeeId, ['role']);
 
         if (! $user) {
             return response()->json([
@@ -125,10 +127,7 @@ class AuthController extends Controller
 
         $employeeId = strtoupper(trim($credentials['employee_id']));
         $loginType = $credentials['login_type'] ?? 'employee';
-        $user = User::query()
-            ->where('employee_id', $employeeId)
-            ->where('active', true)
-            ->first();
+        $user = $this->findActiveUser($employeeId);
 
         $valid = $user && (
             Hash::check($credentials['pin'], $user->password)
@@ -250,6 +249,18 @@ class AuthController extends Controller
         $digest = base64_encode(hash('sha256', $parts[1].':'.$candidate, true));
 
         return hash_equals($parts[2], $digest);
+    }
+
+    /**
+     * Employee IDs are identifiers, so entering them with different casing
+     * must still resolve to the same active account on every database driver.
+     */
+    private function findActiveUser(string $employeeId, array $columns = ['*']): ?User
+    {
+        return User::query()
+            ->where('active', true)
+            ->whereRaw('LOWER(employee_id) = ?', [mb_strtolower($employeeId, 'UTF-8')])
+            ->first($columns);
     }
 
     private function beginAdminTwoFactor(Request $request): void

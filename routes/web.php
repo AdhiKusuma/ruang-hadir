@@ -6,6 +6,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\OfficeController;
+use App\Http\Middleware\PreventBrowserCache;
 use App\Http\Middleware\RecordAdminAudit;
 use Illuminate\Support\Facades\Route;
 
@@ -24,7 +25,7 @@ Route::post('/passkey/login', [AuthController::class, 'passkeyLogin'])->middlewa
 Route::get('/logout', fn () => redirect('/'));
 Route::post('/logout', [AuthController::class, 'destroy'])->middleware('auth')->name('logout');
 
-Route::middleware(['auth', 'session.lifetime'])->group(function () {
+Route::middleware(['auth', 'session.lifetime', PreventBrowserCache::class])->group(function () {
     Route::get('/login/confirmation', [AuthController::class, 'confirmation'])->name('login.confirmation');
     Route::post('/login/confirmation', [AuthController::class, 'verifyConfirmation'])->middleware('throttle:login')->name('login.confirmation.verify');
     Route::post('/login/confirmation/resend', [AuthController::class, 'resendConfirmationCode'])->middleware('throttle:login')->name('login.confirmation.resend');
@@ -51,7 +52,6 @@ Route::middleware(['auth', 'session.lifetime'])->group(function () {
         Route::get('/approvals', [AdminController::class, 'approvals'])->name('admin.approvals');
         Route::get('/attendance', [AdminController::class, 'attendance'])->name('admin.attendance');
         Route::get('/attendance/export', [AdminController::class, 'attendanceExport'])->name('admin.attendance.export');
-        Route::get('/reports', [AdminController::class, 'reports'])->name('admin.reports');
         Route::get('/audit-logs', [AdminController::class, 'auditLogs'])->name('admin.audit-logs');
         Route::get('/users', [AdminController::class, 'users'])->name('admin.users');
         Route::post('/users', [AdminController::class, 'storeUser'])->name('admin.users.store');
@@ -68,6 +68,8 @@ Route::middleware(['auth', 'session.lifetime'])->group(function () {
         Route::get('/leave-types', [AdminController::class, 'leaveTypes'])->name('admin.leave-types');
         Route::post('/leave-types', [AdminController::class, 'storeLeaveType'])->name('admin.leave-types.store');
         Route::put('/leave-types/{leaveType}', [AdminController::class, 'updateLeaveType'])->name('admin.leave-types.update');
+        Route::patch('/leave-types/{leaveType}/status', [AdminController::class, 'toggleLeaveType'])->name('admin.leave-types.status');
+        Route::delete('/leave-types/{leaveType}', [AdminController::class, 'deleteLeaveType'])->name('admin.leave-types.delete');
         Route::get('/documents', [AdminController::class, 'documents'])->name('admin.documents');
         Route::post('/documents', [AdminController::class, 'storeDocument'])->name('admin.documents.store');
         Route::get('/documents/{document}/download', [AdminController::class, 'downloadDocument'])->name('admin.documents.download');

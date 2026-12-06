@@ -20,14 +20,45 @@ use Illuminate\Support\Collection;
  */
 class AttendanceFactService
 {
-    public function refreshDate(Carbon|string $date): int
+    public function refreshDate(Carbon|string $date, bool $force = false): int
     {
         $date = $this->asDate($date);
-        $users = User::query()
+        $userQuery = User::query()
             ->with('assignedOffice:id,office_name,branch_name')
             ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active'])
-            ->where('role', 'employee')
-            ->get();
+            ->where('role', 'employee');
+
+        if (! $force) {
+            $existingEmployeeIds = AttendanceDailyFact::query()
+                ->where('attendance_date', $date->toDateString())
+                ->pluck('employee_id');
+            $changedEmployeeIds = Attendance::query()
+                ->where('attendance_date', $date->toDateString())
+                ->pluck('employee_id');
+            $approvedLeaveEmployeeIds = AttendanceRequest::query()
+                ->approvedLeave()
+                ->overlapping($date->toDateString(), $date->toDateString())
+                ->pluck('employee_id');
+            $newEmployeeIds = User::query()
+                ->where('role', 'employee')
+                ->where('active', true)
+                ->whereNotIn('employee_id', $existingEmployeeIds)
+                ->pluck('employee_id');
+            $employeeIds = $changedEmployeeIds
+                ->merge($approvedLeaveEmployeeIds)
+                ->merge($newEmployeeIds)
+                ->filter()
+                ->unique()
+                ->values();
+
+            if ($employeeIds->isEmpty()) {
+                return 0;
+            }
+
+            $userQuery->whereIn('employee_id', $employeeIds);
+        }
+
+        $users = $userQuery->get();
 
         return $this->refreshForUsers($date, $users);
     }
@@ -213,9 +244,8 @@ class AttendanceFactService
             ->get()
             ->groupBy('employee_id');
         $approvedRequests = AttendanceRequest::query()
-            ->select(['employee_id', 'request_type'])
             ->approvedLeave()
-            ->where('attendance_date', $date->toDateString())
+            ->overlapping($date->toDateString(), $date->toDateString())
             ->whereIn('employee_id', $employeeIds)
             ->get()
             ->groupBy('employee_id');
@@ -229,8 +259,13 @@ class AttendanceFactService
             $records = $attendanceByEmployee->get($user->employee_id, collect());
             $checkIn = $this->preferred($records->where('action', 'CHECK_IN'));
             $checkOut = $this->preferred($records->where('action', 'CHECK_OUT'));
-            $approvedRequest = $approvedRequests->get($user->employee_id)?->first();
+            $approvedRequest = $schedule ? $approvedRequests->get($user->employee_id)?->first() : null;
+            if ($approvedRequest) {
+                $checkIn ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_IN');
+                $checkOut ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_OUT');
+            }
             $arrivalStatus = match (true) {
+                (bool) $approvedRequest => 'APPROVED_LEAVE',
                 ! $checkIn => 'NONE',
                 $checkIn->isCorrection() => 'CORRECTION',
                 strtoupper((string) $checkIn->attendance_status) === 'LATE'
@@ -258,6 +293,7 @@ class AttendanceFactService
                 'request_type' => $approvedRequest?->request_type,
                 'check_in_at' => $checkIn?->logged_at,
                 'check_out_at' => $checkOut?->logged_at,
+                'face_score' => $checkIn?->face_score ?? $checkOut?->face_score,
                 'late_minutes' => $lateMinutes,
                 'worked_minutes' => $checkIn?->logged_at && $checkOut?->logged_at
                     ? max(0, (int) round($checkIn->logged_at->diffInMinutes($checkOut->logged_at)))
@@ -273,7 +309,7 @@ class AttendanceFactService
             [
                 'employee_name', 'department', 'branch', 'employee_active', 'office_id', 'office_name',
                 'work_status', 'arrival_status', 'request_type', 'check_in_at', 'check_out_at',
-                'late_minutes', 'worked_minutes', 'updated_at',
+                'face_score', 'late_minutes', 'worked_minutes', 'updated_at',
             ],
         );
 

@@ -17,6 +17,8 @@ return [
         7 => null,
     ],
     'max_import_rows' => (int) env('ATTENDANCE_MAX_IMPORT_ROWS', 100000),
+    'export_memory_limit' => env('ATTENDANCE_EXPORT_MEMORY_LIMIT', '256M'),
+    'export_timeout' => (int) env('ATTENDANCE_EXPORT_TIMEOUT', 180),
     // Similarity percentage returned by the server-side YuNet + SFace matcher.
     'face_match_threshold' => (float) env('ATTENDANCE_FACE_MATCH_THRESHOLD', 50),
     'face_python' => env('ATTENDANCE_FACE_PYTHON', 'python3'),

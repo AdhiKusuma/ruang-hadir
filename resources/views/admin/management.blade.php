@@ -22,10 +22,6 @@
         <div><p class="admin-date">Ruang administrasi</p><h1>{{ $copy[0] }}</h1></div>
     </div>
 
-    @if(session('success'))
-        <div class="admin-management-notice admin-management-notice-success">✓ {{ session('success') }}</div>
-    @endif
-
     @if($module === 'audit-logs')
         <article class="admin-card admin-management-card">
             <div class="admin-card-heading"><div><span class="eyebrow">JEJAK PERUBAHAN</span><h2>Aktivitas admin</h2></div><span>{{ number_format($logs->total(), 0, ',', '.') }} catatan</span></div>
@@ -36,18 +32,30 @@
         </article>
     @elseif($module === 'users')
         <div class="admin-management-grid admin-users-grid">
-            <article class="admin-card admin-management-card admin-users-card"><div class="admin-card-heading"><div><span class="eyebrow">DAFTAR AKUN</span><h2>Pengguna dashboard</h2></div><button class="admin-filter-button admin-users-add-button" type="button" data-open-user-create><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span>Tambah akun admin</span></button></div><p class="admin-card-description">Kelola akun admin dan pegawai, lihat status akses, serta atur PIN dari satu daftar.</p><div class="admin-user-filters" role="group" aria-label="Filter jenis akun"><a class="{{ $role === 'all' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'all', 'search' => $search ?: null]) }}">Semua</a><a class="{{ $role === 'admin' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'admin', 'search' => $search ?: null]) }}">Admin</a><a class="{{ $role === 'employee' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'employee', 'search' => $search ?: null]) }}">Pegawai</a></div><form class="admin-management-toolbar" method="get"><input type="hidden" name="role" value="{{ $role }}"><input type="search" name="search" value="{{ $search }}" placeholder="Cari nama atau ID pegawai..." aria-label="Cari pengguna"><button class="admin-filter-button" type="submit">Cari</button></form><div class="admin-management-table-wrap"><table class="admin-management-table admin-users-table"><thead><tr><th>Pengguna</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>@forelse($users as $user)<tr><td><strong>{{ $user->name }}</strong><small>{{ $user->employee_id }}</small></td><td><span class="admin-user-role {{ $user->isAdmin() ? 'is-admin' : 'is-employee' }}">{{ $user->isAdmin() ? 'Admin' : 'Pegawai' }}</span></td><td><span class="admin-report-status {{ $user->active ? 'admin-report-status-ok' : 'admin-report-status-none' }}">{{ $user->active ? 'Aktif' : 'Nonaktif' }}</span></td><td><div class="admin-management-actions"><form method="post" action="{{ route('admin.users.toggle', $user) }}">@csrf @method('PATCH')<button class="admin-icon-action" type="submit" title="{{ $user->active ? 'Nonaktifkan akun' : 'Aktifkan akun' }}" aria-label="{{ $user->active ? 'Nonaktifkan akun' : 'Aktifkan akun' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M7.2 5.8a8 8 0 1 0 9.6 0"></path></svg></button></form>@if($user->isAdmin())<button class="admin-icon-action" type="button" data-open-user-edit data-user-name="{{ $user->name }}" data-user-employee-id="{{ $user->employee_id }}" data-update-url="{{ route('admin.users.update', $user) }}" title="Edit akun" aria-label="Edit akun {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-.7 4.7L8 20l11-11a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4"></path></svg></button>@endif<button class="admin-icon-action" type="button" data-open-user-pin data-password-url="{{ route('admin.users.password', $user) }}" title="Reset PIN" aria-label="Reset PIN {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3M8 15h.01M12 15h.01M16 15h.01"></path></svg></button>@if($user->isAdmin())<button class="admin-icon-action danger" type="button" data-open-user-delete data-delete-url="{{ route('admin.users.delete', $user) }}" data-user-name="{{ $user->name }}" title="Hapus akun" aria-label="Hapus akun {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3m-7 0 1 13h10L18 7M10 11v5M14 11v5"></path></svg></button>@endif</div></td></tr>@empty<tr><td colspan="4" class="admin-directory-empty">Belum ada pengguna pada filter ini.</td></tr>@endforelse</tbody></table></div>@if($users->hasPages())<div class="admin-management-pagination">{{ $users->links() }}</div>@endif</article>
+            <article class="admin-card admin-management-card admin-users-card"><div class="admin-card-heading"><div><span class="eyebrow">DAFTAR AKUN</span><h2>Pengguna dashboard</h2></div><button class="admin-filter-button admin-users-add-button" style="color:#fff !important; opacity:1 !important" type="button" data-open-user-create><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Tambah akun</button></div><p class="admin-card-description">Kelola akun admin dan pegawai, lihat status akses, serta atur PIN dari satu daftar.</p>
+                @if($role !== 'admin')
+                <div class="admin-face-inline" aria-label="Status pendaftaran wajah">
+                    <div class="admin-face-inline-heading"><div class="admin-face-inline-title"><span class="admin-face-inline-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4.5A3.5 3.5 0 0 1 12 3a3.5 3.5 0 0 1 4 1.5A3.5 3.5 0 0 1 19.5 8 3.5 3.5 0 0 1 21 12a3.5 3.5 0 0 1-1.5 4A3.5 3.5 0 0 1 16 19.5 3.5 3.5 0 0 1 12 21a3.5 3.5 0 0 1-4-1.5A3.5 3.5 0 0 1 4.5 16 3.5 3.5 0 0 1 3 12a3.5 3.5 0 0 1 1.5-4A3.5 3.5 0 0 1 8 4.5Z"></path><circle cx="12" cy="12" r="3"></circle></svg></span><span class="eyebrow">PENDAFTARAN WAJAH</span></div><span class="admin-face-status-total">{{ number_format(($faceCounts['registered'] ?? 0) + ($faceCounts['unregistered'] ?? 0), 0, ',', '.') }} pegawai</span></div>
+                    <div class="admin-face-inline-content">
+                        <div class="admin-face-status-summary">
+                            <a class="admin-face-status-item is-registered" href="{{ route('admin.users', ['role' => 'employee', 'face' => 'registered', 'search' => $search ?: null]) }}"><span class="admin-face-status-dot" aria-hidden="true"></span><span><strong>{{ number_format($faceCounts['registered'] ?? 0, 0, ',', '.') }}</strong><small>Wajah terdaftar</small></span><span class="admin-face-status-arrow" aria-hidden="true">→</span></a>
+                            <a class="admin-face-status-item is-unregistered" href="{{ route('admin.users', ['role' => 'employee', 'face' => 'unregistered', 'search' => $search ?: null]) }}"><span class="admin-face-status-dot" aria-hidden="true"></span><span><strong>{{ number_format($faceCounts['unregistered'] ?? 0, 0, ',', '.') }}</strong><small>Belum terdaftar</small></span><span class="admin-face-status-arrow" aria-hidden="true">→</span></a>
+                        </div>
+                    </div>
+                </div>
+                @endif
+<div class="admin-user-filters" role="group" aria-label="Filter jenis akun"><a class="{{ $role === 'all' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'all', 'search' => $search ?: null]) }}">Semua</a><a class="{{ $role === 'admin' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'admin', 'search' => $search ?: null]) }}">Admin</a><a class="{{ $role === 'employee' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'employee', 'search' => $search ?: null]) }}">Pegawai</a></div><form class="admin-management-toolbar" method="get"><input type="hidden" name="role" value="{{ $role }}"><input type="search" name="search" value="{{ $search }}" placeholder="Cari nama atau ID pegawai..." aria-label="Cari pengguna"><button class="admin-filter-button" type="submit">Cari</button></form><div class="admin-management-table-wrap"><table class="admin-management-table admin-users-table"><thead><tr><th>Pengguna</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>@forelse($users as $user)<tr><td><strong>{{ $user->name }}</strong><small>{{ $user->employee_id }}</small></td><td><span class="admin-user-role {{ $user->isAdmin() ? 'is-admin' : 'is-employee' }}">{{ $user->isAdmin() ? 'Admin' : 'Pegawai' }}</span></td><td><span class="admin-report-status {{ $user->active ? 'admin-report-status-ok' : 'admin-report-status-none' }}">{{ $user->active ? 'Aktif' : 'Nonaktif' }}</span></td><td><div class="admin-management-actions"><form method="post" action="{{ route('admin.users.toggle', $user) }}">@csrf @method('PATCH')<button class="admin-icon-action" type="submit" title="{{ $user->active ? 'Nonaktifkan akun' : 'Aktifkan akun' }}" aria-label="{{ $user->active ? 'Nonaktifkan akun' : 'Aktifkan akun' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M7.2 5.8a8 8 0 1 0 9.6 0"></path></svg></button></form><button class="admin-icon-action" type="button" data-open-user-edit data-user-name="{{ $user->name }}" data-user-employee-id="{{ $user->employee_id }}" data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" data-update-url="{{ route('admin.users.update', $user) }}" title="Edit akun" aria-label="Edit akun {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-.7 4.7L8 20l11-11a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4"></path></svg></button><button class="admin-icon-action" type="button" data-open-user-pin data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" data-password-url="{{ route('admin.users.password', $user) }}" title="Reset PIN" aria-label="Reset PIN {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3M8 15h.01M12 15h.01M16 15h.01"></path></svg></button><button class="admin-icon-action danger" type="button" data-open-user-delete data-delete-url="{{ route('admin.users.delete', $user) }}" data-user-name="{{ $user->name }}" data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" title="Hapus akun" aria-label="Hapus akun {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3m-7 0 1 13h10L18 7M10 11v5M14 11v5"></path></svg></button></div></td></tr>@empty<tr><td colspan="4" class="admin-directory-empty">Belum ada pengguna pada filter ini.</td></tr>@endforelse</tbody></table></div>@if($users->hasPages())<div class="admin-management-pagination">{{ $users->links() }}</div>@endif</article>
         </div>
         <dialog class="admin-reset-dialog admin-user-dialog" id="admin-user-dialog" aria-labelledby="admin-user-dialog-title">
             <form class="admin-reset-form" method="post" action="{{ route('admin.users.store') }}" data-user-form data-store-url="{{ route('admin.users.store') }}">
                 @csrf
                 <div class="admin-reset-heading">
-                    <div><span class="eyebrow">AKUN ADMIN</span><h2 id="admin-user-dialog-title">Tambah akun admin</h2></div>
+                    <div><span class="eyebrow">AKUN PENGGUNA</span><h2 id="admin-user-dialog-title">Tambah akun admin</h2></div>
                     <button class="admin-reset-close" type="button" data-close-user-dialog aria-label="Tutup">×</button>
                 </div>
                 <p class="admin-reset-description" data-user-dialog-description>Buat akun admin baru untuk mengakses dashboard Ruang Hadir.</p>
                 <div class="admin-user-profile-fields" data-user-profile-fields>
-                    <label>Nama admin<input name="name" maxlength="255" placeholder="Nama lengkap" required data-user-name-input></label>
+                    <label>Nama pengguna<input name="name" maxlength="255" placeholder="Nama lengkap" required data-user-name-input></label>
                     <label>ID pegawai<input name="employee_id" maxlength="80" placeholder="Contoh: ADMIN-002" required data-user-employee-input></label>
                 </div>
                 <div class="admin-user-pin-fields" data-user-pin-fields>
@@ -65,11 +73,11 @@
                 @csrf
                 @method('DELETE')
                 <div class="admin-reset-heading">
-                    <div><span class="eyebrow">HAPUS AKUN</span><h2 id="admin-user-delete-title">Hapus akun admin?</h2></div>
+                    <div><span class="eyebrow">HAPUS AKUN</span><h2 id="admin-user-delete-title">Hapus akun?</h2></div>
                     <button class="admin-reset-close" type="button" data-close-user-delete aria-label="Tutup">×</button>
                 </div>
                 <p class="admin-reset-description">Akun <strong data-user-delete-name>—</strong> tidak dapat digunakan lagi untuk masuk ke dashboard.</p>
-                <div class="admin-reset-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 20h18.4L12 3zM12 9v5M12 17h.01"></path></svg><span>Pastikan akun ini memang sudah tidak diperlukan sebelum melanjutkan.</span></div>
+                <div class="admin-reset-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.8 20h18.4L12 3zM12 9v5M12 17h.01"></path></svg><span>Akun akan dihapus permanen. Jika memiliki data wajah, profil dan file referensinya juga akan ikut dihapus.</span></div>
                 <div class="admin-reset-actions">
                     <button class="admin-reset-cancel" type="button" data-close-user-delete>Batal</button>
                     <button class="admin-reset-submit" type="submit">Hapus akun</button>
@@ -89,11 +97,19 @@
                 const deleteDialog = document.querySelector('#admin-user-delete-dialog');
                 const deleteForm = deleteDialog?.querySelector('[data-user-delete-form]');
                 const deleteName = deleteDialog?.querySelector('[data-user-delete-name]');
+                const deleteTitle = deleteDialog?.querySelector('#admin-user-delete-title');
 
                 const setFields = (fields, visible) => {
                     const wrapper = fields[0]?.closest('[data-user-profile-fields], [data-user-pin-fields]');
-                    if (wrapper) wrapper.hidden = !visible;
-                    fields.forEach((field) => { field.disabled = !visible; });
+                    if (wrapper) {
+                        wrapper.hidden = !visible;
+                        wrapper.setAttribute('aria-hidden', visible ? 'false' : 'true');
+                    }
+                    fields.forEach((field) => {
+                        field.disabled = !visible;
+                        field.tabIndex = visible ? 0 : -1;
+                        if (visible) field.removeAttribute('readonly');
+                    });
                 };
                 const openUserDialog = (mode, trigger) => {
                     if (!dialog || !form) return;
@@ -114,15 +130,16 @@
                     }
                     setFields(profileFields, mode !== 'pin');
                     setFields(pinFields, mode !== 'edit');
+                    const roleLabel = trigger?.dataset.userRole === 'pegawai' ? 'pegawai' : 'admin';
                     if (mode === 'edit') {
-                        title.textContent = 'Edit akun admin';
-                        description.textContent = 'Perbarui nama atau ID pegawai akun admin.';
+                        title.textContent = `Edit akun ${roleLabel}`;
+                        description.textContent = `Perbarui nama atau ID pegawai akun ${roleLabel}.`;
                         submit.textContent = 'Simpan perubahan';
                         dialog.querySelector('[data-user-name-input]').value = trigger.dataset.userName || '';
                         dialog.querySelector('[data-user-employee-input]').value = trigger.dataset.userEmployeeId || '';
                     } else if (mode === 'pin') {
-                        title.textContent = 'Reset PIN admin';
-                        description.textContent = 'Buat PIN baru untuk akun admin yang dipilih.';
+                        title.textContent = `Reset PIN ${roleLabel}`;
+                        description.textContent = `Buat PIN baru untuk akun ${roleLabel} yang dipilih.`;
                         submit.textContent = 'Simpan PIN baru';
                     } else {
                         title.textContent = 'Tambah akun admin';
@@ -130,6 +147,10 @@
                         submit.textContent = 'Tambah akun';
                     }
                     dialog.showModal();
+                    requestAnimationFrame(() => {
+                        const firstVisibleField = (mode === 'pin' ? pinFields : profileFields).find((field) => !field.disabled);
+                        firstVisibleField?.focus();
+                    });
                 };
 
                 document.querySelector('[data-open-user-create]')?.addEventListener('click', () => openUserDialog('create'));
@@ -140,6 +161,7 @@
                     if (!deleteDialog || !deleteForm) return;
                     deleteForm.action = button.dataset.deleteUrl;
                     deleteName.textContent = button.dataset.userName || 'akun ini';
+                    deleteTitle.textContent = `Hapus akun ${button.dataset.userRole === 'pegawai' ? 'pegawai' : 'admin'}?`;
                     deleteDialog.showModal();
                 }));
                 document.querySelectorAll('[data-close-user-delete]').forEach((button) => button.addEventListener('click', () => deleteDialog?.close()));
@@ -148,14 +170,14 @@
     @elseif($module === 'settings')
         @include('admin.settings')
     @elseif($module === 'schedules')
-        <div class="admin-management-grid admin-schedule-grid">
+        <div class="admin-management-grid admin-schedule-grid schedule-workspace">
             <article class="admin-card admin-management-card">
                 <div class="admin-card-heading">
                     <div><span class="eyebrow">JAM KERJA</span><h2>Jadwal mingguan</h2></div>
                 </div>
-                <p class="admin-card-description">Jadwal ini dipakai untuk menentukan keterlambatan dan jam koreksi.</p>
+                <p class="admin-card-description">Perubahan jam dan hari kerja tersimpan otomatis.</p>
                 <div class="admin-schedule-list">
-                    <div class="admin-schedule-head" aria-hidden="true"><span>Hari</span><span>Masuk</span><span></span><span>Pulang</span><span>Status</span><span>Aksi</span></div>
+                    <div class="admin-schedule-head" aria-hidden="true"><span>Hari</span><span>Masuk</span><span>Pulang</span><span>Hari kerja</span></div>
                     @foreach($weekdays as $day)
                         @php $stored = $day['schedule']; $fallback = $day['fallback'] ?? []; @endphp
                         <form class="admin-schedule-row" method="post" action="{{ route('admin.schedules.store') }}">
@@ -163,11 +185,11 @@
                             <input type="hidden" name="weekday" value="{{ $day['weekday'] }}">
                             <input type="hidden" name="label" value="{{ $day['label'] }}">
                             <strong>{{ $day['label'] }}</strong>
-                            <input class="admin-time-input admin-schedule-clock-in" type="text" inputmode="numeric" pattern="[0-9]{2}:[0-9]{2}" maxlength="5" name="clock_in" value="{{ $stored?->clock_in ? substr($stored->clock_in, 0, 5) : ($fallback['start'] ?? '') }}" placeholder="07:45" aria-label="Jam masuk {{ $day['label'] }}">
-                            <span class="admin-schedule-separator">–</span>
-                            <input class="admin-time-input admin-schedule-clock-out" type="text" inputmode="numeric" pattern="[0-9]{2}:[0-9]{2}" maxlength="5" name="clock_out" value="{{ $stored?->clock_out ? substr($stored->clock_out, 0, 5) : ($fallback['end'] ?? '') }}" placeholder="16:00" aria-label="Jam pulang {{ $day['label'] }}">
-                            <label class="admin-mini-check"><input type="checkbox" name="active" value="1" @checked($stored ? $stored->active : !empty($fallback))> Aktif</label>
-                            <button class="admin-icon-action" type="submit" title="Simpan jadwal {{ $day['label'] }}" aria-label="Simpan jadwal {{ $day['label'] }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+                            <label class="schedule-clock-field"><span>Masuk</span><input class="admin-time-input" type="text" inputmode="numeric" pattern="[0-9]{2}:[0-9]{2}" maxlength="5" name="clock_in" value="{{ $stored?->clock_in ? substr($stored->clock_in, 0, 5) : ($fallback['start'] ?? '') }}" placeholder="07:45" aria-label="Jam masuk {{ $day['label'] }}"></label>
+                            <label class="schedule-clock-field"><span>Pulang</span><input class="admin-time-input" type="text" inputmode="numeric" pattern="[0-9]{2}:[0-9]{2}" maxlength="5" name="clock_out" value="{{ $stored?->clock_out ? substr($stored->clock_out, 0, 5) : ($fallback['end'] ?? '') }}" placeholder="16:00" aria-label="Jam pulang {{ $day['label'] }}"></label>
+                            <label class="admin-mini-check"><input type="checkbox" name="active" value="1" @checked($stored ? $stored->active : !empty($fallback)) aria-label="Hari kerja {{ $day['label'] }}"> Kerja</label>
+                            <span class="schedule-save-status" role="status" aria-live="polite"></span>
+                            <button class="schedule-retry" type="button" hidden>Coba lagi</button>
                         </form>
                     @endforeach
                 </div>
@@ -175,7 +197,12 @@
             <article class="admin-card admin-management-card">
                 <div class="admin-card-heading">
                     <div><span class="eyebrow">KALENDER</span><h2>Hari libur</h2></div>
+                    <button class="admin-filter-button" type="button" data-holiday-open>Tambah libur</button>
                 </div>
+                <p class="admin-card-description">Tanggal libur menggantikan jadwal kerja mingguan.</p>
+                <dialog class="admin-reset-dialog" id="schedule-holiday-dialog" aria-labelledby="schedule-holiday-title">
+                <div class="admin-reset-form">
+                <div class="admin-reset-heading"><h2 id="schedule-holiday-title">Tambah hari libur</h2><button class="admin-reset-close" type="button" data-holiday-close aria-label="Tutup">×</button></div>
                 <form class="admin-management-form" method="post" action="{{ route('admin.holidays.store') }}">
                     @csrf
                     <label>Tanggal
@@ -187,30 +214,155 @@
                         </span>
                     </label>
                     <label>Nama hari libur<input name="name" required placeholder="Cuti bersama"></label>
-                    <button class="admin-filter-button" type="submit">Tambah hari libur</button>
+                    <div class="admin-reset-actions"><button class="admin-reset-cancel" type="button" data-holiday-close>Batal</button><button class="admin-filter-button" type="submit">Simpan hari libur</button></div>
                 </form>
+                </div>
+                </dialog>
                 <div class="admin-holiday-list">
                     @forelse($holidays as $holiday)
                         <div><span><b>{{ $holiday->holiday_date->format('d/m/Y') }}</b><small>{{ $holiday->name }}</small></span><form method="post" action="{{ route('admin.holidays.delete', $holiday) }}">@csrf @method('DELETE')<button class="admin-icon-action danger" type="submit" title="Hapus hari libur" aria-label="Hapus hari libur"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M9 7V4h6v3m-9 0 1 13h10l1-13"/></svg></button></form></div>
                     @empty
-                        <p class="muted">Belum ada hari libur tambahan.</p>
+                        <div class="schedule-empty"><strong>Belum ada hari libur tambahan</strong><p>Tambahkan tanggal merah atau cuti bersama melalui tombol di atas.</p></div>
                     @endforelse
                 </div>
                 @if($holidays->hasPages())<div class="admin-management-pagination">{{ $holidays->links() }}</div>@endif
             </article>
         </div>
+        <script>
+        (() => {
+            const dialog = document.querySelector('#schedule-holiday-dialog');
+            document.querySelectorAll('.schedule-workspace .admin-schedule-row').forEach(form => {
+                const status = form.querySelector('.schedule-save-status');
+                const retry = form.querySelector('.schedule-retry');
+                const active = form.elements.active;
+                let savedActive = active.checked;
+                let saving = false;
+                let queued = false;
+                const save = async () => {
+                    if (saving) { queued = true; return; }
+                    const times = [form.elements.clock_in, form.elements.clock_out];
+                    if (times.some(input => input.value && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.value)) || (active.checked && times.some(input => !input.value))) {
+                        status.textContent = 'Periksa jam: gunakan HH:MM.';
+                        status.dataset.state = 'error';
+                        active.checked = savedActive;
+                        return;
+                    }
+                    saving = true;
+                    const sentActive = active.checked;
+                    status.textContent = 'Menyimpan…';
+                    status.dataset.state = 'saving';
+                    retry.hidden = true;
+                    try {
+                        const response = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } });
+                        const result = await response.json();
+                        if (!response.ok) throw new Error(Object.values(result.errors || {}).flat()[0] || 'Gagal menyimpan.');
+                        savedActive = sentActive;
+                        status.textContent = 'Tersimpan';
+                        status.dataset.state = 'saved';
+                    } catch (error) {
+                        if (!queued) active.checked = savedActive;
+                        status.textContent = error.message === 'Failed to fetch' ? 'Koneksi terputus. Coba lagi.' : (error.message || 'Gagal menyimpan.');
+                        status.dataset.state = 'error';
+                        retry.hidden = false;
+                    } finally {
+                        saving = false;
+                        if (queued) { queued = false; save(); }
+                    }
+                };
+                form.addEventListener('change', save);
+                form.addEventListener('submit', event => { event.preventDefault(); save(); });
+                retry.addEventListener('click', save);
+            });
+            document.querySelector('[data-holiday-open]').addEventListener('click', () => dialog.showModal());
+            dialog.querySelectorAll('[data-holiday-close]').forEach(button => button.addEventListener('click', () => dialog.close()));
+        })();
+        </script>
     @elseif($module === 'leave-types')
-        <article class="admin-card admin-management-card"><div class="admin-card-heading"><div><span class="eyebrow">MASTER CUTI</span><h2>Jenis pengajuan cuti</h2></div></div><p class="admin-card-description">Kode dipakai sistem saat menyimpan pengajuan, sedangkan nama dipakai di layar pegawai.</p><form class="admin-management-inline-form admin-leave-create-form" method="post" action="{{ route('admin.leave-types.store') }}" novalidate data-inline-validation>@csrf
-            <div class="admin-form-field"><input name="code" placeholder="Kode, mis. CUTI" aria-label="Kode jenis cuti" required pattern="[A-Za-z0-9_-]+"><small class="admin-field-error" aria-live="polite"></small></div>
-            <div class="admin-form-field"><input name="name" placeholder="Nama jenis cuti" aria-label="Nama jenis cuti" required><small class="admin-field-error" aria-live="polite"></small></div>
-            <div class="admin-form-field"><input name="annual_days" type="number" min="0" placeholder="Jatah hari (opsional)" aria-label="Jatah tahunan"><small class="admin-field-error" aria-live="polite"></small></div>
-            <button class="admin-filter-button" type="submit">Tambah jenis</button>
-        </form><div class="admin-management-table-wrap"><table class="admin-management-table"><thead><tr><th>Kode</th><th>Jenis cuti</th><th>Jatah tahunan</th><th>Status &amp; aksi</th></tr></thead><tbody>@forelse($leaveTypes as $leaveType)<tr><td><code>{{ $leaveType->code }}</code></td><td><strong>{{ $leaveType->name }}</strong></td><td>{{ $leaveType->annual_days !== null ? $leaveType->annual_days . ' hari' : 'Sesuai kebijakan' }}</td><td><form class="admin-management-inline-form compact" method="post" action="{{ route('admin.leave-types.update', $leaveType) }}">@csrf @method('PUT')<input type="hidden" name="code" value="{{ $leaveType->code }}"><input type="hidden" name="name" value="{{ $leaveType->name }}"><input type="hidden" name="annual_days" value="{{ $leaveType->annual_days }}"><label class="admin-mini-check"><input type="checkbox" name="active" value="1" @checked($leaveType->active)> Aktif</label><button class="admin-icon-action" type="submit" title="Simpan status {{ $leaveType->name }}" aria-label="Simpan status {{ $leaveType->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button></form></td></tr>@empty<tr><td colspan="4" class="admin-directory-empty">Belum ada jenis cuti.</td></tr>@endforelse</tbody></table></div>@if($leaveTypes->hasPages())<div class="admin-management-pagination">{{ $leaveTypes->links() }}</div>@endif</article>
+        <article class="admin-card admin-management-card">
+            <div class="admin-card-heading"><div><span class="eyebrow">MASTER CUTI</span><h2>Jenis pengajuan cuti</h2></div><button type="button" class="admin-filter-button" data-leave-create>Tambah jenis cuti</button></div>
+            <p class="admin-card-description">Kelola pilihan cuti yang tersedia di dashboard pegawai.</p>
+            <p class="muted" data-leave-status-message role="status" aria-live="polite"></p>
+            <div class="admin-management-table-wrap"><table class="admin-management-table"><thead><tr><th>Jenis cuti</th><th>Jatah tahunan</th><th class="leave-actions-column">Status &amp; aksi</th></tr></thead><tbody>
+            @forelse($leaveTypes as $leaveType)
+                <tr><td><strong>{{ $leaveType->name }}</strong></td><td>{{ $leaveType->annual_days !== null ? $leaveType->annual_days . ' hari' : 'Sesuai kebijakan' }}</td>
+                    <td><div class="leave-row-actions">
+                        <label class="admin-mini-check"><input type="checkbox" data-leave-status data-url="{{ route('admin.leave-types.status', $leaveType) }}" @checked($leaveType->active) aria-label="Aktifkan {{ $leaveType->name }}"><span>{{ $leaveType->active ? 'Aktif' : 'Nonaktif' }}</span></label>
+                        <button type="button" class="admin-icon-action" data-leave-edit data-url="{{ route('admin.leave-types.update', $leaveType) }}" data-name="{{ $leaveType->name }}" data-days="{{ $leaveType->annual_days }}" title="Edit jenis cuti" aria-label="Edit {{ $leaveType->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-.5 4.5L8 20 20 8l-4-4L4 16Z"/><path d="m14 6 4 4"/></svg></button>
+                        <button type="button" class="admin-icon-action danger" data-leave-delete data-url="{{ route('admin.leave-types.delete', $leaveType) }}" data-name="{{ $leaveType->name }}" title="Hapus jenis cuti" aria-label="Hapus {{ $leaveType->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5m4-5v5"/></svg></button>
+                    </div></td></tr>
+            @empty<tr><td colspan="3" class="admin-directory-empty">Belum ada jenis cuti.</td></tr>@endforelse
+            </tbody></table></div>
+            @if($leaveTypes->hasPages())<div class="admin-management-pagination">{{ $leaveTypes->links() }}</div>@endif
+        </article>
+        <dialog class="admin-reset-dialog" id="leave-type-dialog" aria-labelledby="leave-dialog-title">
+            <form class="admin-reset-form" method="post" action="{{ route('admin.leave-types.store') }}" data-leave-form>@csrf
+                <input type="hidden" name="_method" value="POST">
+                <div class="admin-reset-heading"><div><span class="eyebrow">JENIS CUTI</span><h2 id="leave-dialog-title">Tambah jenis cuti</h2></div><button type="button" class="admin-reset-close" data-leave-close aria-label="Tutup">×</button></div>
+                <div class="admin-reset-fields">
+                    <label>Nama jenis cuti<input name="name" value="{{ old('name') }}" maxlength="100" required placeholder="Contoh: Cuti melahirkan"></label>
+                    <label>Jatah tahunan (opsional)<input name="annual_days" value="{{ old('annual_days') }}" type="number" min="0" max="366" placeholder="Sesuai kebijakan"></label>
+                </div>
+                <div class="admin-reset-actions"><button type="button" class="admin-reset-cancel" data-leave-close>Batal</button><button type="submit" class="admin-filter-button">Simpan jenis cuti</button></div>
+            </form>
+        </dialog>
+        <dialog class="admin-reset-dialog" id="leave-delete-dialog" aria-labelledby="leave-delete-title">
+            <form class="admin-reset-form" method="post">@csrf @method('DELETE')
+                <div class="admin-reset-heading"><h2 id="leave-delete-title">Hapus jenis cuti?</h2></div><p data-leave-delete-copy></p>
+                <p class="muted">Jenis cuti yang sudah digunakan hanya dapat dinonaktifkan untuk menjaga riwayat pengajuan.</p>
+                <div class="admin-reset-actions"><button type="button" class="admin-reset-cancel" data-leave-delete-close>Batal</button><button type="submit" class="admin-reset-submit">Hapus jenis cuti</button></div>
+            </form>
+        </dialog>
+        <script>
+        (() => {
+            const dialog = document.querySelector('#leave-type-dialog');
+            const form = dialog.querySelector('form');
+            const deleteDialog = document.querySelector('#leave-delete-dialog');
+            const message = document.querySelector('[data-leave-status-message]');
+            const open = (button) => {
+                form.reset();
+                form.action = button?.dataset.url || @json(route('admin.leave-types.store'));
+                form.elements._method.value = button ? 'PUT' : 'POST';
+                form.elements.name.value = button?.dataset.name || '';
+                form.elements.annual_days.value = button?.dataset.days || '';
+                document.querySelector('#leave-dialog-title').textContent = button ? 'Edit jenis cuti' : 'Tambah jenis cuti';
+                dialog.showModal();
+            };
+            document.querySelector('[data-leave-create]').addEventListener('click', () => open());
+            document.querySelectorAll('[data-leave-edit]').forEach(button => button.addEventListener('click', () => open(button)));
+            dialog.querySelectorAll('[data-leave-close]').forEach(button => button.addEventListener('click', () => dialog.close()));
+            document.querySelectorAll('[data-leave-delete]').forEach(button => button.addEventListener('click', () => {
+                deleteDialog.querySelector('form').action = button.dataset.url;
+                deleteDialog.querySelector('[data-leave-delete-copy]').textContent = 'Hapus jenis cuti “' + button.dataset.name + '”?';
+                deleteDialog.showModal();
+            }));
+            deleteDialog.querySelector('[data-leave-delete-close]').addEventListener('click', () => deleteDialog.close());
+            document.querySelectorAll('[data-leave-status]').forEach(input => input.addEventListener('change', async () => {
+                const next = input.checked;
+                input.disabled = true;
+                message.textContent = 'Menyimpan status…';
+                try {
+                    const response = await fetch(input.dataset.url, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': form.querySelector('[name="_token"]').value },
+                        body: JSON.stringify({ active: next })
+                    });
+                    if (!response.ok) throw new Error();
+                    const result = await response.json();
+                    input.checked = result.active;
+                    input.nextElementSibling.textContent = result.active ? 'Aktif' : 'Nonaktif';
+                    message.textContent = result.message;
+                } catch {
+                    input.checked = !next;
+                    message.textContent = 'Status gagal disimpan. Silakan coba lagi.';
+                } finally { input.disabled = false; }
+            }));
+        })();
+        </script>
     @elseif($module === 'documents')
-        <div class="admin-management-grid"><article class="admin-card admin-management-card"><div class="admin-card-heading"><div><span class="eyebrow">BERKAS INTERNAL</span><h2>Unggah dokumen</h2></div></div><p class="admin-card-description">Dokumen disimpan privat dan hanya dapat diunduh melalui aplikasi.</p><form class="admin-management-form" method="post" action="{{ route('admin.documents.store') }}" enctype="multipart/form-data" novalidate data-document-upload>@csrf<label>Judul dokumen<input name="title" required placeholder="Panduan absensi"></label><label>Kantor <select name="office_id"><option value="">Semua kantor</option>@foreach($offices as $office)<option value="{{ $office->id }}">{{ $office->office_name }}</option>@endforeach</select></label><div class="admin-upload-field"><span>Berkas</span>
+        <div class="admin-management-grid"><article class="admin-card admin-management-card"><div class="admin-card-heading"><div><span class="eyebrow">BERKAS INTERNAL</span><h2>Unggah dokumen</h2></div></div><p class="admin-card-description">Dokumen disimpan privat dan hanya dapat diunduh melalui aplikasi.</p><form class="admin-management-form" method="post" action="{{ route('admin.documents.store') }}" enctype="multipart/form-data" novalidate data-document-upload>@csrf<label>Judul dokumen<input name="title" required placeholder="Panduan absensi"></label><label>Kantor <select name="office_id"><option value="">Semua kantor</option>@foreach($offices as $office)<option value="{{ $office->id }}">{{ $office->display_name }}</option>@endforeach</select></label><div class="admin-upload-field"><span>Berkas</span>
             <label class="admin-upload-zone" data-upload-zone><input type="file" name="file" required data-upload-input aria-label="Pilih berkas dokumen"><span class="admin-upload-plus" aria-hidden="true">+</span><strong>Tarik berkas ke sini atau klik untuk memilih</strong><small>Ukuran maksimal 10 MB</small></label>
             <div class="admin-upload-selection" data-upload-selection hidden><span class="admin-upload-file-icon" aria-hidden="true">▤</span><span class="admin-upload-file-copy"><strong data-upload-name></strong><small data-upload-size></small></span><button type="button" data-upload-remove aria-label="Hapus berkas yang dipilih">×</button></div>
-            <small class="admin-field-error" data-upload-error aria-live="polite"></small></div><button class="admin-filter-button" type="submit">Unggah dokumen</button></form></article><article class="admin-card admin-management-card"><div class="admin-card-heading"><div><span class="eyebrow">INFORMASI PEGAWAI</span><h2>Buat pengumuman</h2></div></div><form class="admin-management-form" method="post" action="{{ route('admin.announcements.store') }}">@csrf<label>Judul<input name="title" required placeholder="Informasi terbaru"></label><label>Kantor <select name="office_id"><option value="">Semua kantor</option>@foreach($offices as $office)<option value="{{ $office->id }}">{{ $office->office_name }}</option>@endforeach</select></label><label>Isi pengumuman<textarea name="body" rows="5" required></textarea></label><button class="admin-filter-button" type="submit">Terbitkan</button></form></article></div><article class="admin-card admin-management-card"><div class="admin-card-heading"><div><span class="eyebrow">ARSIP</span><h2>Dokumen terbaru</h2></div></div><div class="admin-management-table-wrap"><table class="admin-management-table"><thead><tr><th>Dokumen</th><th>Cakupan</th><th>Ukuran</th><th>Aksi</th></tr></thead><tbody>@forelse($documents as $document)<tr><td><strong>{{ $document->title }}</strong><small>{{ $document->original_name }}</small></td><td>{{ $document->office?->office_name ?: 'Semua kantor' }}</td><td>{{ $document->file_size ? number_format($document->file_size / 1048576, 2, ',', '.') . ' MB' : '—' }}</td><td><a class="admin-text-button" href="{{ route('admin.documents.download', $document) }}">Unduh</a></td></tr>@empty<tr><td colspan="4" class="admin-directory-empty">Belum ada dokumen.</td></tr>@endforelse</tbody></table></div>@if($documents->hasPages())<div class="admin-management-pagination">{{ $documents->links() }}</div>@endif<h3 class="admin-management-subheading">Pengumuman aktif</h3>@forelse($announcements as $announcement)<div class="admin-announcement-row"><div class="admin-announcement-top"><div><strong>{{ $announcement->title }}</strong><small>{{ $announcement->office?->office_name ?: 'Semua kantor' }} · {{ $announcement->published_at?->format('d/m/Y H.i') }}</small></div><form method="post" action="{{ route('admin.announcements.delete', $announcement) }}">@csrf @method('DELETE')<button class="admin-icon-action danger" type="submit" title="Hapus pengumuman" aria-label="Hapus pengumuman {{ $announcement->title }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3m-7 0 1 13h10L18 7M10 11v5M14 11v5"/></svg></button></form></div><p>{{ $announcement->body }}</p></div>@empty<p class="muted">Belum ada pengumuman.</p>@endforelse</article>
+            <small class="admin-field-error" data-upload-error aria-live="polite"></small></div><button class="admin-filter-button" type="submit">Unggah dokumen</button></form></article><article class="admin-card admin-management-card"><div class="admin-card-heading"><div><span class="eyebrow">INFORMASI PEGAWAI</span><h2>Buat pengumuman</h2></div></div><form class="admin-management-form" method="post" action="{{ route('admin.announcements.store') }}">@csrf<label>Judul<input name="title" required placeholder="Informasi terbaru"></label><label>Kantor <select name="office_id"><option value="">Semua kantor</option>@foreach($offices as $office)<option value="{{ $office->id }}">{{ $office->display_name }}</option>@endforeach</select></label><label>Isi pengumuman<textarea name="body" rows="5" required></textarea></label><button class="admin-filter-button" type="submit">Terbitkan</button></form></article></div><article class="admin-card admin-management-card"><div class="admin-card-heading"><div><span class="eyebrow">ARSIP</span><h2>Dokumen terbaru</h2></div></div><div class="admin-management-table-wrap"><table class="admin-management-table"><thead><tr><th>Dokumen</th><th>Cakupan</th><th>Ukuran</th><th>Aksi</th></tr></thead><tbody>@forelse($documents as $document)<tr><td><strong>{{ $document->title }}</strong><small>{{ $document->original_name }}</small></td><td>{{ $document->office?->display_name ?: 'Semua kantor' }}</td><td>{{ $document->file_size ? number_format($document->file_size / 1048576, 2, ',', '.') . ' MB' : '—' }}</td><td><a class="admin-text-button" href="{{ route('admin.documents.download', $document) }}">Unduh</a></td></tr>@empty<tr><td colspan="4" class="admin-directory-empty">Belum ada dokumen.</td></tr>@endforelse</tbody></table></div>@if($documents->hasPages())<div class="admin-management-pagination">{{ $documents->links() }}</div>@endif<h3 class="admin-management-subheading">Pengumuman aktif</h3>@forelse($announcements as $announcement)<div class="admin-announcement-row"><div class="admin-announcement-top"><div><strong>{{ $announcement->title }}</strong><small>{{ $announcement->office?->display_name ?: 'Semua kantor' }} · {{ $announcement->published_at?->format('d/m/Y H.i') }}</small></div><form method="post" action="{{ route('admin.announcements.delete', $announcement) }}">@csrf @method('DELETE')<button class="admin-icon-action danger" type="submit" title="Hapus pengumuman" aria-label="Hapus pengumuman {{ $announcement->title }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3m-7 0 1 13h10L18 7M10 11v5M14 11v5"/></svg></button></form></div><p>{{ $announcement->body }}</p></div>@empty<p class="muted">Belum ada pengumuman.</p>@endforelse</article>
     @elseif(in_array($module, ['claims', 'overtime'], true))
         <article class="admin-card admin-management-card"><div class="admin-card-heading"><div><span class="eyebrow">{{ $module === 'claims' ? 'REIMBURSEMENT' : 'JAM TAMBAHAN' }}</span><h2>{{ $copy[0] }}</h2></div><span>{{ number_format($specialRequests->total(), 0, ',', '.') }} pengajuan</span></div><p class="admin-card-description">{{ $copy[1] }}</p><form class="admin-management-toolbar" method="get"><select name="status"><option value="">Semua status</option><option value="PENDING" @selected($status === 'PENDING')>Menunggu</option><option value="APPROVED" @selected($status === 'APPROVED')>Disetujui</option><option value="REJECTED" @selected($status === 'REJECTED')>Ditolak</option></select><button class="admin-filter-button" type="submit">Terapkan</button></form><div class="admin-management-table-wrap"><table class="admin-management-table"><thead><tr><th>Pegawai</th><th>Tanggal</th><th>Detail</th><th>Bukti</th><th>Status</th><th>Aksi</th></tr></thead><tbody>@forelse($specialRequests as $item)<tr><td><strong>{{ $item->employee_name }}</strong><small>{{ $item->employee_id }}</small></td><td>{{ $item->attendance_date?->format('d/m/Y') }}</td><td>{{ $item->reason ?: '—' }}</td><td>@if($item->attachment_path)<a class="admin-text-button" href="{{ route('admin.requests.attachment', $item) }}">Lihat lampiran</a>@else<span class="muted">—</span>@endif</td><td><span class="admin-report-status {{ $item->status === 'APPROVED' ? 'admin-report-status-ok' : ($item->status === 'REJECTED' ? 'admin-report-status-none' : 'admin-report-status-info') }}">{{ $statusLabel($item->status) }}</span></td><td>@if($item->status === 'PENDING')<div class="admin-management-actions"><form method="post" action="{{ route('admin.requests.approve', $item) }}">@csrf<button class="admin-text-button" type="submit">Setujui</button></form><form method="post" action="{{ route('admin.requests.reject', $item) }}">@csrf<textarea name="admin_note" required placeholder="Alasan penolakan"></textarea><button class="admin-text-button danger" type="submit">Tolak</button></form></div>@else<span class="muted">{{ $item->admin_note ?: 'Sudah diproses' }}</span>@endif</td></tr>@empty<tr><td colspan="6" class="admin-directory-empty">Belum ada pengajuan {{ strtolower($copy[0]) }}.</td></tr>@endforelse</tbody></table></div>@if($specialRequests->hasPages())<div class="admin-management-pagination">{{ $specialRequests->links() }}</div>@endif</article>
     @endif

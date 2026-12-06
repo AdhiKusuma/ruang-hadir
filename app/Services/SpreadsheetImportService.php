@@ -10,7 +10,6 @@ use App\Models\PinResetRequest;
 use App\Models\Setting;
 use App\Models\User;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -99,9 +98,6 @@ class SpreadsheetImportService
             });
             if ($affectedDates !== []) {
                 $this->facts->refreshDatesSafely($affectedDates);
-            }
-            if (in_array($dataset, ['offices', 'attendance', 'geofence_logs'], true)) {
-                Cache::forget('admin:sampling-rows:v1');
             }
         } catch (\Throwable $error) {
             $stats['error_count']++;

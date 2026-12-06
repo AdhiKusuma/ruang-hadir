@@ -20,10 +20,11 @@
         'per_page' => $filters['per_page'],
     ];
     $formatScore = static fn ($score) => $score === null ? '—' : number_format((float) $score, 1, ',', '.') . '%';
+    $leaveNames = \App\Models\LeaveType::pluck('name', 'code');
     $formatStatus = static fn (array $row) => match ($row['status']) {
         'complete' => ['Lengkap', 'admin-report-status-ok'],
         'present' => ['Belum pulang', 'admin-report-status-info'],
-        'leave' => ['Izin / cuti', 'admin-report-status-leave'],
+        'leave' => [$leaveNames[$row['request_type']] ?? 'Izin / cuti', 'admin-report-status-leave'],
         'absent' => ['Belum absen', 'admin-report-status-none'],
         'off' => ['Hari libur', 'admin-report-status-info'],
         default => ['Terpantau', 'admin-report-status-info'],
@@ -39,7 +40,7 @@
         <div class="admin-hero-actions">
             <a class="admin-export" href="{{ route('admin.attendance.export', $reportQuery) }}">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
-                <span>Ekspor CSV</span>
+                <span>Ekspor Excel</span>
             </a>
         </div>
     </div>
@@ -72,7 +73,7 @@
                     <div class="report-range-footer"><span data-range-hint>Klik tanggal awal, lalu tanggal akhir</span><button type="button" data-range-close>Selesai</button></div>
                 </div>
             </div>
-            <label><span>Kantor</span><select name="office_id" aria-label="Filter kantor"><option value="">Semua kantor</option>@foreach($offices as $office)<option value="{{ $office->id }}" @selected($filters['office_id'] === (string) $office->id)>{{ $office->office_name }}</option>@endforeach</select></label>
+            <label><span>Kantor</span><select name="office_id" aria-label="Filter kantor"><option value="">Semua kantor</option>@foreach($offices as $office)<option value="{{ $office->id }}" @selected($filters['office_id'] === (string) $office->id)>{{ $office->display_name }}</option>@endforeach</select></label>
             <label><span>Status</span><select name="status" aria-label="Filter status">@foreach($statusLabels as $value => $label)<option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>@endforeach</select></label>
             <label><span>Tampilkan</span><select name="per_page" aria-label="Jumlah data per halaman">@foreach([25, 50, 100, 200] as $size)<option value="{{ $size }}" @selected($filters['per_page'] === $size)>{{ $size }} data</option>@endforeach</select></label>
             <button class="admin-filter-button" type="submit">Terapkan</button>
@@ -97,10 +98,10 @@
                     <tr>
                         <td class="admin-report-date">{{ $row['date']->format('d/m/Y') }}</td>
                         <td><div class="admin-person"><span class="admin-avatar" aria-hidden="true">{{ strtoupper(collect(preg_split('/\s+/', trim((string) $row['user']->name), -1, PREG_SPLIT_NO_EMPTY))->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode('')) }}</span><div><b>{{ $row['user']->name }}</b><span>{{ $row['user']->employee_id }}{{ $row['user']->department ? ' · ' . $row['user']->department : '' }}</span></div></div></td>
-                        <td class="admin-report-office">{{ $row['office_name'] }}</td>
-                        <td class="admin-report-time {{ $row['check_in'] ? '' : 'muted' }}">{{ $row['check_in']?->logged_at?->format('H.i') ?: '—' }}@if($row['late_minutes'] > 0)<small>+{{ $row['late_minutes'] }} mnt</small>@endif</td>
-                        <td class="admin-report-time {{ $row['check_out'] ? '' : 'muted' }}">{{ $row['check_out']?->logged_at?->format('H.i') ?: '—' }}</td>
-                        <td><span class="admin-report-status {{ $statusClass }}">{{ $row['arrival'] === 'late' ? 'Terlambat' : $statusLabel }}</span></td>
+                        <td class="admin-report-office">{{ \App\Models\Office::displayName($row['office_name']) }}</td>
+                        <td class="admin-report-time {{ $row['check_in'] ? '' : 'muted' }}" @if($row['check_in']?->source === 'approved-leave-schedule') title="Jam sesuai jadwal dari pengajuan disetujui" @endif>{{ $row['check_in']?->logged_at?->format('H.i') ?: '—' }}@if($row['status'] !== 'leave' && $row['late_minutes'] > 0)<small>+{{ $row['late_minutes'] }} mnt</small>@endif</td>
+                        <td class="admin-report-time {{ $row['check_out'] ? '' : 'muted' }}" @if($row['check_out']?->source === 'approved-leave-schedule') title="Jam sesuai jadwal dari pengajuan disetujui" @endif>{{ $row['check_out']?->logged_at?->format('H.i') ?: '—' }}</td>
+                        <td><span class="admin-report-status {{ $statusClass }}">{{ $row['status'] !== 'leave' && $row['arrival'] === 'late' ? 'Terlambat' : $statusLabel }}</span></td>
                         <td class="admin-report-face">{{ $formatScore($row['face_score']) }}</td>
                     </tr>
                 @empty

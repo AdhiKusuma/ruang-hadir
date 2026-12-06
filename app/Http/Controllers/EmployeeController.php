@@ -32,21 +32,27 @@ class EmployeeController extends Controller
         $date = $this->requestDate($request, 'date') ?? Carbon::now(config('attendance.timezone'))->startOfDay();
         $assignedOffice = $request->user()->assignedOffice;
 
-        // ── Attendance requests: single query, pivot in PHP ──────────────────
+        // Keep the request history independent from the attendance date shown
+        // on the dashboard. An approved request for tomorrow must still be
+        // visible today when the employee opens the notification.
         $periodStart = $date->copy()->subDays(60)->toDateString();
         $periodEnd   = $date->toDateString();
 
-        $allRequests = AttendanceRequest::query()
+        $requests = AttendanceRequest::query()
             ->visibleTo($request->user())
-            ->whereBetween('attendance_date', [$periodStart, $periodEnd])
             ->latest('submitted_at')
+            ->limit(10)
             ->get();
 
-        $requests           = $allRequests->take(10);
-        $approvedLeaveCount = $allRequests->where('status', 'APPROVED')
-            ->whereIn('request_type', ['SAKIT', 'CUTI', 'DINAS_LUAR', 'LEMBUR', 'KLAIM'])
+        $periodRequests = AttendanceRequest::query()
+            ->visibleTo($request->user())
+            ->whereBetween('attendance_date', [$periodStart, $periodEnd])
+            ->get();
+
+        $approvedLeaveCount = $periodRequests->where('status', 'APPROVED')
+            ->whereIn('request_type', AttendanceRequest::leaveRequestTypes())
             ->count();
-        $cutiRequestCount   = $allRequests->where('request_type', 'CUTI')->count();
+        $cutiRequestCount   = $periodRequests->where('request_type', 'CUTI')->count();
 
         // ── LeaveType: cached for 60 min — rarely changes ────────────────────
         $leaveTypes = Cache::remember(
@@ -294,7 +300,7 @@ class EmployeeController extends Controller
 
     public function requestGeneral(Request $request): RedirectResponse
     {
-        $allowedTypes = ['SAKIT', 'CUTI', 'DINAS_LUAR', 'KLAIM', 'LEMBUR'];
+        $allowedTypes = ['KLAIM', 'LEMBUR'];
         try {
             $allowedTypes = array_values(array_unique(array_merge(
                 $allowedTypes,
@@ -308,22 +314,25 @@ class EmployeeController extends Controller
         $validated = $request->validate([
             'request_type' => ['required', Rule::in($allowedTypes)],
             'start_date' => ['required', 'date'],
-            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'end_date' => ['exclude_if:request_type,KLAIM', 'required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'max:2000'],
             'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:1024'],
         ]);
 
         $start = Carbon::parse($validated['start_date'], config('attendance.timezone'));
-        $end = Carbon::parse($validated['end_date'], config('attendance.timezone'));
-        $period = $start->isSameDay($end)
+        $isClaim = $validated['request_type'] === 'KLAIM';
+        $end = $isClaim ? $start->copy() : Carbon::parse($validated['end_date'], config('attendance.timezone'));
+        $period = $isClaim ? 'Tanggal transaksi: '.$start->format('d/m/Y') : ($start->isSameDay($end)
             ? 'Tanggal: '.$start->format('d/m/Y')
-            : 'Periode: '.$start->format('d/m/Y').' s/d '.$end->format('d/m/Y');
+            : 'Periode: '.$start->format('d/m/Y').' s/d '.$end->format('d/m/Y'));
         $path = $request->file('attachment')?->store('attendance-requests');
 
         AttendanceRequest::create([
             'request_id' => (string) str()->uuid(),
             'submitted_at' => now(config('attendance.timezone')),
             'attendance_date' => $start->toDateString(),
+            'start_date' => $start->toDateString(),
+            'end_date' => $end->toDateString(),
             'employee_id' => $request->user()->employee_id,
             'employee_name' => $request->user()->name,
             'department' => $request->user()->department,

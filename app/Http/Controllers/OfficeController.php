@@ -6,7 +6,6 @@ use App\Models\AttendanceRequest;
 use App\Models\Office;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 
 class OfficeController extends Controller
@@ -31,6 +30,10 @@ class OfficeController extends Controller
                 ->paginate(12)
                 ->withQueryString(),
             'editingOffice' => $editingOffice,
+            'officeTypes' => collect(['Kantor pusat', 'Kantor wilayah', 'Kantor cabang', 'Kantor kas'])
+                ->merge(Office::query()->whereNotNull('office_type')->distinct()->pluck('office_type'))->filter()->unique()->values(),
+            'parentBranches' => Office::query()->whereNotNull('branch_name')->where('branch_name', '!=', '')
+                ->distinct()->orderBy('branch_name')->pluck('branch_name'),
             'pendingCount' => AttendanceRequest::query()->where('status', 'PENDING')->count(),
         ]);
     }
@@ -38,7 +41,6 @@ class OfficeController extends Controller
     public function store(Request $request): RedirectResponse
     {
         Office::create($this->validatedData($request));
-        Cache::forget('admin:sampling-rows:v1');
 
         return to_route('admin.offices')->with('success', 'Kantor berhasil ditambahkan.');
     }
@@ -46,7 +48,6 @@ class OfficeController extends Controller
     public function update(Request $request, Office $office): RedirectResponse
     {
         $office->update($this->validatedData($request));
-        Cache::forget('admin:sampling-rows:v1');
 
         return to_route('admin.offices')->with('success', 'Pengaturan kantor berhasil diperbarui.');
     }

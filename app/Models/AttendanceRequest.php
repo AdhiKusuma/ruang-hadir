@@ -23,7 +23,7 @@ class AttendanceRequest extends Model
         try {
             $types = array_merge(
                 $types,
-                LeaveType::query()->where('active', true)->pluck('code')->map(
+                LeaveType::query()->pluck('code')->map(
                     static fn ($code) => strtoupper(trim((string) $code)),
                 )->all(),
             );
@@ -31,11 +31,11 @@ class AttendanceRequest extends Model
             // Keep the built-in types available during an incomplete install.
         }
 
-        return array_values(array_unique(array_filter($types)));
+        return array_values(array_diff(array_unique(array_filter($types)), ['KLAIM', 'CLAIM', 'CLAIMS', 'REIMBURSEMENT', 'REIMBURSE', 'LEMBUR', 'OVERTIME', 'OVERTIME_REQUEST', 'ATTENDANCE_ERROR', 'OVERNIGHT']));
     }
 
     protected $fillable = [
-        'request_id', 'submitted_at', 'attendance_date', 'employee_id',
+        'request_id', 'submitted_at', 'attendance_date', 'start_date', 'end_date', 'employee_id',
         'employee_name', 'department', 'request_type', 'correction_action',
         'correction_time_in', 'correction_time_out', 'reason', 'attachment_path',
         'status', 'admin_note', 'reviewed_at', 'reviewed_by',
@@ -46,6 +46,8 @@ class AttendanceRequest extends Model
         return [
             'submitted_at' => 'datetime',
             'attendance_date' => 'date:Y-m-d',
+            'start_date' => 'date:Y-m-d',
+            'end_date' => 'date:Y-m-d',
             'reviewed_at' => 'datetime',
         ];
     }
@@ -67,8 +69,37 @@ class AttendanceRequest extends Model
             ->whereIn('request_type', self::leaveRequestTypes());
     }
 
+    public function scopeOverlapping(Builder $query, string $from, string $to): Builder
+    {
+        return $query->whereRaw('DATE(COALESCE(start_date, attendance_date)) <= ?', [$to])
+            ->whereRaw('DATE(COALESCE(end_date, start_date, attendance_date)) >= ?', [$from]);
+    }
+
+    public function scheduledAttendance(\Carbon\Carbon $date, array $schedule, string $action): Attendance
+    {
+        $record = new Attendance([
+            'attendance_date' => $date->toDateString(),
+            'employee_id' => $this->employee_id,
+            'action' => $action,
+            'source' => 'approved-leave-schedule',
+            'attendance_status' => 'APPROVED_LEAVE',
+        ]);
+        // This is an unsaved report value. Preserve its timezone rather than
+        // serializing to a timezone-less database string and re-casting as UTC.
+        $record->setRawAttributes(array_merge($record->getAttributes(), [
+            'logged_at' => $date->copy()->setTimeFromTimeString($schedule[$action === 'CHECK_IN' ? 'start' : 'end']),
+        ]));
+
+        return $record;
+    }
+
     public function reviewer()
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class, 'employee_id', 'employee_id');
     }
 }

@@ -12,15 +12,12 @@
 
 /* Admin report tables */
 .report-filter-bar{display:grid;grid-template-columns:minmax(220px,1.3fr) repeat(3,minmax(150px,1fr)) auto;align-items:end;gap:9px;padding:17px 0;border-bottom:1px solid #edf0f4;margin-bottom:9px}
-.attendance-table-wrap,.sampling-table-wrap{margin:0 -24px}
-.attendance-table,.sampling-table{min-width:1160px}
-.attendance-table th,.sampling-table th{background:#f8fafc}
-.attendance-table td strong,.sampling-table td strong{display:block}
-.attendance-table td small,.sampling-table td small{display:block;margin-top:3px;color:#7a899f;font-size:11px}
+.attendance-table-wrap{margin:0 -24px}
+.attendance-table{min-width:1160px}
+.attendance-table th{background:#f8fafc}
+.attendance-table td strong{display:block}
+.attendance-table td small{display:block;margin-top:3px;color:#7a899f;font-size:11px}
 .location-link{color:#182337;font-weight:750;text-decoration:none;white-space:nowrap}
 .location-link:hover{text-decoration:underline}
-.sampling-card{overflow:hidden}
-.sampling-table td{vertical-align:top}
-.sampling-table td:nth-child(2),.sampling-table td:nth-child(3){min-width:170px}
 @media(max-width:1100px){.report-filter-bar{grid-template-columns:repeat(2,minmax(0,1fr))}.report-filter-bar input:first-of-type{grid-column:1 / -1}}
-@media(max-width:760px){.attendance-table-wrap,.sampling-table-wrap{margin:0 -19px}.report-filter-bar{grid-template-columns:1fr}.report-filter-bar input:first-of-type{grid-column:auto}.report-filter-bar .button{width:100%}}
+@media(max-width:760px){.attendance-table-wrap{margin:0 -19px}.report-filter-bar{grid-template-columns:1fr}.report-filter-bar input:first-of-type{grid-column:auto}.report-filter-bar .button{width:100%}}

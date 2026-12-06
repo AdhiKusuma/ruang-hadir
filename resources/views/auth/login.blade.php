@@ -47,12 +47,39 @@
 
 <script>
 (() => {
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) window.location.reload();
+    });
     const form = document.querySelector('#login-form'), idInput = document.querySelector('#employee_id'), idNext = document.querySelector('#id-next'), idField = document.querySelector('#id-field'), idError = document.querySelector('#id-error'), roleHint = document.querySelector('#role-hint'), roleText = document.querySelector('#role-text'), loginType = document.querySelector('#login_type'), stepId = document.querySelector('#login-step-id'), stepPin = document.querySelector('#login-step-pin'), title = document.querySelector('#login-title'), subtitle = document.querySelector('#login-subtitle'), orb = document.querySelector('#login-orb'), progress = document.querySelector('#login-progress'), whoAvatar = document.querySelector('#who-avatar'), whoName = document.querySelector('#who-name'), whoTag = document.querySelector('#who-tag'), pin = document.querySelector('#pin'), pinError = document.querySelector('#pin-error');
+    const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+    let csrf = csrfMeta?.content || '';
     const circumference = 2 * Math.PI * 40;
     const detect = () => { const value = idInput.value.trim(); if (/^admin(?:-|$)/i.test(value)) return 'admin'; if (value.length >= 3) return 'employee'; return null; };
     let identifyTimer = null, identifyController = null, identifiedRole = null, accountStatus = 'idle', identifySequence = 0;
     const identifyCache = new Map();
     const setRoleCopy = (label, role = null) => { roleHint.classList.toggle('on', !!role); idNext.classList.toggle('ready', !!role); roleText.textContent = label; };
+    const refreshCsrfToken = async () => {
+        const response = await fetch('{{ route('login') }}', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' } });
+        if (!response.ok) return false;
+        const html = await response.text();
+        const token = new DOMParser().parseFromString(html, 'text/html').querySelector('meta[name="csrf-token"]')?.content;
+        if (!token) return false;
+        csrf = token;
+        if (csrfMeta) csrfMeta.content = token;
+        return true;
+    };
+    const requestAccountCheck = async (value, signal) => {
+        const options = { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ employee_id: value }), signal };
+        let response = await fetch('{{ route('login.identify') }}', options);
+        if (response.status === 419 && await refreshCsrfToken()) {
+            response = await fetch('{{ route('login.identify') }}', { ...options, headers: { ...options.headers, 'X-CSRF-TOKEN': csrf } });
+        }
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(response.status >= 500 ? 'Server tidak dapat memeriksa akun.' : (result.message || 'Pengecekan akun gagal.'));
+        }
+        return result;
+    };
     const identifyAccount = () => {
         const value = idInput.value.trim().toUpperCase();
         const sequence = ++identifySequence;
@@ -69,10 +96,8 @@
             const controller = new AbortController();
             identifyController = controller;
             try {
-                const response = await fetch('{{ route('login.identify') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ employee_id: value }), signal: controller.signal });
-                const result = await response.json();
+                const result = await requestAccountCheck(value, controller.signal);
                 if (sequence !== identifySequence) return;
-                if (!response.ok) throw new Error('Pengecekan akun gagal.');
                 if (result.status === 'recognized') { accountStatus = 'recognized'; identifiedRole = result.role; loginType.value = result.role; identifyCache.set(value, { status: accountStatus, role: result.role, label: result.label }); setRoleCopy(result.label, result.role); return; }
                 accountStatus = result.status === 'unverified' ? 'unverified' : 'idle';
                 identifyCache.set(value, { status: accountStatus, role: null, label: result.label || 'Peran belum dikenali' });
@@ -80,13 +105,12 @@
             } catch (error) {
                 if (error.name === 'AbortError' || sequence !== identifySequence) return;
                 accountStatus = 'error';
-                setRoleCopy('Pengecekan akun gagal');
+                setRoleCopy(error.message || 'Pengecekan akun gagal');
             }
         }, 650);
     };
     const next = () => { const value = idInput.value.trim(); const role = identifiedRole || (accountStatus === 'idle' ? detect() : null); if (!role) { idField.classList.add('invalid'); idError.textContent = accountStatus === 'unverified' ? 'Akun belum terverifikasi.' : (accountStatus === 'error' ? 'Pengecekan akun gagal. Coba lagi.' : 'Tunggu sampai akun selesai diverifikasi.'); return; } idField.classList.remove('invalid'); idError.textContent = ''; loginType.value = role; whoName.textContent = value.toUpperCase(); whoAvatar.textContent = role === 'admin' ? value.charAt(0).toUpperCase() : 'P'; whoTag.textContent = role === 'admin' ? 'Admin' : 'Pegawai'; title.textContent = role === 'admin' ? 'Halo, Administrator.' : 'Selamat datang kembali.'; subtitle.textContent = 'Masukkan kata sandi untuk melanjutkan.'; stepId.classList.remove('active'); stepPin.classList.add('active', 'pin-ready'); progress.style.strokeDashoffset = String(circumference * (role === 'admin' ? .67 : .5)); setTimeout(() => pin.focus(), 180); };
     const back = () => { stepPin.classList.remove('active', 'pin-ready'); stepId.classList.add('active'); title.textContent = 'Satu akun untuk setiap kehadiran.'; subtitle.textContent = 'Masuk dengan Nomer Induk Pegawai kantor Anda.'; orb.classList.remove('done'); progress.style.strokeDashoffset = String(circumference); pin.value = ''; pinError.textContent = ''; setTimeout(() => idInput.focus(), 120); };
-    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const passkeyButton = document.querySelector('#passkey-button');
     const toBase64 = (buffer) => { let binary = ''; const bytes = new Uint8Array(buffer); bytes.forEach((byte) => { binary += String.fromCharCode(byte); }); return btoa(binary); };
     const decodeBinaryValues = (value) => {
