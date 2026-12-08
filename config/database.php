@@ -64,6 +64,28 @@ return [
             ]) : [],
         ],
 
+        // Optional read-only connection used by attendance reports to resolve
+        // employee unit codes without copying personnel mappings into this app.
+        'simpeg' => [
+            'driver' => 'mysql',
+            'url' => env('SIMPEG_DB_URL'),
+            'host' => env('SIMPEG_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('SIMPEG_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('SIMPEG_DB_DATABASE'),
+            'username' => env('SIMPEG_DB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('SIMPEG_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'unix_socket' => env('SIMPEG_DB_SOCKET', env('DB_SOCKET', '')),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('SIMPEG_MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

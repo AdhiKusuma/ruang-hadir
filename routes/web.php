@@ -83,6 +83,7 @@ Route::middleware(['auth', 'session.lifetime', PreventBrowserCache::class])->gro
         Route::get('/export', [AdminController::class, 'export'])->name('admin.export');
         Route::post('/geofence', [AdminController::class, 'toggleGeofence'])->name('admin.geofence.toggle');
         Route::post('/requests/{attendanceRequest}/approve', [AttendanceRequestController::class, 'approve'])->name('admin.requests.approve');
+        Route::post('/requests/approve-all', [AttendanceRequestController::class, 'approveAll'])->name('admin.requests.approve-all');
         Route::post('/requests/{attendanceRequest}/reject', [AttendanceRequestController::class, 'reject'])->name('admin.requests.reject');
         Route::get('/requests/{attendanceRequest}/attachment', [AttendanceRequestController::class, 'downloadAttachment'])->name('admin.requests.attachment');
         Route::get('/imports', [ImportController::class, 'create'])->name('admin.imports.create');

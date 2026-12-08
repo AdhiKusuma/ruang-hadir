@@ -264,20 +264,21 @@ class AttendanceFactService
                 $checkIn ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_IN');
                 $checkOut ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_OUT');
             }
+            $lateByTime = $cutoff && $checkIn?->logged_at
+                ? $checkIn->logged_at->format('H:i') > $cutoff->format('H:i')
+                : false;
             $arrivalStatus = match (true) {
                 (bool) $approvedRequest => 'APPROVED_LEAVE',
                 ! $checkIn => 'NONE',
                 $checkIn->isCorrection() => 'CORRECTION',
-                strtoupper((string) $checkIn->attendance_status) === 'LATE'
-                    || ($cutoff && $checkIn->logged_at && $checkIn->logged_at->greaterThan($cutoff)) => 'LATE',
+                $lateByTime
+                    || (! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'LATE',
                 default => 'ON_TIME',
             };
             $workStatus = $approvedRequest
                 ? 'LEAVE'
                 : ($checkIn || $checkOut ? 'PRESENT' : ($schedule ? 'ABSENT' : 'OFF'));
-            $lateMinutes = $arrivalStatus === 'LATE' && $cutoff && $checkIn?->logged_at && $checkIn->logged_at->greaterThan($cutoff)
-                ? (int) round($cutoff->diffInMinutes($checkIn->logged_at))
-                : 0;
+            $lateMinutes = $arrivalStatus === 'LATE' ? $this->lateMinutes($checkIn?->logged_at, $cutoff) : 0;
 
             return [
                 'attendance_date' => $date->toDateString(),
@@ -343,6 +344,18 @@ class AttendanceFactService
         $schedule = config('attendance.weekly_schedule.'.$date->isoWeekday());
 
         return is_array($schedule) ? $schedule : null;
+    }
+
+    private function lateMinutes(?Carbon $loggedAt, ?Carbon $cutoff): int
+    {
+        if (! $loggedAt || ! $cutoff) {
+            return 0;
+        }
+
+        $loggedMinute = ($loggedAt->hour * 60) + $loggedAt->minute;
+        $cutoffMinute = ($cutoff->hour * 60) + $cutoff->minute;
+
+        return max(0, $loggedMinute - $cutoffMinute);
     }
 
     private function preferred(Collection $rows): ?Attendance

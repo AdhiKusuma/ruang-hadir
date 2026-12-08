@@ -2,6 +2,26 @@
 
 @section('content')
 @php
+    $formatCorrectionTime = static function ($value): string {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('H.i');
+        }
+
+        $value = trim((string) $value);
+        if ($value === '') {
+            return '—';
+        }
+
+        foreach (['H:i:s', 'H:i'] as $format) {
+            try {
+                return \Carbon\Carbon::createFromFormat($format, $value)->format('H.i');
+            } catch (\Throwable) {
+                // Coba format jam berikutnya.
+            }
+        }
+
+        return $value;
+    };
     $requestLabel = static fn ($type) => match ($type) {
         'ATTENDANCE_ERROR' => 'Koreksi absensi',
         'OVERNIGHT' => 'Lintas hari',
@@ -473,7 +493,21 @@
 
         <div class="approval-workspace">
             <section class="approval-results" aria-label="Daftar pengajuan">
-                <div class="approval-results-heading"><div><span class="eyebrow">DAFTAR PENGAJUAN</span><h2>{{ number_format($requests->total(), 0, ',', '.') }} pengajuan</h2></div><span>Terbaru</span></div>
+                <div class="approval-results-heading">
+                    <div><span class="eyebrow">DAFTAR PENGAJUAN</span><h2>{{ number_format($requests->total(), 0, ',', '.') }} pengajuan</h2></div>
+                    <div class="approval-results-actions">
+                        <span>Terbaru</span>
+                        @if(($approvalStatus ?? 'PENDING') === 'PENDING' && $requests->total() > 0)
+                            <form method="post" action="{{ route('admin.requests.approve-all') }}" data-approval-bulk-form data-approval-bulk-count="{{ $requests->total() }}">
+                                @csrf
+                                @foreach(['approval_search', 'approval_office', 'approval_type', 'approval_from', 'approval_to'] as $approvalFilter)
+                                    <input type="hidden" name="{{ $approvalFilter }}" value="{{ request($approvalFilter) }}">
+                                @endforeach
+                                <button class="admin-approval-approve-all" type="submit">Setujui semua</button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
                 <div class="admin-approval-list">
                     @forelse($requests as $item)
                         @php
@@ -508,8 +542,8 @@
                         <div><dt>Periode</dt><dd>{{ $approvalSelectedFrom?->locale('id')->translatedFormat('d M Y') }}@if($approvalSelectedTo && $approvalSelectedFrom && ! $approvalSelectedFrom->isSameDay($approvalSelectedTo)) — {{ $approvalSelectedTo->locale('id')->translatedFormat('d M Y') }}@endif</dd></div>
                         <div><dt>Diajukan</dt><dd>{{ $approvalSelectedItem->submitted_at?->locale('id')->translatedFormat('d M Y, H.i') ?: '—' }}</dd></div>
                         @if($approvalSelectedItem->request_type === 'ATTENDANCE_ERROR')
-                            <div><dt>Usulan clock in</dt><dd>{{ $approvalSelectedItem->correction_time_in?->format('H.i') ?: '—' }}</dd></div>
-                            <div><dt>Usulan clock out</dt><dd>{{ $approvalSelectedItem->correction_time_out?->format('H.i') ?: '—' }}</dd></div>
+                            <div><dt>Usulan clock in</dt><dd>{{ $formatCorrectionTime($approvalSelectedItem->correction_time_in) }}</dd></div>
+                            <div><dt>Usulan clock out</dt><dd>{{ $formatCorrectionTime($approvalSelectedItem->correction_time_out) }}</dd></div>
                         @endif
                     </dl>
                     <div class="approval-detail-section"><h3>Alasan / keterangan</h3><p>{!! nl2br(e($approvalSelectedItem->reason ?: 'Tidak ada keterangan.')) !!}</p></div>
@@ -556,6 +590,22 @@
             <button class="admin-reset-submit" type="submit">Tolak pengajuan</button>
         </div>
     </form>
+</dialog>
+
+<dialog class="admin-reset-dialog admin-bulk-approval-dialog" id="admin-bulk-approval-dialog" aria-labelledby="admin-bulk-approval-title" aria-describedby="admin-bulk-approval-description">
+    <div class="admin-bulk-approval-form">
+        <div class="admin-bulk-approval-heading">
+            <span class="admin-bulk-approval-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 20 7v5.2c0 4.5-3.1 7.3-8 8.8-4.9-1.5-8-4.3-8-8.8V7l8-3.5Z"/><path d="m8.5 12 2.2 2.2 4.8-4.8"/></svg></span>
+            <div><span class="eyebrow">PERSETUJUAN MASSAL</span><h2 id="admin-bulk-approval-title">Setujui semua pengajuan?</h2></div>
+            <button class="admin-reset-close" type="button" data-close-bulk-approval aria-label="Tutup">×</button>
+        </div>
+        <p class="admin-reset-description" id="admin-bulk-approval-description">Anda akan menyetujui <strong id="admin-bulk-approval-count">0</strong> pengajuan yang masih menunggu sesuai filter saat ini.</p>
+        <div class="admin-reset-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/></svg><span>Tindakan ini tidak dapat dibatalkan. Pastikan filter dan daftar pengajuan sudah benar.</span></div>
+        <div class="admin-reset-actions">
+            <button class="admin-reset-cancel" type="button" data-close-bulk-approval>Batal</button>
+            <button class="admin-bulk-approval-submit" type="button" data-confirm-bulk-approval>Setujui sekarang</button>
+        </div>
+    </div>
 </dialog>
 
 <script>
@@ -793,6 +843,48 @@
     rejectDialog?.querySelectorAll('[data-close-reject-request]').forEach((button) => button.addEventListener('click', closeRejectDialog));
     rejectDialog?.addEventListener('click', (event) => { if (event.target === rejectDialog) closeRejectDialog(); });
     rejectDialog?.addEventListener('cancel', (event) => { event.preventDefault(); closeRejectDialog(); });
+
+    const bulkApprovalDialog = document.querySelector('#admin-bulk-approval-dialog');
+    const bulkApprovalCount = document.querySelector('#admin-bulk-approval-count');
+    const closeBulkApprovalDialog = () => bulkApprovalDialog?.close();
+    let pendingBulkApprovalForm = null;
+
+    document.querySelectorAll('[data-approval-bulk-form]').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            if (form.dataset.confirmed === 'true') {
+                delete form.dataset.confirmed;
+                const button = form.querySelector('button[type="submit"]');
+                if (button) {
+                    button.disabled = true;
+                    button.textContent = 'Memproses…';
+                }
+                return;
+            }
+
+            event.preventDefault();
+            pendingBulkApprovalForm = form;
+            if (bulkApprovalCount) {
+                bulkApprovalCount.textContent = Number(form.dataset.approvalBulkCount || 0).toLocaleString('id-ID');
+            }
+            bulkApprovalDialog?.showModal();
+            window.setTimeout(() => bulkApprovalDialog?.querySelector('[data-confirm-bulk-approval]')?.focus(), 50);
+        });
+    });
+
+    bulkApprovalDialog?.querySelectorAll('[data-close-bulk-approval]').forEach((button) => button.addEventListener('click', () => {
+        pendingBulkApprovalForm = null;
+        closeBulkApprovalDialog();
+    }));
+    bulkApprovalDialog?.querySelector('[data-confirm-bulk-approval]')?.addEventListener('click', () => {
+        const form = pendingBulkApprovalForm;
+        if (!form) return;
+        pendingBulkApprovalForm = null;
+        form.dataset.confirmed = 'true';
+        closeBulkApprovalDialog();
+        form.requestSubmit();
+    });
+    bulkApprovalDialog?.addEventListener('click', (event) => { if (event.target === bulkApprovalDialog) { pendingBulkApprovalForm = null; closeBulkApprovalDialog(); } });
+    bulkApprovalDialog?.addEventListener('cancel', (event) => { event.preventDefault(); pendingBulkApprovalForm = null; closeBulkApprovalDialog(); });
 })();
 </script>
 @endsection

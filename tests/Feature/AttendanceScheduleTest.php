@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Attendance;
+use App\Models\AttendanceDailyFact;
 use App\Models\AttendanceRequest;
 use App\Models\FaceProfile;
 use App\Models\Holiday;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Models\WorkSchedule;
 use App\Services\AdminReportService;
 use App\Services\AttendanceService;
+use App\Services\AttendanceFactService;
 use App\Services\OfficeResolver;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,6 +23,48 @@ use Tests\TestCase;
 class AttendanceScheduleTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_attendance_office_filter_resolves_legacy_unit_labels_and_office_aliases(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $office = Office::create(['office_name' => 'KC Semarang', 'active' => true]);
+        $alias = Office::create(['office_name' => 'Kc. Semarang', 'active' => true]);
+        $cashOffice = Office::create(['office_name' => 'KanKas Sidoharjo', 'active' => true]);
+        $cashOffice->forceFill(['office_code' => '007002'])->save();
+        $otherCashOffice = Office::create(['office_name' => 'KanKas Sidoharjo Wonogiri', 'active' => true]);
+        $otherCashOffice->forceFill(['office_code' => '008006'])->save();
+        $employee = User::factory()->create([
+            'role' => 'employee', 'active' => true,
+            'branch' => 'Kantor Cabang Semarang', 'office_id' => null,
+        ]);
+        $cashEmployee = User::factory()->create([
+            'role' => 'employee', 'active' => true,
+            'branch' => 'Kantor Kas Sidoharjo', 'office_id' => $cashOffice->id,
+        ]);
+        User::factory()->create([
+            'role' => 'employee', 'active' => true,
+            'branch' => 'Kantor Kas Sidoharjo', 'office_id' => $otherCashOffice->id,
+        ]);
+        User::factory()->create([
+            'role' => 'employee', 'active' => true,
+            'branch' => 'Kantor Cabang Tegal', 'office_id' => null,
+        ]);
+
+        foreach ([$office, $alias] as $selected) {
+            $this->actingAs($admin)->get(route('admin.attendance', [
+                'from' => '2026-12-07', 'to' => '2026-12-07',
+                'office_id' => $selected->id,
+            ]))->assertOk()->assertViewHas('rows', function ($rows) use ($employee, $cashEmployee) {
+                return $rows->total() === 2
+                    && collect($rows->items())->pluck('user.id')->sort()->values()->all()
+                        === collect([$employee->id, $cashEmployee->id])->sort()->values()->all();
+            });
+        }
+        $this->actingAs($admin)->get(route('admin.attendance', [
+            'from' => '2026-12-07', 'to' => '2026-12-07', 'office_id' => $cashOffice->id,
+        ]))->assertOk()->assertViewHas('rows', fn ($rows) => $rows->total() === 1
+            && $rows->first()['user']->id === $cashEmployee->id);
+    }
 
     public function test_admin_login_accepts_employee_id_with_different_casing(): void
     {
@@ -157,6 +201,34 @@ class AttendanceScheduleTest extends TestCase
             $this->assertSame(2, $summary->getCell('I9')->getValue());
             $this->assertSame(0, $summary->getCell('H9')->getValue());
             $this->assertNotContains('Skor wajah', $detail->rangeToArray('A8:L8')[0]);
+            $book->disconnectWorksheets();
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function test_attendance_excel_export_omits_non_working_days_by_default(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        User::factory()->create(['role' => 'employee', 'active' => true, 'employee_id' => 'EMP-OFF-EXPORT']);
+
+        $response = $this->actingAs($admin)->get(route('admin.attendance.export', [
+            'from' => '2026-12-06',
+            'to' => '2026-12-07',
+        ]));
+        $response->assertOk();
+
+        $path = tempnam(sys_get_temp_dir(), 'attendance-off-export-');
+        try {
+            file_put_contents($path, $response->streamedContent());
+            $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+            $detail = $book->getSheetByName('Detail harian');
+            $this->assertSame(9, $detail->getHighestDataRow());
+            $this->assertSame('Senin', $detail->getCell('C9')->getValue());
+            $this->assertSame(
+                'Hadir termasuk terlambat. Hari libur tidak disertakan pada ekspor Semua status.',
+                $book->getSheetByName('Rekap pegawai')->getCell('A7')->getValue(),
+            );
             $book->disconnectWorksheets();
         } finally {
             unlink($path);
@@ -453,6 +525,42 @@ class AttendanceScheduleTest extends TestCase
         $this->assertSame('late', $rows->firstWhere('user.employee_id', $employee->employee_id)['arrival']);
     }
 
+    public function test_early_imported_attendance_is_not_late_when_legacy_status_is_stale(): void
+    {
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-EARLY',
+            'name' => 'Pegawai Datang Awal',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+        $date = Carbon::create(2026, 12, 5, 0, 0, 0, config('attendance.timezone'));
+
+        Attendance::query()->create([
+            'attendance_date' => $date->toDateString(),
+            'logged_at' => $date->copy()->setTime(6, 10),
+            'employee_id' => $employee->employee_id,
+            'employee_name' => $employee->name,
+            'action' => 'CHECK_IN',
+            'source' => 'legacy-import',
+            'attendance_status' => 'LATE',
+        ]);
+
+        app(AttendanceFactService::class)->refreshDate($date, true);
+
+        $fact = AttendanceDailyFact::query()
+            ->where('employee_id', $employee->employee_id)
+            ->where('attendance_date', $date->toDateString())
+            ->first();
+        $row = app(AdminReportService::class)
+            ->attendanceReportRows($date, $date)
+            ->firstWhere('user.employee_id', $employee->employee_id);
+
+        $this->assertSame('ON_TIME', $fact?->arrival_status);
+        $this->assertSame(0, $fact?->late_minutes);
+        $this->assertSame('on_time', $row['arrival']);
+        $this->assertSame(0, $row['late_minutes']);
+    }
+
     public function test_only_approved_leave_requests_change_attendance_status_to_leave(): void
     {
         $claimEmployee = User::factory()->create([
@@ -576,6 +684,108 @@ class AttendanceScheduleTest extends TestCase
             'status' => 'REJECTED',
             'admin_note' => 'Lampiran belum sesuai.',
             'reviewed_by' => $admin->id,
+        ]);
+    }
+
+    public function test_admin_can_approve_all_pending_requests_matching_filters(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-BULK-APPROVE',
+            'role' => 'admin',
+        ]);
+        $matching = AttendanceRequest::query()->create([
+            'request_id' => 'REQ-BULK-001',
+            'submitted_at' => Carbon::parse('2026-12-04 08:00', config('attendance.timezone')),
+            'attendance_date' => '2026-12-04',
+            'employee_id' => 'EMP-BULK-A',
+            'employee_name' => 'Pegawai Bulk A',
+            'request_type' => 'SAKIT',
+            'reason' => 'Pemeriksaan kesehatan',
+            'status' => 'PENDING',
+        ]);
+        $notMatching = AttendanceRequest::query()->create([
+            'request_id' => 'REQ-BULK-002',
+            'submitted_at' => Carbon::parse('2026-12-04 08:01', config('attendance.timezone')),
+            'attendance_date' => '2026-12-04',
+            'employee_id' => 'EMP-BULK-B',
+            'employee_name' => 'Pegawai Bulk B',
+            'request_type' => 'SAKIT',
+            'reason' => 'Pemeriksaan kesehatan',
+            'status' => 'PENDING',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.requests.approve-all'), ['approval_search' => 'Pegawai Bulk A'])
+            ->assertRedirect()
+            ->assertSessionHas('success', '1 pengajuan berhasil disetujui.');
+
+        $this->assertDatabaseHas('attendance_requests', ['id' => $matching->id, 'status' => 'APPROVED', 'reviewed_by' => $admin->id]);
+        $this->assertDatabaseHas('attendance_requests', ['id' => $notMatching->id, 'status' => 'PENDING']);
+    }
+
+    public function test_approved_overnight_request_closes_open_clock_out_on_period_end(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-OVERNIGHT',
+            'role' => 'admin',
+        ]);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-OVERNIGHT',
+            'name' => 'Pegawai Lintas Hari',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+
+        Attendance::create([
+            'attendance_date' => '2026-12-07',
+            'logged_at' => Carbon::parse('2026-12-07 07:40', config('attendance.timezone')),
+            'employee_id' => $employee->employee_id,
+            'employee_name' => $employee->name,
+            'action' => 'CHECK_IN',
+            'source' => 'browser-geolocation',
+            'attendance_status' => 'ON_TIME',
+        ]);
+        $request = AttendanceRequest::create([
+            'request_id' => 'REQ-OVERNIGHT-001',
+            'submitted_at' => Carbon::parse('2026-12-07 18:00', config('attendance.timezone')),
+            'attendance_date' => '2026-12-07',
+            'start_date' => '2026-12-07',
+            'end_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'employee_name' => $employee->name,
+            'request_type' => 'OVERNIGHT',
+            'reason' => 'Dinas lintas hari',
+            'status' => 'PENDING',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.requests.approve', $request))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('attendance_requests', [
+            'id' => $request->id,
+            'status' => 'APPROVED',
+        ]);
+        $this->assertDatabaseHas('attendances', [
+            'attendance_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'action' => 'CHECK_OUT',
+            'source' => 'overnight-approved',
+        ]);
+        $this->assertSame(
+            '2026-12-08 16:00:00',
+            Attendance::query()
+                ->where('employee_id', $employee->employee_id)
+                ->where('action', 'CHECK_OUT')
+                ->firstOrFail()
+                ->logged_at
+                ->format('Y-m-d H:i:s'),
+        );
+        $this->assertDatabaseHas('attendance_daily_facts', [
+            'attendance_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'check_out_at' => '2026-12-08 16:00:00',
         ]);
     }
 

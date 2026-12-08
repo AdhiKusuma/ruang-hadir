@@ -300,7 +300,7 @@ class EmployeeController extends Controller
 
     public function requestGeneral(Request $request): RedirectResponse
     {
-        $allowedTypes = ['KLAIM', 'LEMBUR'];
+        $allowedTypes = ['OVERNIGHT', 'KLAIM', 'LEMBUR'];
         try {
             $allowedTypes = array_values(array_unique(array_merge(
                 $allowedTypes,

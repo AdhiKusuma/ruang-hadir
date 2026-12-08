@@ -36,6 +36,8 @@ use Throwable;
 
 class AdminController extends Controller
 {
+    private ?\App\Services\AttendanceReportOfficeFilter $attendanceOfficeFilter = null;
+
     public function __construct(
         private readonly AttendanceService $attendance,
         private readonly AdminReportService $reports,
@@ -741,14 +743,16 @@ class AdminController extends Controller
         $rows = $this->reports->attendanceReportRows($filters['from'], $filters['to']);
         $search = mb_strtolower($filters['search']);
 
+        $selectedOffice = $filters['office_id'] !== '' ? Office::find($filters['office_id']) : null;
+
         $filteredRows = $rows
-            ->filter(function (array $row) use ($filters, $search): bool {
+            ->filter(function (array $row) use ($filters, $search, $selectedOffice): bool {
                 $user = $row['user'];
                 $matchesSearch = $search === ''
                     || str_contains(mb_strtolower((string) $user->name), $search)
                     || str_contains(mb_strtolower((string) $user->employee_id), $search)
                     || str_contains(mb_strtolower((string) $user->department), $search);
-                $matchesOffice = $filters['office_id'] === '' || (string) $row['office_id'] === $filters['office_id'];
+                $matchesOffice = $filters['office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedOffice);
                 $matchesStatus = $filters['status'] === '' || $this->attendanceStatusMatches($row, $filters['status']);
 
                 return $matchesSearch && $matchesOffice && $matchesStatus;
@@ -789,8 +793,9 @@ class AdminController extends Controller
         }
         set_time_limit((int) config('attendance.export_timeout', 180));
         $filters = $this->attendanceReportFilters($request);
+        $selectedOffice = $filters['office_id'] !== '' ? Office::find($filters['office_id']) : null;
         $rows = $this->reports->attendanceReportRows($filters['from'], $filters['to'])
-            ->filter(function (array $row) use ($filters): bool {
+            ->filter(function (array $row) use ($filters, $selectedOffice): bool {
                 $search = mb_strtolower($filters['search']);
                 $user = $row['user'];
 
@@ -798,9 +803,17 @@ class AdminController extends Controller
                     || str_contains(mb_strtolower((string) $user->name), $search)
                     || str_contains(mb_strtolower((string) $user->employee_id), $search)
                     || str_contains(mb_strtolower((string) $user->department), $search))
-                    && ($filters['office_id'] === '' || (string) $row['office_id'] === $filters['office_id'])
+                    && ($filters['office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedOffice))
                     && ($filters['status'] === '' || $this->attendanceStatusMatches($row, $filters['status']));
-            })
+            });
+
+        // Default exports focus on working/attendance rows. A deliberate
+        // status=off filter can still export Sundays and configured holidays.
+        if ($filters['status'] === '') {
+            $rows = $rows->reject(fn (array $row): bool => $row['status'] === 'off');
+        }
+
+        $rows = $rows
             ->sortByDesc(fn (array $row) => $row['date']->timestamp)
             ->values();
 
@@ -1237,6 +1250,13 @@ class AdminController extends Controller
         }
 
         return null;
+    }
+
+    private function attendanceOfficeMatches(array $row, ?Office $office): bool
+    {
+        $this->attendanceOfficeFilter ??= app(\App\Services\AttendanceReportOfficeFilter::class);
+
+        return $this->attendanceOfficeFilter->matches($row, $office);
     }
 
     private function attendanceStatusMatches(array $row, string $status): bool

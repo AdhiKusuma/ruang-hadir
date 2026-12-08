@@ -4,7 +4,9 @@ use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use App\Models\Attendance;
+use App\Models\AttendanceRequest;
 use App\Services\AttendanceFactService;
+use App\Services\AttendanceService;
 use Carbon\Carbon;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
@@ -63,6 +65,49 @@ Artisan::command('ruang:olap:refresh {--date=} {--from=} {--to=}', function (Att
     $count = $facts->refreshRange($fromDate, $toDate);
     $this->info('Fact absensi selesai: ' . $count . ' baris diproses.');
 })->purpose('Build or refresh the attendance OLAP read model');
+
+Artisan::command('ruang:attendance:replay-overnight {--from=} {--to=} {--employee=} {--dry-run}', function (AttendanceService $attendance, AttendanceFactService $facts) {
+    $query = AttendanceRequest::query()
+        ->where('request_type', 'OVERNIGHT')
+        ->where('status', 'APPROVED')
+        ->when($this->option('from'), fn ($builder, $from) => $builder->whereDate('attendance_date', '>=', $from))
+        ->when($this->option('to'), fn ($builder, $to) => $builder->whereDate('attendance_date', '<=', $to))
+        ->when($this->option('employee'), fn ($builder, $employee) => $builder->where('employee_id', $employee))
+        ->orderBy('id');
+
+    $total = 0;
+    $closed = 0;
+    $skipped = 0;
+    $affectedDates = [];
+    $dryRun = (bool) $this->option('dry-run');
+
+    $query->chunkById(100, function ($requests) use ($attendance, &$total, &$closed, &$skipped, &$affectedDates, $dryRun): void {
+        foreach ($requests as $request) {
+            $total++;
+            if ($dryRun) {
+                $this->line("{$request->request_id} · {$request->employee_id} · {$request->attendance_date->toDateString()}");
+                continue;
+            }
+
+            if ($attendance->closeOvernight($request, false)) {
+                $closed++;
+                $affectedDates[] = ($request->start_date ?? $request->attendance_date)->toDateString();
+                $affectedDates[] = ($request->end_date ?? $request->start_date ?? $request->attendance_date)->toDateString();
+            } else {
+                $skipped++;
+            }
+        }
+    });
+
+    if (! $dryRun && $affectedDates !== []) {
+        $facts->refreshDatesSafely(array_unique($affectedDates));
+    }
+
+    $this->info(($dryRun ? 'Mode pemeriksaan: ' : '').$total.' pengajuan OVERNIGHT disetujui ditemukan.');
+    if (! $dryRun) {
+        $this->info("{$closed} clock out dibuat; {$skipped} dilewati karena sudah lengkap atau tidak ada clock in terbuka.");
+    }
+})->purpose('Replay automatic clock-out effects for approved overnight requests');
 
 Schedule::command('ruang:olap:refresh --date=today')
     ->everyFiveMinutes()

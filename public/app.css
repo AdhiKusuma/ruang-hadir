@@ -2958,6 +2958,16 @@ summary { cursor: pointer; font-weight: 700; }
 .admin-reset-cancel:hover { background: #f8f8f9; }
 .admin-reset-submit { border: 1px solid #efc6c2; color: #a8342d; background: #fff4f2; }
 .admin-reset-submit:hover { background: #ffe9e5; }
+.admin-bulk-approval-dialog { width: min(500px, calc(100% - 32px)); }
+.admin-bulk-approval-form { display: grid; gap: 18px; padding: 28px 30px 30px; border-radius: 24px; background: #fff; }
+.admin-bulk-approval-heading { display: flex; align-items: flex-start; gap: 12px; }
+.admin-bulk-approval-heading > div { min-width: 0; flex: 1; }
+.admin-bulk-approval-heading h2 { margin: 6px 0 0; font-size: 24px; font-weight: 500; letter-spacing: -.04em; }
+.admin-bulk-approval-icon { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border-radius: 13px; color: #19754a; background: #e7f5eb; }
+.admin-bulk-approval-icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.admin-bulk-approval-form .admin-reset-description strong { color: var(--admin-ink); font-weight: 600; }
+.admin-bulk-approval-submit { min-height: 46px; padding: 0 18px; border: 1px solid #b9e0c6; border-radius: 12px; color: #176b3f; background: #effaf2; font-size: 14px; font-weight: 600; }
+.admin-bulk-approval-submit:hover { background: #e2f5e7; }
 .admin-reject-note-label { display: grid; gap: 7px; color: var(--admin-muted); font-size: 12px; }
 .admin-reject-note-label textarea { min-height: 104px; padding: 12px 13px; border: 1px solid #dfe0e5; border-radius: 12px; color: var(--admin-ink); background: #fff; font: inherit; font-size: 14px; line-height: 1.5; resize: vertical; }
 .admin-reject-note-label textarea:focus { border-color: #b8b9c1; box-shadow: none; outline: 0; }
@@ -3216,6 +3226,30 @@ summary { cursor: pointer; font-weight: 700; }
     color: var(--admin-muted);
     font-size: 12px;
 }
+.approval-results-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+}
+.approval-results-actions > span {
+    color: var(--admin-muted);
+    font-size: 12px;
+}
+.approval-results-actions form { margin: 0; }
+.admin-approval-approve-all {
+    min-height: 34px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 999px;
+    color: #fff;
+    background: #202022;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.admin-approval-approve-all:hover { opacity: .88; }
+.admin-approval-approve-all:disabled { cursor: wait; opacity: .58; }
 .approval-request-row {
     display: flex;
     align-items: center;
@@ -4763,6 +4797,7 @@ html[data-theme="dark"] .admin-radius-control,
 html[data-theme="dark"] .admin-live,
 html[data-theme="dark"] .admin-export,
 html[data-theme="dark"] .admin-reset-form,
+html[data-theme="dark"] .admin-bulk-approval-form,
 html[data-theme="dark"] .employee-screen .card,
 html[data-theme="dark"] .employee-screen .status-pill,
 html[data-theme="dark"] .employee-screen .history-card,
@@ -4811,6 +4846,9 @@ html[data-theme="dark"] .ui-date-input,
 html[data-theme="dark"] .ui-time-input { background-color: var(--surface); }
 html[data-theme="dark"] .admin-management-screen input[type="checkbox"] { border-color: var(--line); background-color: var(--surface); }
 html[data-theme="dark"] .admin-management-screen input[type="checkbox"]:checked { border-color: var(--ink); background-color: var(--ink); }
+html[data-theme="dark"] .admin-bulk-approval-icon { color: #8ed4a5; background: rgba(87, 180, 117, .16); }
+html[data-theme="dark"] .admin-bulk-approval-submit { border-color: #4e9465; color: #b9edc7; background: rgba(72, 148, 95, .16); }
+html[data-theme="dark"] .admin-bulk-approval-submit:hover { background: rgba(72, 148, 95, .25); }
 html[data-theme="dark"] .admin-icon-action,
 html[data-theme="dark"] .admin-text-button { border-color: var(--line); color: var(--muted-strong); background: var(--surface-soft); }
 html[data-theme="dark"] .admin-icon-action:hover,
@@ -5357,7 +5395,9 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
 @media (max-width: 720px) {
     .admin-reset-dialog { width: calc(100% - 24px); max-height: calc(100dvh - 24px); }
     .admin-reset-dialog .admin-reset-form { padding: 20px; gap: 16px; }
+    .admin-bulk-approval-form { padding: 20px; gap: 16px; }
     .admin-reset-heading h2 { font-size: 21px; }
+    .admin-bulk-approval-heading h2 { font-size: 21px; }
     .admin-users-card .admin-face-inline { display: grid; gap: 12px; }
     .admin-users-card .admin-face-inline-heading { display: flex; flex-wrap: wrap; align-items: center; }
     .admin-users-card .admin-face-status-total { padding-left: 0; }

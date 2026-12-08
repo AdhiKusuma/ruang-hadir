@@ -1,0 +1,836 @@
+[
+  {
+    "code": "000000",
+    "branch_code": "000",
+    "name": "Kantor Pusat",
+    "level": "KP"
+  },
+  {
+    "code": "000001",
+    "branch_code": "000",
+    "name": "Kantor Wilayah Semarang",
+    "level": null
+  },
+  {
+    "code": "000002",
+    "branch_code": "000",
+    "name": "Kantor Wilayah Solo Raya",
+    "level": null
+  },
+  {
+    "code": "000003",
+    "branch_code": "000",
+    "name": "Kantor Wilayah Banyumas",
+    "level": null
+  },
+  {
+    "code": "000004",
+    "branch_code": "000",
+    "name": "Kantor Wilayah Pekalongan",
+    "level": null
+  },
+  {
+    "code": "001000",
+    "branch_code": "001",
+    "name": "Kc. Utama",
+    "level": "KC"
+  },
+  {
+    "code": "002000",
+    "branch_code": "002",
+    "name": "Kc. Rembang",
+    "level": "KC"
+  },
+  {
+    "code": "002001",
+    "branch_code": "002",
+    "name": "KanKas Bulu (off)",
+    "level": "KK"
+  },
+  {
+    "code": "002002",
+    "branch_code": "002",
+    "name": "KanKas Sumber",
+    "level": "KK"
+  },
+  {
+    "code": "002003",
+    "branch_code": "002",
+    "name": "KanKas TPI",
+    "level": "KK"
+  },
+  {
+    "code": "002004",
+    "branch_code": "002",
+    "name": "KanKas Kaliori",
+    "level": "KK"
+  },
+  {
+    "code": "003000",
+    "branch_code": "003",
+    "name": "Kc. Pati",
+    "level": "KC"
+  },
+  {
+    "code": "003001",
+    "branch_code": "003",
+    "name": "Kankas Tayu",
+    "level": "KK"
+  },
+  {
+    "code": "004000",
+    "branch_code": "004",
+    "name": "Kc. Demak",
+    "level": "KC"
+  },
+  {
+    "code": "004001",
+    "branch_code": "004",
+    "name": "KanKas Dempet",
+    "level": "KK"
+  },
+  {
+    "code": "004002",
+    "branch_code": "004",
+    "name": "KanKas Bonang",
+    "level": "KK"
+  },
+  {
+    "code": "004003",
+    "branch_code": "004",
+    "name": "KanKas Guntur",
+    "level": "KK"
+  },
+  {
+    "code": "004004",
+    "branch_code": "004",
+    "name": "KanKas Karanganyar",
+    "level": "KK"
+  },
+  {
+    "code": "004005",
+    "branch_code": "004",
+    "name": "KanKas Kebonagung",
+    "level": "KK"
+  },
+  {
+    "code": "005000",
+    "branch_code": "005",
+    "name": "Kc. Kendal",
+    "level": "KC"
+  },
+  {
+    "code": "005001",
+    "branch_code": "005",
+    "name": "KanKas Weleri",
+    "level": "KK"
+  },
+  {
+    "code": "006000",
+    "branch_code": "006",
+    "name": "Kc. Salatiga",
+    "level": "KC"
+  },
+  {
+    "code": "007000",
+    "branch_code": "007",
+    "name": "Kc. Semarang",
+    "level": "KC"
+  },
+  {
+    "code": "007001",
+    "branch_code": "007",
+    "name": "KanKas Suruh",
+    "level": "KK"
+  },
+  {
+    "code": "007002",
+    "branch_code": "007",
+    "name": "KanKas Sidoharjo",
+    "level": "KK"
+  },
+  {
+    "code": "007003",
+    "branch_code": "007",
+    "name": "KanKas Kaliwungu",
+    "level": "KK"
+  },
+  {
+    "code": "007004",
+    "branch_code": "007",
+    "name": "KanKas Getasan",
+    "level": "KK"
+  },
+  {
+    "code": "007005",
+    "branch_code": "007",
+    "name": "KanKas Pabelan",
+    "level": "KK"
+  },
+  {
+    "code": "007006",
+    "branch_code": "007",
+    "name": "KanKas Tengaran",
+    "level": "KK"
+  },
+  {
+    "code": "008000",
+    "branch_code": "008",
+    "name": "Kc. Wonogiri",
+    "level": "KC"
+  },
+  {
+    "code": "008001",
+    "branch_code": "008",
+    "name": "KanKas Eromoko",
+    "level": "KK"
+  },
+  {
+    "code": "008002",
+    "branch_code": "008",
+    "name": "KanKas Pracimantoro",
+    "level": "KK"
+  },
+  {
+    "code": "008003",
+    "branch_code": "008",
+    "name": "KanKas Wuryantoro",
+    "level": "KK"
+  },
+  {
+    "code": "008004",
+    "branch_code": "008",
+    "name": "KanKas Manyaran",
+    "level": "KK"
+  },
+  {
+    "code": "008005",
+    "branch_code": "008",
+    "name": "KanKas Selogiri",
+    "level": "KK"
+  },
+  {
+    "code": "008006",
+    "branch_code": "008",
+    "name": "KanKas Sidoharjo",
+    "level": "KK"
+  },
+  {
+    "code": "008007",
+    "branch_code": "008",
+    "name": "KanKas Jatisrono",
+    "level": "KK"
+  },
+  {
+    "code": "008008",
+    "branch_code": "008",
+    "name": "KanKas Kismantoro",
+    "level": "KK"
+  },
+  {
+    "code": "008009",
+    "branch_code": "008",
+    "name": "KanKas Bulukerto",
+    "level": "KK"
+  },
+  {
+    "code": "008010",
+    "branch_code": "008",
+    "name": "KanKas Nguntoronadi",
+    "level": "KK"
+  },
+  {
+    "code": "009000",
+    "branch_code": "009",
+    "name": "Kc. Kota Surakarta",
+    "level": "KC"
+  },
+  {
+    "code": "010000",
+    "branch_code": "010",
+    "name": "Kc. Karanganyar",
+    "level": "KC"
+  },
+  {
+    "code": "010001",
+    "branch_code": "010",
+    "name": "KanKas Karanganyar",
+    "level": "KK"
+  },
+  {
+    "code": "010002",
+    "branch_code": "010",
+    "name": "KanKas Kebakkramat",
+    "level": "KK"
+  },
+  {
+    "code": "010003",
+    "branch_code": "010",
+    "name": "KanKas Gondangrejo",
+    "level": "KK"
+  },
+  {
+    "code": "010004",
+    "branch_code": "010",
+    "name": "KanKas Mojogedang",
+    "level": "KK"
+  },
+  {
+    "code": "010005",
+    "branch_code": "010",
+    "name": "KanKas Kerjo",
+    "level": "KK"
+  },
+  {
+    "code": "010006",
+    "branch_code": "010",
+    "name": "KanKas Jatipuro",
+    "level": "KK"
+  },
+  {
+    "code": "011000",
+    "branch_code": "011",
+    "name": "Kc. Sukoharjo",
+    "level": "KC"
+  },
+  {
+    "code": "011001",
+    "branch_code": "011",
+    "name": "KanKas Gatak",
+    "level": "KK"
+  },
+  {
+    "code": "011002",
+    "branch_code": "011",
+    "name": "KanKas Nguter",
+    "level": "KK"
+  },
+  {
+    "code": "011003",
+    "branch_code": "011",
+    "name": "KanKas Bulu",
+    "level": "KK"
+  },
+  {
+    "code": "011004",
+    "branch_code": "011",
+    "name": "KanKas Tawangsari",
+    "level": "KK"
+  },
+  {
+    "code": "011005",
+    "branch_code": "011",
+    "name": "KanKas Weru",
+    "level": "KK"
+  },
+  {
+    "code": "012000",
+    "branch_code": "012",
+    "name": "Kc. Sragen",
+    "level": "KC"
+  },
+  {
+    "code": "012001",
+    "branch_code": "012",
+    "name": "KanKas Gesi",
+    "level": "KK"
+  },
+  {
+    "code": "012002",
+    "branch_code": "012",
+    "name": "KanKas Ngrampal",
+    "level": "KK"
+  },
+  {
+    "code": "012003",
+    "branch_code": "012",
+    "name": "KanKas Mondokan",
+    "level": "KK"
+  },
+  {
+    "code": "012004",
+    "branch_code": "012",
+    "name": "KanKas Sumberlawang",
+    "level": "KK"
+  },
+  {
+    "code": "012005",
+    "branch_code": "012",
+    "name": "KanKas Sambungmacan",
+    "level": "KK"
+  },
+  {
+    "code": "013000",
+    "branch_code": "013",
+    "name": "Kc. Boyolali",
+    "level": "KC"
+  },
+  {
+    "code": "013001",
+    "branch_code": "013",
+    "name": "Kankas Mojosongo",
+    "level": "KK"
+  },
+  {
+    "code": "014000",
+    "branch_code": "014",
+    "name": "Kc. Magelang",
+    "level": "KC"
+  },
+  {
+    "code": "014001",
+    "branch_code": "014",
+    "name": "KanKas Tempuran",
+    "level": "KK"
+  },
+  {
+    "code": "014002",
+    "branch_code": "014",
+    "name": "KanKas Bandongan",
+    "level": "KK"
+  },
+  {
+    "code": "014003",
+    "branch_code": "014",
+    "name": "KanKas Secang",
+    "level": "KK"
+  },
+  {
+    "code": "014004",
+    "branch_code": "014",
+    "name": "KanKas Ngablak",
+    "level": "KK"
+  },
+  {
+    "code": "015000",
+    "branch_code": "015",
+    "name": "Kc. Wonosobo",
+    "level": "KC"
+  },
+  {
+    "code": "015001",
+    "branch_code": "015",
+    "name": "KanKas Kalikajar",
+    "level": "KK"
+  },
+  {
+    "code": "015002",
+    "branch_code": "015",
+    "name": "KanKas Mojotengah",
+    "level": "KK"
+  },
+  {
+    "code": "015003",
+    "branch_code": "015",
+    "name": "KanKas Kepil",
+    "level": "KK"
+  },
+  {
+    "code": "016000",
+    "branch_code": "016",
+    "name": "Kc. Purworejo",
+    "level": "KC"
+  },
+  {
+    "code": "017000",
+    "branch_code": "017",
+    "name": "Kc. Kebumen",
+    "level": "KC"
+  },
+  {
+    "code": "017001",
+    "branch_code": "017",
+    "name": "KanKas Buluspesantren",
+    "level": "KK"
+  },
+  {
+    "code": "018000",
+    "branch_code": "018",
+    "name": "Kc. Banjarnegara",
+    "level": "KC"
+  },
+  {
+    "code": "018001",
+    "branch_code": "018",
+    "name": "KanKas Pasar Wage",
+    "level": "KK"
+  },
+  {
+    "code": "018002",
+    "branch_code": "018",
+    "name": "KanKas Bawang",
+    "level": "KK"
+  },
+  {
+    "code": "018003",
+    "branch_code": "018",
+    "name": "KanKas Sigaluh",
+    "level": "KK"
+  },
+  {
+    "code": "018004",
+    "branch_code": "018",
+    "name": "KanKas Batur",
+    "level": "KK"
+  },
+  {
+    "code": "019000",
+    "branch_code": "019",
+    "name": "Kc. Purbalingga",
+    "level": "KC"
+  },
+  {
+    "code": "020000",
+    "branch_code": "020",
+    "name": "Kc. Banyumas",
+    "level": "KC"
+  },
+  {
+    "code": "020001",
+    "branch_code": "020",
+    "name": "KanKas Patikraja",
+    "level": "KK"
+  },
+  {
+    "code": "020002",
+    "branch_code": "020",
+    "name": "KanKas Sumbang",
+    "level": "KK"
+  },
+  {
+    "code": "021000",
+    "branch_code": "021",
+    "name": "Kc. Cilacap",
+    "level": "KC"
+  },
+  {
+    "code": "021001",
+    "branch_code": "021",
+    "name": "KanKas Cilacap Selatan",
+    "level": "KK"
+  },
+  {
+    "code": "021002",
+    "branch_code": "021",
+    "name": "KanKas Sentolokawat",
+    "level": "KK"
+  },
+  {
+    "code": "021003",
+    "branch_code": "021",
+    "name": "KanKas Kawunganten",
+    "level": "KK"
+  },
+  {
+    "code": "021004",
+    "branch_code": "021",
+    "name": "KanKas Kesugihan",
+    "level": "KK"
+  },
+  {
+    "code": "022000",
+    "branch_code": "022",
+    "name": "Kc. Tegal",
+    "level": "KC"
+  },
+  {
+    "code": "022001",
+    "branch_code": "022",
+    "name": "KanKas Slawi",
+    "level": "KK"
+  },
+  {
+    "code": "022002",
+    "branch_code": "022",
+    "name": "KanKas Kedungbanteng",
+    "level": "KK"
+  },
+  {
+    "code": "022003",
+    "branch_code": "022",
+    "name": "KanKas Balapulang",
+    "level": "KK"
+  },
+  {
+    "code": "022004",
+    "branch_code": "022",
+    "name": "KanKas Lebaksiu",
+    "level": "KK"
+  },
+  {
+    "code": "022005",
+    "branch_code": "022",
+    "name": "KanKas Pangkah",
+    "level": "KK"
+  },
+  {
+    "code": "022006",
+    "branch_code": "022",
+    "name": "KanKas Tarub",
+    "level": "KK"
+  },
+  {
+    "code": "022007",
+    "branch_code": "022",
+    "name": "KanKas Jatinegara",
+    "level": "KK"
+  },
+  {
+    "code": "022008",
+    "branch_code": "022",
+    "name": "KanKas Warureja",
+    "level": "KK"
+  },
+  {
+    "code": "022009",
+    "branch_code": "022",
+    "name": "KanKas Bumijawa",
+    "level": "KK"
+  },
+  {
+    "code": "022010",
+    "branch_code": "022",
+    "name": "KanKas Suradadi",
+    "level": "KK"
+  },
+  {
+    "code": "022011",
+    "branch_code": "022",
+    "name": "KanKas Margasari",
+    "level": "KK"
+  },
+  {
+    "code": "022012",
+    "branch_code": "022",
+    "name": "KanKas Pagerbarang",
+    "level": "KK"
+  },
+  {
+    "code": "023000",
+    "branch_code": "023",
+    "name": "Kc. Brebes",
+    "level": "KC"
+  },
+  {
+    "code": "023001",
+    "branch_code": "023",
+    "name": "KanKas Losari",
+    "level": "KK"
+  },
+  {
+    "code": "023002",
+    "branch_code": "023",
+    "name": "KanKas Tanjung",
+    "level": "KK"
+  },
+  {
+    "code": "023003",
+    "branch_code": "023",
+    "name": "KanKas jatibarang",
+    "level": "KK"
+  },
+  {
+    "code": "023004",
+    "branch_code": "023",
+    "name": "KanKas Wanasari",
+    "level": "KK"
+  },
+  {
+    "code": "023005",
+    "branch_code": "023",
+    "name": "KanKas Salem",
+    "level": "KK"
+  },
+  {
+    "code": "023006",
+    "branch_code": "023",
+    "name": "KanKas Tonjong",
+    "level": "KK"
+  },
+  {
+    "code": "023007",
+    "branch_code": "023",
+    "name": "KanKas Ketanggungan",
+    "level": "KK"
+  },
+  {
+    "code": "023008",
+    "branch_code": "023",
+    "name": "KanKas Kersana",
+    "level": "KK"
+  },
+  {
+    "code": "023009",
+    "branch_code": "023",
+    "name": "KanKas Paguyangan",
+    "level": "KK"
+  },
+  {
+    "code": "023010",
+    "branch_code": "023",
+    "name": "KanKas Larangan",
+    "level": "KK"
+  },
+  {
+    "code": "023011",
+    "branch_code": "023",
+    "name": "KanKas Bantarkawung",
+    "level": "KK"
+  },
+  {
+    "code": "023012",
+    "branch_code": "023",
+    "name": "KanKas Songgom",
+    "level": "KK"
+  },
+  {
+    "code": "024000",
+    "branch_code": "024",
+    "name": "Kc. Kota Tegal",
+    "level": "KC"
+  },
+  {
+    "code": "024001",
+    "branch_code": "024",
+    "name": "KanKas Tegal Timur",
+    "level": "KK"
+  },
+  {
+    "code": "024002",
+    "branch_code": "024",
+    "name": "KanKas Tegal Selatan",
+    "level": "KK"
+  },
+  {
+    "code": "024003",
+    "branch_code": "024",
+    "name": "KanKas TPI",
+    "level": "KK"
+  },
+  {
+    "code": "025000",
+    "branch_code": "025",
+    "name": "Kc. Pemalang",
+    "level": "KC"
+  },
+  {
+    "code": "025001",
+    "branch_code": "025",
+    "name": "KanKas Comal",
+    "level": "KK"
+  },
+  {
+    "code": "025002",
+    "branch_code": "025",
+    "name": "KanKas Ampelgading",
+    "level": "KK"
+  },
+  {
+    "code": "025003",
+    "branch_code": "025",
+    "name": "KanKas Bodeh",
+    "level": "KK"
+  },
+  {
+    "code": "025004",
+    "branch_code": "025",
+    "name": "KanKas Randudongkal",
+    "level": "KK"
+  },
+  {
+    "code": "025005",
+    "branch_code": "025",
+    "name": "KanKas Belik",
+    "level": "KK"
+  },
+  {
+    "code": "025006",
+    "branch_code": "025",
+    "name": "KanKas Pulosari",
+    "level": "KK"
+  },
+  {
+    "code": "026000",
+    "branch_code": "026",
+    "name": "Kc. Kota Pekalongan",
+    "level": "KC"
+  },
+  {
+    "code": "026001",
+    "branch_code": "026",
+    "name": "KanKas Pekalongan Selatan",
+    "level": "KK"
+  },
+  {
+    "code": "026002",
+    "branch_code": "026",
+    "name": "KanKas Pekalongan timur",
+    "level": "KK"
+  },
+  {
+    "code": "027000",
+    "branch_code": "027",
+    "name": "Kc. Pekalongan",
+    "level": "KC"
+  },
+  {
+    "code": "027001",
+    "branch_code": "027",
+    "name": "KanKas Kandangserang",
+    "level": "KK"
+  },
+  {
+    "code": "027002",
+    "branch_code": "027",
+    "name": "KanKas Talun",
+    "level": "KK"
+  },
+  {
+    "code": "027003",
+    "branch_code": "027",
+    "name": "KanKas Buaran",
+    "level": "KK"
+  },
+  {
+    "code": "027004",
+    "branch_code": "027",
+    "name": "KanKas Petungkriyono",
+    "level": "KK"
+  },
+  {
+    "code": "027005",
+    "branch_code": "027",
+    "name": "KanKas Paninggaran",
+    "level": "KK"
+  },
+  {
+    "code": "028000",
+    "branch_code": "028",
+    "name": "Kc. Batang",
+    "level": "KC"
+  },
+  {
+    "code": "028001",
+    "branch_code": "028",
+    "name": "KanKas Warungasem",
+    "level": "KK"
+  },
+  {
+    "code": "028002",
+    "branch_code": "028",
+    "name": "KanKas Blado",
+    "level": "KK"
+  },
+  {
+    "code": "028003",
+    "branch_code": "028",
+    "name": "KanKas Tersono",
+    "level": "KK"
+  },
+  {
+    "code": "028004",
+    "branch_code": "028",
+    "name": "KanKas Subah",
+    "level": "KK"
+  }
+]

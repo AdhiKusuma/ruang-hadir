@@ -96,6 +96,33 @@ class SpreadsheetImportService
                     }
                 }
             });
+            if ($dataset === 'attendance_requests' && $affectedDates !== []) {
+                $correctionDates = array_values(array_unique($affectedDates));
+                AttendanceRequest::query()
+                    ->whereIn('request_type', ['ATTENDANCE_ERROR', 'OVERNIGHT'])
+                    ->where('status', 'APPROVED')
+                    ->whereIn('attendance_date', $correctionDates)
+                    ->orderBy('id')
+                    ->get()
+                    ->each(function (AttendanceRequest $attendanceRequest) use (&$stats, &$affectedDates): void {
+                        try {
+                            // An imported APPROVED request already represents a
+                            // completed approval, so replay its idempotent
+                            // attendance effect without refreshing the fact row
+                            // once per request.
+                            if ($attendanceRequest->request_type === 'OVERNIGHT') {
+                                $this->attendance->closeOvernight($attendanceRequest, false);
+                            } else {
+                                $this->attendance->applyCorrection($attendanceRequest, false);
+                            }
+                            $affectedDates[] = ($attendanceRequest->start_date ?? $attendanceRequest->attendance_date)->toDateString();
+                            $affectedDates[] = ($attendanceRequest->end_date ?? $attendanceRequest->start_date ?? $attendanceRequest->attendance_date)->toDateString();
+                        } catch (\Throwable $error) {
+                            $stats['error_count']++;
+                            $stats['errors'][] = 'Koreksi '.$attendanceRequest->request_id.': '.$error->getMessage();
+                        }
+                    });
+            }
             if ($affectedDates !== []) {
                 $this->facts->refreshDatesSafely($affectedDates);
             }
@@ -170,8 +197,18 @@ class SpreadsheetImportService
 
     private function selectSheetName(array $sheetNames, string $dataset, ?string $requestedName): ?string
     {
+        if ($requestedName !== null && trim($requestedName) !== '') {
+            $requestedName = trim($requestedName);
+            if (! in_array($requestedName, $sheetNames, true)) {
+                throw new \RuntimeException('Sheet tidak ditemukan: '.$requestedName.'.');
+            }
+
+            return $requestedName;
+        }
+
         // Template import memiliki sheet kedua khusus contoh pengisian.
-        // Hanya sheet pertama yang boleh diproses agar data contoh tidak ikut masuk.
+        // Tanpa pilihan eksplisit, hanya sheet pertama yang diproses agar data
+        // contoh tidak ikut masuk.
         return $sheetNames[0] ?? null;
     }
 
@@ -254,6 +291,10 @@ class SpreadsheetImportService
                 'diajukan_pada' => 'submitted_at',
                 'date_key' => 'attendance_date',
                 'tanggal_absensi' => 'attendance_date',
+                'tanggal_mulai' => 'start_date',
+                'tanggal_selesai' => 'end_date',
+                'dari_tanggal' => 'start_date',
+                'sampai_tanggal' => 'end_date',
                 'id_pegawai' => 'employee_id',
                 'nama_pegawai' => 'employee_name',
                 'departemen' => 'department',
@@ -301,7 +342,8 @@ class SpreadsheetImportService
                     'attendance_date', 'date_key', 'logged_at', 'employee_id', 'employee_name',
                     'department', 'action', 'note', 'latitude', 'longitude', 'accuracy_m',
                     'source', 'user_agent', 'attendance_status', 'office_id', 'office_name',
-                    'distance_m', 'geofence_status', 'face_score', 'face_verified_at',
+                    'office_latitude', 'office_longitude', 'radius_m', 'distance_m',
+                    'geofence_status', 'face_score', 'face_verified_at',
                     'face_model_version',
                 ],
             ],
@@ -325,10 +367,12 @@ class SpreadsheetImportService
                 ],
                 'allowed' => [
                     'request_id', 'submitted_at', 'created_at', 'attendance_date', 'date_key',
+                    'start_date', 'end_date',
                     'employee_id', 'employee_name', 'department', 'request_type', 'type',
                     'correction_action', 'correction_time', 'correction_time_in',
                     'correction_time_out', 'reason', 'attachment_path', 'attachment_url',
-                    'attachment_name', 'status', 'admin_note', 'reviewed_at', 'reviewed_by',
+                    'attachment_name', 'attachment_file_id', 'check_in_at', 'status',
+                    'admin_note', 'reviewed_at', 'reviewed_by',
                 ],
             ],
             'pin_reset_requests' => [
@@ -819,6 +863,11 @@ class SpreadsheetImportService
         }
 
         $attendanceDate = $this->dateTime($data['attendance_date'] ?? $data['date_key'] ?? null)->toDateString();
+        $startDate = $this->dateTime($data['start_date'] ?? $attendanceDate)->toDateString();
+        $endDate = $this->dateTime($data['end_date'] ?? $startDate)->toDateString();
+        if ($endDate < $startDate) {
+            throw new \RuntimeException('Tanggal selesai tidak boleh sebelum tanggal mulai.');
+        }
         $submittedAt = $this->dateTime($data['created_at'] ?? $data['submitted_at'] ?? $attendanceDate);
         $requestType = $this->normalizeRequestType($data['request_type'] ?? $data['type'] ?? '');
         $correctionAction = $this->normalizeCorrectionAction($data['correction_action'] ?? null);
@@ -843,6 +892,8 @@ class SpreadsheetImportService
             'request_id' => $requestId,
             'submitted_at' => $submittedAt,
             'attendance_date' => $attendanceDate,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
             'employee_id' => $employeeId,
             'employee_name' => trim((string) ($data['employee_name'] ?? $employeeId)),
             'department' => trim((string) ($data['department'] ?? '')) ?: null,
@@ -860,6 +911,14 @@ class SpreadsheetImportService
 
         $existing = AttendanceRequest::where('request_id', $requestId)->first();
         if ($existing) {
+            if ($existing->status === 'APPROVED' && $values['status'] !== 'APPROVED') {
+                // A source export can be older than the current database. Never
+                // downgrade an approval that has already been executed.
+                $values['status'] = 'APPROVED';
+                $values['admin_note'] = $existing->admin_note;
+                $values['reviewed_at'] = $existing->reviewed_at;
+                $values['reviewed_by'] = $existing->reviewed_by;
+            }
             $existing->update($values);
 
             return 'updated';
@@ -957,10 +1016,23 @@ class SpreadsheetImportService
     private function dateTime($value): Carbon
     {
         if ($value instanceof \DateTimeInterface) {
-            return Carbon::instance($value)->setTimezone(config('attendance.timezone'));
+            // Excel stores date/time cells as a wall-clock value. PhpSpreadsheet
+            // returns that value in the PHP default timezone, so converting the
+            // object with setTimezone() would add the local offset a second time.
+            return Carbon::createFromFormat(
+                'Y-m-d H:i:s',
+                $value->format('Y-m-d H:i:s'),
+                config('attendance.timezone'),
+            );
         }
         if (is_numeric($value)) {
-            return Carbon::instance(ExcelDate::excelToDateTimeObject((float) $value))->setTimezone(config('attendance.timezone'));
+            $excelDate = ExcelDate::excelToDateTimeObject((float) $value);
+
+            return Carbon::createFromFormat(
+                'Y-m-d H:i:s',
+                $excelDate->format('Y-m-d H:i:s'),
+                config('attendance.timezone'),
+            );
         }
         $value = trim((string) $value);
         if ($value === '') {
@@ -1034,7 +1106,13 @@ class SpreadsheetImportService
             return null;
         }
         if (is_numeric($value) && (float) $value >= 0 && (float) $value < 1) {
-            return Carbon::instance(ExcelDate::excelToDateTimeObject((float) $value))->format('H:i:s');
+            $excelTime = ExcelDate::excelToDateTimeObject((float) $value);
+
+            return Carbon::createFromFormat(
+                'H:i:s',
+                $excelTime->format('H:i:s'),
+                config('attendance.timezone'),
+            )->format('H:i:s');
         }
 
         $value = str_replace('.', ':', trim((string) $value));

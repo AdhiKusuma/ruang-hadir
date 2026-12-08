@@ -58,13 +58,16 @@ class AdminReportService
                 $checkIn ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_IN');
                 $checkOut ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_OUT');
             }
+            $lateByTime = $cutoff && $checkIn?->logged_at
+                ? $checkIn->logged_at->format('H:i') > $cutoff->format('H:i')
+                : false;
 
             $arrival = match (true) {
                 (bool) $approvedRequest => 'leave',
                 ! $checkIn => 'none',
                 $checkIn->isCorrection() => 'correction',
-                strtoupper((string) $checkIn->attendance_status) === 'LATE'
-                    || ($cutoff && $checkIn->logged_at && $checkIn->logged_at->greaterThan($cutoff)) => 'late',
+                $lateByTime
+                    || (! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'late',
                 default => 'on_time',
             };
 
@@ -99,7 +102,6 @@ class AdminReportService
         $users = User::query()
             ->with([
                 'assignedOffice:id,office_name,branch_name',
-                'faceProfile:id,user_id,model_version,enrolled_at,last_verified_at,last_match_score,verification_count',
             ])
             ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id'])
             ->where('role', 'employee')
@@ -112,8 +114,12 @@ class AdminReportService
         }
 
         $employeeIds = $users->pluck('employee_id')->filter()->values();
-        $periodDays = $from->copy()->startOfDay()->diffInDays($to->copy()->startOfDay()) + 1;
         $factsByDateEmployee = AttendanceDailyFact::query()
+            ->select([
+                'attendance_date', 'employee_id', 'employee_name', 'office_id', 'office_name',
+                'work_status', 'arrival_status', 'request_type', 'check_in_at', 'check_out_at',
+                'face_score', 'late_minutes',
+            ])
             ->whereBetween('attendance_date', [$from->toDateString(), $to->toDateString()])
             ->where('employee_active', true)
             ->whereIn('employee_id', $employeeIds)
@@ -121,18 +127,29 @@ class AdminReportService
             ->keyBy(fn (AttendanceDailyFact $row) => $row->attendance_date->toDateString().':'.$row->employee_id);
 
         // Imports and older installations may not have a fact row yet. Keep a
-        // compatibility fallback for those specific periods while new and
-        // refreshed periods stay bounded to the indexed fact table.
-        $needsRawFallback = $factsByDateEmployee->count() < ($users->count() * $periodDays);
+        // compatibility fallback for only the missing dates. The previous
+        // implementation loaded raw attendance for the entire requested
+        // period when a single day (normally a day off) had no fact rows.
+        // That made the report exceed PHP memory limits after history imports.
+        $factCountsByDate = $factsByDateEmployee
+            ->groupBy(fn (AttendanceDailyFact $row) => $row->attendance_date->toDateString())
+            ->map->count();
+        $missingDates = collect();
+        for ($date = $from->copy()->startOfDay(); $date->lte($to); $date->addDay()) {
+            if ((int) $factCountsByDate->get($date->toDateString(), 0) < $users->count()) {
+                $missingDates->push($date->toDateString());
+            }
+        }
+
         $attendanceByDateEmployee = collect();
         $approvedRequests = collect();
-        if ($needsRawFallback) {
+        if ($missingDates->isNotEmpty()) {
             $attendanceByDateEmployee = Attendance::query()
                 ->select([
                     'id', 'attendance_date', 'logged_at', 'employee_id', 'employee_name',
                     'action', 'attendance_status', 'source', 'office_id', 'face_score',
                 ])
-            ->whereBetween('attendance_date', [$from->toDateString(), $to->toDateString()])
+            ->whereIn('attendance_date', $missingDates->all())
             ->whereIn('employee_id', $employeeIds)
             ->orderBy('logged_at')
             ->get()
@@ -205,12 +222,15 @@ class AdminReportService
                     $checkIn ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_IN');
                     $checkOut ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_OUT');
                 }
+                $lateByTime = $cutoff && $checkIn?->logged_at
+                    ? $checkIn->logged_at->format('H:i') > $cutoff->format('H:i')
+                    : false;
                 $arrival = match (true) {
                     (bool) $approvedRequest => 'leave',
                     ! $checkIn => 'none',
                     $checkIn->isCorrection() => 'correction',
-                    strtoupper((string) $checkIn->attendance_status) === 'LATE'
-                        || ($cutoff && $checkIn->logged_at && $checkIn->logged_at->greaterThan($cutoff)) => 'late',
+                    $lateByTime
+                        || (! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'late',
                     default => 'on_time',
                 };
                 $status = $approvedRequest
@@ -229,9 +249,7 @@ class AdminReportService
                     'request_type' => $approvedRequest?->request_type,
                     'check_in' => $checkIn,
                     'check_out' => $checkOut,
-                    'late_minutes' => $arrival === 'late' && $cutoff && $checkIn?->logged_at && $checkIn->logged_at->greaterThan($cutoff)
-                        ? (int) round($cutoff->diffInMinutes($checkIn->logged_at))
-                        : 0,
+                    'late_minutes' => $arrival === 'late' ? $this->lateMinutes($checkIn?->logged_at, $cutoff) : 0,
                     'face_score' => $checkIn?->face_score ?? $checkOut?->face_score,
                 ]);
             }
@@ -240,7 +258,7 @@ class AdminReportService
         return $rows;
     }
 
-    private function factAttendance(AttendanceDailyFact $fact, string $timeColumn, string $action): ?Attendance
+    private function factAttendance(AttendanceDailyFact $fact, string $timeColumn, string $action): ?object
     {
         $storedLoggedAt = $fact->{$timeColumn};
         $loggedAt = $storedLoggedAt
@@ -253,18 +271,16 @@ class AdminReportService
         $source = $fact->work_status === 'LEAVE'
             ? 'approved-leave-schedule'
             : ($fact->arrival_status === 'CORRECTION' ? 'attendance-error-approved' : 'daily-fact');
-        $record = new Attendance([
-            'attendance_date' => $fact->attendance_date,
-            'employee_id' => $fact->employee_id,
-            'employee_name' => $fact->employee_name,
-            'action' => $action,
+
+        // Historical report rows only need these display values. Avoid
+        // creating a full Eloquent Attendance model for every fact row;
+        // large date ranges can otherwise exceed the PHP worker memory limit.
+        return (object) [
+            'logged_at' => $loggedAt,
             'source' => $source,
             'attendance_status' => $action === 'CHECK_IN' ? $fact->arrival_status : null,
             'face_score' => $fact->face_score,
-        ]);
-        $record->setRawAttributes(array_merge($record->getAttributes(), ['logged_at' => $loggedAt]));
-
-        return $record;
+        ];
     }
 
     private function preferred(Collection $rows): ?Attendance
@@ -278,6 +294,18 @@ class AdminReportService
             return ($left->logged_at?->timestamp ?? PHP_INT_MAX)
                 <=> ($right->logged_at?->timestamp ?? PHP_INT_MAX);
         })->first();
+    }
+
+    private function lateMinutes(?Carbon $loggedAt, ?Carbon $cutoff): int
+    {
+        if (! $loggedAt || ! $cutoff) {
+            return 0;
+        }
+
+        $loggedMinute = ($loggedAt->hour * 60) + $loggedAt->minute;
+        $cutoffMinute = ($cutoff->hour * 60) + $cutoff->minute;
+
+        return max(0, $loggedMinute - $cutoffMinute);
     }
 
 }

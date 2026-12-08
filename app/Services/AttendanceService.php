@@ -197,7 +197,7 @@ class AttendanceService
         }
     }
 
-    public function applyCorrection(AttendanceRequest $request): void
+    public function applyCorrection(AttendanceRequest $request, bool $refreshFacts = true): void
     {
         DB::transaction(function () use ($request) {
             $existingIn = $this->findAttendance($request->employee_id, $request->attendance_date, 'CHECK_IN');
@@ -225,7 +225,83 @@ class AttendanceService
             }
         });
 
-        $this->facts->refreshEmployeeDateSafely($request->employee_id, $request->attendance_date);
+        if ($refreshFacts) {
+            $this->facts->refreshEmployeeDateSafely($request->employee_id, $request->attendance_date);
+        }
+    }
+
+    /**
+     * Close an open attendance session for an approved overnight request.
+     *
+     * An overnight request is not leave: it represents a clock-in that
+     * remains open across one or more dates. The automatic clock-out belongs
+     * to the last date in the requested period and uses that day's scheduled
+     * end time. Existing clock-outs are preserved and a missing clock-in is
+     * never manufactured.
+     */
+    public function closeOvernight(AttendanceRequest $request, bool $refreshFacts = true): bool
+    {
+        $start = ($request->start_date ?? $request->attendance_date)->copy()->startOfDay();
+        $end = ($request->end_date ?? $start)->copy()->startOfDay();
+
+        if ($end->lt($start)) {
+            [$start, $end] = [$end, $start];
+        }
+
+        $checkIn = Attendance::query()
+            ->where('employee_id', $request->employee_id)
+            ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
+            ->where('action', 'CHECK_IN')
+            ->orderBy('logged_at')
+            ->get()
+            ->first(function (Attendance $attendance): bool {
+                return ! Attendance::query()
+                    ->where('employee_id', $attendance->employee_id)
+                    ->where('attendance_date', $attendance->attendance_date->toDateString())
+                    ->where('action', 'CHECK_OUT')
+                    ->exists();
+            });
+
+        if (! $checkIn) {
+            return false;
+        }
+
+        $existingCheckOut = Attendance::query()
+            ->where('employee_id', $request->employee_id)
+            ->where('attendance_date', $end->toDateString())
+            ->where('action', 'CHECK_OUT')
+            ->first();
+
+        if ($existingCheckOut) {
+            return false;
+        }
+
+        $schedule = $this->scheduleFor($end);
+        $clockOut = $schedule['end'] ?? config('attendance.default_clock_out');
+        $loggedAt = Carbon::parse($end->format('Y-m-d').' '.$this->normalizeTime($clockOut), config('attendance.timezone'));
+
+        DB::transaction(function () use ($request, $end, $loggedAt, $checkIn): void {
+            Attendance::create([
+                'attendance_date' => $end->toDateString(),
+                'logged_at' => $loggedAt,
+                'employee_id' => $request->employee_id,
+                'employee_name' => $request->employee_name,
+                'department' => $request->department,
+                'action' => 'CHECK_OUT',
+                'note' => 'Clock out otomatis dari pengajuan lintas hari yang disetujui admin: '.$request->reason,
+                'source' => 'overnight-approved',
+                'attendance_status' => null,
+                'office_id' => $checkIn->office_id,
+                'geofence_status' => 'OVERNIGHT_APPROVED',
+            ]);
+        });
+
+        if ($refreshFacts) {
+            $this->facts->refreshEmployeeDateSafely($request->employee_id, $checkIn->attendance_date);
+            $this->facts->refreshEmployeeDateSafely($request->employee_id, $end);
+        }
+
+        return true;
     }
 
     public function upsertImported(array $data): string
@@ -309,7 +385,7 @@ class AttendanceService
             ?: $current;
         $loggedAt = Carbon::parse($request->attendance_date->format('Y-m-d').' '.$this->normalizeTime($time), config('attendance.timezone'));
         $values = [
-            'attendance_date' => $request->attendance_date,
+            'attendance_date' => $request->attendance_date->toDateString(),
             'logged_at' => $loggedAt,
             'employee_id' => $request->employee_id,
             'employee_name' => $request->employee_name,
@@ -342,8 +418,12 @@ class AttendanceService
 
     private function isLate(Attendance $attendance): bool
     {
-        return $attendance->attendance_status === 'LATE'
-            || $this->isLateAt($attendance->logged_at);
+        // When a schedule exists, the local clock-in time is authoritative.
+        // Legacy imports may contain a stale LATE label even for an early
+        // arrival, so only use that label when no timestamp is available.
+        return $attendance->logged_at
+            ? $this->isLateAt($attendance->logged_at)
+            : $attendance->attendance_status === 'LATE';
     }
 
     private function isLateAt(?Carbon $loggedAt): bool

@@ -65,7 +65,10 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
+    // Attendance timestamps are stored without timezone metadata. Keep the
+    // application's default timezone aligned with the attendance timezone so
+    // Eloquent does not interpret local clock-in times as UTC.
+    'timezone' => env('APP_TIMEZONE', env('ATTENDANCE_TIMEZONE', 'Asia/Jakarta')),
 
     /*
     |--------------------------------------------------------------------------

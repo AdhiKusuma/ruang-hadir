@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendanceRequest;
+use App\Models\LeaveType;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\AttendanceFactService;
 use App\Services\AttendanceService;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -24,22 +27,8 @@ class AttendanceRequestController extends Controller
         abort_unless($attendanceRequest->status === 'PENDING', 409, 'Pengajuan sudah diproses.');
 
         try {
-            if ($attendanceRequest->request_type === 'ATTENDANCE_ERROR') {
-                $this->attendance->applyCorrection($attendanceRequest);
-            }
-            $attendanceRequest->update([
-                'status' => 'APPROVED',
-                'admin_note' => $request->string('admin_note')->toString() ?: null,
-                'reviewed_at' => now(config('attendance.timezone')),
-                'reviewed_by' => $request->user()->id,
-            ]);
-            if (in_array($attendanceRequest->request_type, AttendanceRequest::leaveRequestTypes(), true)) {
-                $from = $attendanceRequest->start_date ?? $attendanceRequest->attendance_date;
-                $to = $attendanceRequest->end_date ?? $from;
-                for ($date = $from->copy(); $date->lte($to); $date->addDay()) {
-                    $this->facts->refreshEmployeeDateSafely($attendanceRequest->employee_id, $date);
-                }
-            }
+            $affectedDates = [];
+            $this->approveOne($request, $attendanceRequest, true, $affectedDates);
         } catch (Throwable $error) {
             return back()->withErrors(['request' => $error->getMessage()]);
         }
@@ -47,6 +36,43 @@ class AttendanceRequestController extends Controller
         $this->notifyEmployee($attendanceRequest, 'APPROVED');
 
         return back()->with('success', 'Pengajuan disetujui.');
+    }
+
+    public function approveAll(Request $request): RedirectResponse
+    {
+        $processed = 0;
+        $failed = 0;
+        $affectedDates = [];
+
+        $this->pendingApprovalQuery($request)
+            ->orderBy('id')
+            ->chunkById(100, function ($requests) use ($request, &$processed, &$failed, &$affectedDates): void {
+                foreach ($requests as $attendanceRequest) {
+                    try {
+                        $this->approveOne($request, $attendanceRequest, false, $affectedDates);
+                        $this->notifyEmployee($attendanceRequest, 'APPROVED');
+                        $processed++;
+                    } catch (Throwable $error) {
+                        $failed++;
+                        report($error);
+                    }
+                }
+            });
+
+        if ($affectedDates !== []) {
+            $this->facts->refreshDatesSafely(array_unique($affectedDates));
+        }
+
+        if ($processed === 0 && $failed === 0) {
+            return back()->with('success', 'Tidak ada pengajuan menunggu yang sesuai filter.');
+        }
+
+        $message = $processed.' pengajuan berhasil disetujui.';
+        if ($failed > 0) {
+            $message .= ' '.$failed.' pengajuan gagal diproses dan tetap perlu diperiksa.';
+        }
+
+        return back()->with('success', $message);
     }
 
     public function reject(Request $request, AttendanceRequest $attendanceRequest): RedirectResponse
@@ -92,6 +118,89 @@ class AttendanceRequestController extends Controller
 
     // ── Private helpers ────────────────────────────────────────────────────
 
+    private function approveOne(Request $request, AttendanceRequest $attendanceRequest, bool $refreshFacts, array &$affectedDates): void
+    {
+        abort_unless($attendanceRequest->status === 'PENDING', 409, 'Pengajuan sudah diproses.');
+
+        if ($attendanceRequest->request_type === 'ATTENDANCE_ERROR') {
+            $this->attendance->applyCorrection($attendanceRequest, $refreshFacts);
+            $affectedDates[] = $attendanceRequest->attendance_date->toDateString();
+        }
+
+        if ($attendanceRequest->request_type === 'OVERNIGHT'
+            && $this->attendance->closeOvernight($attendanceRequest, $refreshFacts)) {
+            $affectedDates[] = ($attendanceRequest->start_date ?? $attendanceRequest->attendance_date)->toDateString();
+            $affectedDates[] = ($attendanceRequest->end_date ?? $attendanceRequest->start_date ?? $attendanceRequest->attendance_date)->toDateString();
+        }
+
+        $attendanceRequest->update([
+            'status' => 'APPROVED',
+            'admin_note' => $request->string('admin_note')->toString() ?: null,
+            'reviewed_at' => now(config('attendance.timezone')),
+            'reviewed_by' => $request->user()->id,
+        ]);
+
+        if (in_array($attendanceRequest->request_type, AttendanceRequest::leaveRequestTypes(), true)) {
+            $from = $attendanceRequest->start_date ?? $attendanceRequest->attendance_date;
+            $to = $attendanceRequest->end_date ?? $from;
+            for ($date = $from->copy(); $date->lte($to); $date->addDay()) {
+                $affectedDates[] = $date->toDateString();
+                if ($refreshFacts) {
+                    $this->facts->refreshEmployeeDateSafely($attendanceRequest->employee_id, $date);
+                }
+            }
+        }
+    }
+
+    private function pendingApprovalQuery(Request $request): Builder
+    {
+        $search = trim($request->string('approval_search')->toString());
+        $requestType = strtoupper($request->string('approval_type')->toString());
+        $officeId = trim($request->string('approval_office')->toString());
+        $from = $this->approvalDate($request, 'approval_from');
+        $to = $this->approvalDate($request, 'approval_to');
+        $filterableTypes = array_merge(
+            AttendanceRequest::leaveRequestTypes(),
+            ['ATTENDANCE_ERROR', 'OVERNIGHT', 'KLAIM', 'LEMBUR'],
+            LeaveType::query()->where('active', true)->pluck('code')->map(fn ($code) => strtoupper((string) $code))->all(),
+        );
+
+        if ($from !== null && $to !== null && $from->gt($to)) {
+            [$from, $to] = [$to, $from];
+        }
+
+        return AttendanceRequest::query()
+            ->where('status', 'PENDING')
+            ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search) {
+                $q->where('employee_name', 'like', '%'.$search.'%')
+                    ->orWhere('employee_id', 'like', '%'.$search.'%')
+                    ->orWhere('department', 'like', '%'.$search.'%')
+                    ->orWhere('request_id', 'like', '%'.$search.'%')
+                    ->orWhere('reason', 'like', '%'.$search.'%');
+            }))
+            ->when($officeId !== '' && ctype_digit($officeId), fn ($query) => $query->whereHas('user', function ($userQuery) use ($officeId) {
+                $userQuery->where('office_id', (int) $officeId)
+                    ->orWhereHas('allowedOffices', fn ($officeQuery) => $officeQuery->whereKey((int) $officeId));
+            }))
+            ->when(in_array($requestType, array_unique($filterableTypes), true), fn ($query) => $query->where('request_type', $requestType))
+            ->when($from !== null, fn ($query) => $query->whereDate('attendance_date', '>=', $from->toDateString()))
+            ->when($to !== null, fn ($query) => $query->whereDate('attendance_date', '<=', $to->toDateString()));
+    }
+
+    private function approvalDate(Request $request, string $key): ?Carbon
+    {
+        $value = trim($request->string($key)->toString());
+        if ($value === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::createFromFormat('Y-m-d', $value, config('attendance.timezone'))->startOfDay();
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
     private function notifyEmployee(AttendanceRequest $attendanceRequest, string $status): void
     {
         $employee = User::query()
@@ -108,6 +217,7 @@ class AttendanceRequestController extends Controller
             'CUTI'             => 'Cuti',
             'SAKIT'            => 'Izin sakit',
             'DINAS_LUAR'       => 'Dinas luar',
+            'OVERNIGHT'       => 'Lintas hari',
             'KLAIM'            => 'Penggantian biaya',
             'LEMBUR'           => 'Lembur',
             default            => ucwords(strtolower(str_replace('_', ' ', $attendanceRequest->request_type))),

@@ -74,9 +74,9 @@ class AttendanceExportService
             $i++;
         }
         $this->style($summary, $i - 1, 'RekapPegawai', 'Rekap kehadiran pegawai', $filters, $scope,
-            'Hadir termasuk terlambat. Rekap hanya menghitung baris sesuai filter laporan.', [6, 18, 42, 30, 34, 14, 12, 14, 16, 16, 14, 22]);
+            'Hadir termasuk terlambat. Hari libur tidak disertakan pada ekspor Semua status.', [6, 18, 42, 30, 34, 14, 12, 14, 16, 16, 14, 22]);
         $this->style($detail, $rows->count() + 8, 'DetailKehadiran', 'Detail kehadiran harian', $filters, $scope,
-            'Jam izin mengikuti jadwal. Gunakan filter kolom untuk memilih tanggal, kantor, atau status.', [6, 15, 14, 18, 42, 30, 34, 26, 12, 12, 22, 44]);
+            'Jam izin mengikuti jadwal. Hari libur hanya muncul jika dipilih melalui filter status.', [6, 15, 14, 18, 42, 30, 34, 26, 12, 12, 22, 44]);
         $summary->freezePane('C9');
         $detail->freezePane('E9');
         if ($i > 9) $summary->getStyle('F9:L'.($i - 1))->getNumberFormat()->setFormatCode('#,##0');
