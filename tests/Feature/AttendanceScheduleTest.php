@@ -689,6 +689,37 @@ class AttendanceScheduleTest extends TestCase
         $this->assertSame('2026-12-15', $row[4] ?? null);
     }
 
+    public function test_attendance_request_export_date_filter_includes_requests_covering_that_date(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-REQUEST-OVERLAP',
+            'role' => 'admin',
+        ]);
+        AttendanceRequest::create([
+            'request_id' => 'REQ-RANGE-OVERLAP',
+            'submitted_at' => '2026-12-01 08:00:00',
+            'attendance_date' => '2026-12-02',
+            'start_date' => '2026-12-02',
+            'end_date' => '2026-12-15',
+            'employee_id' => 'EMP-RANGE-OVERLAP',
+            'employee_name' => 'Pegawai Export Irisan',
+            'request_type' => 'CUTI',
+            'reason' => 'Cuti beberapa hari',
+            'status' => 'APPROVED',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.imports.export', [
+            'dataset' => 'attendance_requests',
+            'date' => '2026-12-08',
+        ]));
+        $response->assertOk();
+        $lines = preg_split('/\r\n|\r|\n/', trim($response->streamedContent()));
+
+        $this->assertCount(2, $lines);
+        $row = str_getcsv((string) ($lines[1] ?? ''), ';');
+        $this->assertSame('REQ-RANGE-OVERLAP', $row[0] ?? null);
+    }
+
     public function test_attendance_csv_import_processes_rows_in_chunks(): void
     {
         $admin = User::factory()->create([
@@ -785,6 +816,222 @@ class AttendanceScheduleTest extends TestCase
             'attendance_date' => '2026-12-04',
             'employee_id' => $employee->employee_id,
             'work_status' => 'LEAVE',
+        ]);
+    }
+
+    public function test_imported_approved_correction_executes_its_attendance_effect(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-IMPORT-CORRECTION',
+            'name' => 'Pegawai Koreksi Import',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+        $csv = implode("\n", [
+            'request_id;submitted_at;attendance_date;employee_id;employee_name;request_type;correction_action;correction_time_in;status;reason',
+            'REQ-IMPORT-CORRECTION;2026-12-08 08:00:00;2026-12-08;'.$employee->employee_id.';'.$employee->name.';ATTENDANCE_ERROR;CHECK_IN;07:40;APPROVED;Koreksi lupa clock in',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance_requests',
+                'file' => UploadedFile::fake()->createWithContent('requests-correction.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', fn ($batch): bool => $batch->error_count === 0 && $batch->rows_inserted === 1);
+
+        $this->assertDatabaseHas('attendances', [
+            'attendance_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'action' => 'CHECK_IN',
+            'source' => 'attendance-error-approved',
+            'logged_at' => '2026-12-08 07:40:00',
+        ]);
+        $this->assertDatabaseHas('attendance_daily_facts', [
+            'attendance_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'arrival_status' => 'CORRECTION',
+        ]);
+    }
+
+    public function test_imported_approved_overnight_executes_clock_out_on_period_end(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-IMPORT-OVERNIGHT',
+            'name' => 'Pegawai Overnight Import',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+        Attendance::create([
+            'attendance_date' => '2026-12-07',
+            'logged_at' => Carbon::parse('2026-12-07 07:40', config('attendance.timezone')),
+            'employee_id' => $employee->employee_id,
+            'employee_name' => $employee->name,
+            'action' => 'CHECK_IN',
+            'source' => 'imported-excel',
+        ]);
+        $csv = implode("\n", [
+            'request_id;submitted_at;attendance_date;start_date;end_date;employee_id;employee_name;request_type;status;reason',
+            'REQ-IMPORT-OVERNIGHT;2026-12-07 18:00:00;2026-12-07;2026-12-07;2026-12-08;'.$employee->employee_id.';'.$employee->name.';OVERNIGHT;APPROVED;Dinas lintas hari',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance_requests',
+                'file' => UploadedFile::fake()->createWithContent('requests-overnight.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('attendances', [
+            'attendance_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'action' => 'CHECK_OUT',
+            'source' => 'overnight-approved',
+        ]);
+        $this->assertDatabaseHas('attendance_daily_facts', [
+            'attendance_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'check_out_at' => '2026-12-08 16:00:00',
+        ]);
+    }
+
+    public function test_imported_claim_and_overtime_do_not_turn_attendance_into_leave(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-IMPORT-NONLEAVE',
+            'name' => 'Pegawai Klaim Lembur Import',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+        $csv = implode("\n", [
+            'request_id;submitted_at;attendance_date;employee_id;employee_name;request_type;status;reason',
+            'REQ-IMPORT-CLAIM;2026-12-08 08:00:00;2026-12-08;'.$employee->employee_id.';'.$employee->name.';KLAIM;APPROVED;Biaya perjalanan',
+            'REQ-IMPORT-OVERTIME;2026-12-08 08:01:00;2026-12-08;'.$employee->employee_id.';'.$employee->name.';LEMBUR;APPROVED;Lembur',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance_requests',
+                'file' => UploadedFile::fake()->createWithContent('requests-nonleave.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', fn ($batch): bool => $batch->error_count === 0 && $batch->rows_inserted === 2);
+
+        $this->assertDatabaseHas('attendance_daily_facts', [
+            'attendance_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'work_status' => 'ABSENT',
+        ]);
+        $this->assertDatabaseMissing('attendance_daily_facts', [
+            'attendance_date' => '2026-12-08',
+            'employee_id' => $employee->employee_id,
+            'work_status' => 'LEAVE',
+        ]);
+    }
+
+    public function test_stale_pending_import_cannot_roll_back_an_approved_request_range(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-IMPORT-STALE',
+            'name' => 'Pegawai Import Stale',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+        AttendanceRequest::create([
+            'request_id' => 'REQ-IMPORT-STALE',
+            'submitted_at' => '2026-12-01 08:00:00',
+            'attendance_date' => '2026-12-02',
+            'start_date' => '2026-12-02',
+            'end_date' => '2026-12-05',
+            'employee_id' => $employee->employee_id,
+            'employee_name' => $employee->name,
+            'request_type' => 'CUTI',
+            'status' => 'APPROVED',
+        ]);
+        $csv = implode("\n", [
+            'request_id;submitted_at;attendance_date;start_date;end_date;employee_id;employee_name;request_type;status',
+            'REQ-IMPORT-STALE;2026-12-01 08:00:00;2026-12-02;2026-12-02;2026-12-02;'.$employee->employee_id.';'.$employee->name.';CUTI;PENDING',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance_requests',
+                'file' => UploadedFile::fake()->createWithContent('requests-stale.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $request = AttendanceRequest::where('request_id', 'REQ-IMPORT-STALE')->firstOrFail();
+        $this->assertSame('APPROVED', $request->status);
+        $this->assertSame('2026-12-05', $request->end_date->toDateString());
+        $this->assertSame(4, AttendanceDailyFact::where('employee_id', $employee->employee_id)->where('work_status', 'LEAVE')->count());
+    }
+
+    public function test_branch_map_updates_existing_employee_without_creating_or_reactivating_accounts(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-IMPORT-BRANCH',
+            'name' => 'Nama Lama',
+            'branch' => 'Cabang Lama',
+            'active' => false,
+            'role' => 'employee',
+        ]);
+        $password = $employee->password;
+        $csv = implode("\n", [
+            'employee_id;name;branch',
+            'EMP-IMPORT-BRANCH;Nama Baru;Kc. Pati',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'branch_map',
+                'file' => UploadedFile::fake()->createWithContent('branch-map.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $employee->refresh();
+        $this->assertSame('Nama Baru', $employee->name);
+        $this->assertSame('Kc. Pati', $employee->branch);
+        $this->assertFalse((bool) $employee->active);
+        $this->assertSame($password, $employee->password);
+        $this->assertSame(1, User::where('employee_id', 'EMP-IMPORT-BRANCH')->count());
+    }
+
+    public function test_attendance_import_resolves_office_by_stable_code_when_source_id_differs(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $office = Office::create([
+            'office_code' => 'TEST-003000',
+            'office_name' => 'Kc. Pati',
+            'office_type' => 'Kantor Cabang',
+            'latitude' => -6.753003,
+            'longitude' => 111.039604,
+            'radius_m' => 100,
+            'active' => true,
+        ]);
+        $csv = implode("\n", [
+            'attendance_date;logged_at;employee_id;employee_name;action;office_id;office_code;office_name',
+            '2026-12-08;2026-12-08 07:40:00;EMP-OFFICE-CODE;Pegawai Office Code;CHECK_IN;999999;TEST-003000;Kc. Pati',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance',
+                'file' => UploadedFile::fake()->createWithContent('attendance-office-code.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('attendances', [
+            'employee_id' => 'EMP-OFFICE-CODE',
+            'office_id' => $office->id,
         ]);
     }
 

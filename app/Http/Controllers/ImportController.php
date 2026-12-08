@@ -148,7 +148,7 @@ class ImportController extends Controller
         $this->csv($handle, $this->templateHeaders('offices'));
 
         foreach (Office::query()->orderBy('office_name')->cursor() as $office) {
-            $this->csv($handle, [$office->office_name, $office->office_type, $office->branch_code, $office->branch_name, $office->latitude, $office->longitude, $office->radius_m, $office->active ? 1 : 0]);
+            $this->csv($handle, [$office->office_code, $office->office_name, $office->address, $office->office_type, $office->branch_code, $office->branch_name, $office->latitude, $office->longitude, $office->radius_m, $office->active ? 1 : 0]);
         }
     }
 
@@ -166,34 +166,43 @@ class ImportController extends Controller
         $this->csv($handle, $this->templateHeaders('attendance'));
 
         $officeNames = Office::query()->pluck('office_name', 'id');
+        $officeCodes = Office::query()->pluck('office_code', 'id');
 
         Attendance::query()
             ->when($date, fn ($query) => $query->whereDate('attendance_date', $date))
             ->orderBy('logged_at')
             ->cursor()
-            ->each(fn (Attendance $row) => $this->csv($handle, [$row->attendance_date?->format('Y-m-d'), $row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->action, $row->note, $row->latitude, $row->longitude, $row->accuracy_m, $row->source, $row->user_agent, $row->attendance_status, $row->office_id, $officeNames->get($row->office_id), $row->distance_m, $row->geofence_status, $row->face_score, $row->face_verified_at?->format('Y-m-d H:i:s'), $row->face_model_version]));
+            ->each(function (Attendance $row) use ($officeNames, $officeCodes): void {
+                $this->csv($handle, [$row->attendance_date?->format('Y-m-d'), $row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->action, $row->note, $row->latitude, $row->longitude, $row->accuracy_m, $row->source, $row->user_agent, $row->attendance_status, $row->office_id, $officeCodes->get($row->office_id), $officeNames->get($row->office_id), $row->distance_m, $row->geofence_status, $row->face_score, $row->face_verified_at?->format('Y-m-d H:i:s'), $row->face_model_version]);
+            });
     }
 
     private function exportGeofenceLogs($handle, ?string $date): void
     {
-        $this->csv($handle, ['logged_at', 'employee_id', 'employee_name', 'department', 'branch', 'expected_action', 'latitude', 'longitude', 'accuracy_m', 'office_id', 'office_name', 'distance_m', 'radius_m', 'status', 'source', 'user_agent']);
+        $this->csv($handle, ['logged_at', 'employee_id', 'employee_name', 'department', 'branch', 'expected_action', 'latitude', 'longitude', 'accuracy_m', 'office_id', 'office_code', 'office_name', 'distance_m', 'radius_m', 'status', 'source', 'user_agent']);
+        $officeCodes = Office::query()->pluck('office_code', 'id');
 
         GeofenceLog::query()
             ->when($date, fn ($query) => $query->whereDate('logged_at', $date))
             ->orderBy('logged_at')
             ->cursor()
-            ->each(fn (GeofenceLog $row) => $this->csv($handle, [$row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->branch, $row->expected_action, $row->latitude, $row->longitude, $row->accuracy_m, $row->office_id, $row->office_name, $row->distance_m, $row->radius_m, $row->status, $row->source, $row->user_agent]));
+            ->each(function (GeofenceLog $row) use ($officeCodes): void {
+                $this->csv($handle, [$row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->branch, $row->expected_action, $row->latitude, $row->longitude, $row->accuracy_m, $row->office_id, $officeCodes->get($row->office_id), $row->office_name, $row->distance_m, $row->radius_m, $row->status, $row->source, $row->user_agent]);
+            });
     }
 
     private function exportAttendanceRequests($handle, ?string $date): void
     {
         $this->csv($handle, $this->templateHeaders('attendance_requests'));
+        $reviewerEmployeeIds = User::query()->whereNotNull('employee_id')->pluck('employee_id', 'id');
 
         AttendanceRequest::query()
-            ->when($date, fn ($query) => $query->whereDate('attendance_date', $date))
+            ->when($date, fn ($query) => $query
+                ->whereRaw('DATE(COALESCE(start_date, attendance_date)) <= ?', [$date])
+                ->whereRaw('DATE(COALESCE(end_date, start_date, attendance_date)) >= ?', [$date]))
             ->orderBy('submitted_at')
             ->cursor()
-            ->each(fn (AttendanceRequest $row) => $this->csv($handle, [$row->request_id, $row->submitted_at?->format('Y-m-d H:i:s'), $row->attendance_date?->format('Y-m-d'), $row->start_date?->format('Y-m-d'), $row->end_date?->format('Y-m-d'), $row->employee_id, $row->employee_name, $row->department, $row->request_type, $row->correction_action, $row->correction_time_in, $row->correction_time_out, $row->reason, $row->attachment_path, $row->status, $row->admin_note, $row->reviewed_at?->format('Y-m-d H:i:s'), $row->reviewed_by]));
+            ->each(fn (AttendanceRequest $row) => $this->csv($handle, [$row->request_id, $row->submitted_at?->format('Y-m-d H:i:s'), $row->attendance_date?->format('Y-m-d'), $row->start_date?->format('Y-m-d'), $row->end_date?->format('Y-m-d'), $row->employee_id, $row->employee_name, $row->department, $row->request_type, $row->correction_action, $row->correction_time_in, $row->correction_time_out, $row->reason, $row->attachment_path, $row->status, $row->admin_note, $row->reviewed_at?->format('Y-m-d H:i:s'), $reviewerEmployeeIds->get($row->reviewed_by)]));
     }
 
     private function exportPinResetRequests($handle, ?string $date): void
@@ -255,10 +264,10 @@ class ImportController extends Controller
     {
         return match ($dataset) {
             'employees' => ['employee_id', 'name', 'department', 'branch', 'role', 'active', 'pin'],
-            'offices' => ['Nama kantor', 'Jenis kantor', 'Kode cabang', 'Nama cabang', 'Latitude kantor', 'Longitude kantor', 'Radius (meter)', 'Aktif'],
+            'offices' => ['Kode kantor', 'Nama kantor', 'Alamat', 'Jenis kantor', 'Kode cabang', 'Nama cabang', 'Latitude kantor', 'Longitude kantor', 'Radius (meter)', 'Aktif'],
             'branch_map' => ['employee_id', 'name', 'branch'],
-            'attendance' => ['Tanggal absensi', 'Jam tercatat', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Aksi absensi', 'Catatan', 'Latitude', 'Longitude', 'Akurasi (m)', 'Sumber', 'User agent', 'Status absensi', 'ID kantor', 'Nama kantor', 'Jarak (m)', 'Status radius', 'Skor wajah (%)', 'Waktu verifikasi wajah', 'Versi model wajah'],
-            'geofence_logs' => ['logged_at', 'employee_id', 'employee_name', 'department', 'branch', 'expected_action', 'latitude', 'longitude', 'accuracy_m', 'office_id', 'office_name', 'distance_m', 'radius_m', 'status', 'source', 'user_agent'],
+            'attendance' => ['Tanggal absensi', 'Jam tercatat', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Aksi absensi', 'Catatan', 'Latitude', 'Longitude', 'Akurasi (m)', 'Sumber', 'User agent', 'Status absensi', 'ID kantor', 'Kode kantor', 'Nama kantor', 'Jarak (m)', 'Status radius', 'Skor wajah (%)', 'Waktu verifikasi wajah', 'Versi model wajah'],
+            'geofence_logs' => ['logged_at', 'employee_id', 'employee_name', 'department', 'branch', 'expected_action', 'latitude', 'longitude', 'accuracy_m', 'office_id', 'office_code', 'office_name', 'distance_m', 'radius_m', 'status', 'source', 'user_agent'],
             'attendance_requests' => ['ID pengajuan', 'Diajukan pada', 'Tanggal absensi', 'Tanggal mulai', 'Tanggal selesai', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Jenis pengajuan', 'Bagian koreksi', 'Jam clock in', 'Jam clock out', 'Alasan', 'Lampiran', 'Status', 'Catatan admin', 'Ditinjau pada', 'Ditinjau oleh'],
             'pin_reset_requests' => ['request_id', 'created_at', 'employee_id', 'employee_name', 'department', 'email', 'reason', 'status', 'admin_note', 'reviewed_at', 'reviewed_by', 'attachment_name', 'attachment_url', 'attachment_file_id', 'notification_status'],
             'admins' => ['admin_id', 'name', 'active', 'pin'],
@@ -271,17 +280,17 @@ class ImportController extends Controller
         return match ($dataset) {
             'employees' => [['EMP-001', 'Contoh Pegawai', 'Keuangan', 'Kantor Pusat', 'employee', 1, '1234']],
             'offices' => [[
-                'Kantor Contoh', 'Kantor Pusat', 'PUSAT', 'Kantor Pusat',
+                'CONTOH-001', 'Kantor Contoh', 'Alamat contoh', 'Kantor Pusat', 'PUSAT', 'Kantor Pusat',
                 '-6.2000000', '106.8166667', 100, 1,
             ]],
             'branch_map' => [['EMP-001', 'Contoh Pegawai', 'Kantor Pusat']],
             'attendance' => [[
                 '2026-12-03', '2026-12-03 07:45:00', 'EMP-001', 'Contoh Pegawai',
                 'Keuangan', 'CHECK_IN', 'Contoh absensi', '-6.2000000', '106.8166667',
-                10, 'WEB', 'Mozilla/5.0', 'ON_TIME', 1, 'Kantor Contoh', 10,
+                10, 'WEB', 'Mozilla/5.0', 'ON_TIME', 1, 'CONTOH-001', 'Kantor Contoh', 10,
                 'WITHIN_RADIUS', 87.5, '2026-12-03 07:45:03', 'vladmandic-face-api-tiny-1.7.15',
             ]],
-            'geofence_logs' => [['2026-12-03 07:45:00', 'EMP-001', 'Contoh Pegawai', 'Keuangan', 'Kantor Pusat', 'CHECK_IN', '-6.2000000', '106.8166667', 10, 1, 'Kantor Contoh', 10, 100, 'WITHIN_RADIUS', 'WEB', 'Mozilla/5.0']],
+            'geofence_logs' => [['2026-12-03 07:45:00', 'EMP-001', 'Contoh Pegawai', 'Keuangan', 'Kantor Pusat', 'CHECK_IN', '-6.2000000', '106.8166667', 10, 1, 'CONTOH-001', 'Kantor Contoh', 10, 100, 'WITHIN_RADIUS', 'WEB', 'Mozilla/5.0']],
             'attendance_requests' => [[
                 'REQ-CONTOH-001', '2026-12-03 08:00:00', '2026-12-03', '2026-12-03', '2026-12-03', 'EMP-001',
                 'Contoh Pegawai', 'Keuangan', 'IZIN', '', '', '',

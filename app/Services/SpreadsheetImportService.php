@@ -419,10 +419,12 @@ class SpreadsheetImportService
     {
         $aliases = match ($dataset) {
             'offices' => [
+                'kode_kantor' => 'office_code',
                 'nama_kantor' => 'office_name',
                 'jenis_kantor' => 'office_type',
                 'kode_cabang' => 'branch_code',
                 'nama_cabang' => 'branch_name',
+                'alamat' => 'address',
                 'latitude_kantor' => 'office_latitude',
                 'longitude_kantor' => 'office_longitude',
                 'latitude' => 'office_latitude',
@@ -445,6 +447,7 @@ class SpreadsheetImportService
                 'sumber' => 'source',
                 'status_absensi' => 'attendance_status',
                 'id_kantor' => 'office_id',
+                'kode_kantor' => 'office_code',
                 'nama_kantor' => 'office_name',
                 'jarak_m' => 'distance_m',
                 'status_radius' => 'geofence_status',
@@ -476,6 +479,10 @@ class SpreadsheetImportService
                 'ditinjau_pada' => 'reviewed_at',
                 'ditinjau_oleh' => 'reviewed_by',
             ],
+            'geofence_logs' => [
+                'kode_kantor' => 'office_code',
+                'nama_kantor' => 'office_name',
+            ],
             default => [],
         };
 
@@ -499,7 +506,7 @@ class SpreadsheetImportService
             'offices' => [
                 'required' => ['office_name', 'office_latitude', 'office_longitude', 'radius_m'],
                 'allowed' => [
-                    'office_name', 'office_type', 'branch_code', 'branch_name',
+                    'office_code', 'office_name', 'address', 'office_type', 'branch_code', 'branch_name',
                     'office_latitude', 'office_longitude', 'radius_m', 'active',
                 ],
             ],
@@ -509,6 +516,7 @@ class SpreadsheetImportService
                     'attendance_date', 'date_key', 'logged_at', 'employee_id', 'employee_name',
                     'department', 'action', 'note', 'latitude', 'longitude', 'accuracy_m',
                     'source', 'user_agent', 'attendance_status', 'office_id', 'office_name',
+                    'office_code',
                     'office_latitude', 'office_longitude', 'radius_m', 'distance_m',
                     'geofence_status', 'face_score', 'face_verified_at',
                     'face_model_version',
@@ -523,7 +531,7 @@ class SpreadsheetImportService
                 'allowed' => [
                     'logged_at', 'employee_id', 'employee_name', 'department', 'branch',
                     'expected_action', 'action', 'latitude', 'longitude', 'accuracy_m',
-                    'office_id', 'office_name', 'distance_m', 'radius_m', 'status', 'source',
+                    'office_id', 'office_code', 'office_name', 'distance_m', 'radius_m', 'status', 'source',
                     'user_agent',
                 ],
             ],
@@ -637,6 +645,7 @@ class SpreadsheetImportService
         $this->textValue($data['status'] ?? null, 'Status radius', 40);
         $this->textValue($data['source'] ?? null, 'Sumber', 80);
         $this->textValue($data['user_agent'] ?? null, 'User agent', 1000);
+        $this->validateOfficeReference($data);
     }
 
     private function validatePinResetRequestRow(array $data): void
@@ -665,7 +674,9 @@ class SpreadsheetImportService
 
     private function validateOfficeRow(array $data): void
     {
+        $this->textValue($data['office_code'] ?? null, 'Kode kantor', 40);
         $this->textValue($data['office_name'] ?? null, 'Nama kantor', 255, true);
+        $this->textValue($data['address'] ?? null, 'Alamat', 2000);
         $this->textValue($data['office_type'] ?? null, 'Jenis kantor', 40);
         $this->textValue($data['branch_code'] ?? null, 'Kode cabang', 40);
         $this->textValue($data['branch_name'] ?? null, 'Nama cabang', 255);
@@ -741,22 +752,40 @@ class SpreadsheetImportService
 
     private function validateOfficeReference(array $data): void
     {
+        $officeCode = trim((string) ($data['office_code'] ?? ''));
+        $officeByCode = $officeCode !== ''
+            ? Office::query()->where('office_code', $officeCode)->first()
+            : null;
+        if ($officeCode !== '' && ! $officeByCode) {
+            throw new \RuntimeException('Kode kantor tidak ditemukan di tabel offices: '.$officeCode.'.');
+        }
+
+        $officeName = trim((string) ($data['office_name'] ?? ''));
+        if ($officeByCode && $officeName !== '' && $officeByCode->office_name !== $officeName) {
+            throw new \RuntimeException('Kode kantor dan Nama kantor merujuk ke kantor yang berbeda.');
+        }
+
         $officeId = $data['office_id'] ?? null;
         if ($this->hasValue($officeId)) {
             $this->integerValue($officeId, 'ID kantor', 1, PHP_INT_MAX, true);
             $office = Office::query()->find((int) $officeId);
-            if (! $office) {
+            if (! $office && ! $officeByCode && $officeName === '') {
                 throw new \RuntimeException('ID kantor tidak ditemukan di tabel offices.');
             }
 
-            $officeName = trim((string) ($data['office_name'] ?? ''));
-            if ($officeName !== '' && $office->office_name !== $officeName) {
+            // Numeric office IDs are local foreign keys and can differ between
+            // source and target databases. A stable office_code takes
+            // precedence when present. Keep the old strict check for legacy
+            // files that only contain office_id + office_name.
+            if (! $officeByCode && $officeName !== '' && ! $office) {
+                $office = Office::query()->where('office_name', $officeName)->first();
+            }
+            if (! $officeByCode && $officeName !== '' && $office && $office->office_name !== $officeName) {
                 throw new \RuntimeException('ID kantor dan Nama kantor merujuk ke kantor yang berbeda.');
             }
         }
 
-        $officeName = trim((string) ($data['office_name'] ?? ''));
-        if ($officeName !== '' && ! Office::query()->where('office_name', $officeName)->exists()) {
+        if ($officeName !== '' && ! $officeByCode && ! Office::query()->where('office_name', $officeName)->exists()) {
             throw new \RuntimeException('Nama kantor tidak ditemukan di tabel offices: '.$officeName.'.');
         }
     }
@@ -902,27 +931,40 @@ class SpreadsheetImportService
             throw new \RuntimeException('employee_id, name, dan branch wajib diisi.');
         }
 
-        return $this->importEmployee([
-            'employee_id' => $employeeId,
-            'name' => $name,
-            'branch' => $branch,
-        ]);
+        $user = User::query()->where('employee_id', $employeeId)->first();
+        if (! $user) {
+            throw new \RuntimeException('Pegawai tidak ditemukan: '.$employeeId.'. Import dataset Employees terlebih dahulu.');
+        }
+
+        // BranchMap only changes placement metadata. It must never create an
+        // account, reactivate a user, or reset a PIN as a side effect.
+        $user->name = $name;
+        $user->branch = $branch;
+        $user->save();
+
+        return 'updated';
     }
 
     private function importOffice(array $data): string
     {
+        $officeCode = trim((string) ($data['office_code'] ?? '')) ?: null;
         $name = trim((string) ($data['office_name'] ?? $data['name'] ?? $data['branch'] ?? ''));
         if ($name === '') {
             throw new \RuntimeException('office_name wajib diisi.');
         }
 
         $branchCode = trim((string) ($data['branch_code'] ?? $data['code'] ?? '')) ?: null;
-        $office = Office::query()->where('office_name', $name)->when($branchCode, fn ($query) => $query->where('branch_code', $branchCode))->first();
+        $office = $officeCode
+            ? Office::query()->where('office_code', $officeCode)->first()
+            : null;
+        $office ??= Office::query()->where('office_name', $name)->when($branchCode, fn ($query) => $query->where('branch_code', $branchCode))->first();
         $office ??= new Office;
+        $office->office_code = $officeCode ?: $office->office_code;
         $office->branch_code = $branchCode;
         $office->branch_name = trim((string) ($data['branch_name'] ?? $data['branch'] ?? '')) ?: $office->branch_name;
         $office->office_type = trim((string) ($data['office_type'] ?? $data['type'] ?? '')) ?: $office->office_type;
         $office->office_name = $name;
+        $office->address = trim((string) ($data['address'] ?? '')) ?: $office->address;
         $office->latitude = $this->number($data['office_latitude'] ?? $data['latitude'] ?? null);
         $office->longitude = $this->number($data['office_longitude'] ?? $data['longitude'] ?? null);
         $office->radius_m = (int) ($this->number($data['radius_m'] ?? null) ?: config('attendance.default_radius_m'));
@@ -943,8 +985,7 @@ class SpreadsheetImportService
 
         $loggedAt = $this->dateTime($data['logged_at'] ?? null);
         $attendanceDate = $this->dateTime($data['date_key'] ?? $data['attendance_date'] ?? $loggedAt)->toDateString();
-        $officeName = trim((string) ($data['office_name'] ?? ''));
-        $office = $officeName ? Office::where('office_name', $officeName)->first() : null;
+        $office = $this->resolveOfficeReference($data);
 
         return $this->attendance->upsertImported([
             'attendance_date' => $attendanceDate,
@@ -979,7 +1020,7 @@ class SpreadsheetImportService
         $loggedAt = $this->dateTime($data['logged_at'] ?? null);
         $action = $this->normalizeAction($data['action'] ?? $data['expected_action'] ?? '');
         $officeName = trim((string) ($data['office_name'] ?? '')) ?: null;
-        $office = $officeName ? Office::where('office_name', $officeName)->first() : null;
+        $office = $this->resolveOfficeReference($data);
         $latitude = $this->number($data['latitude'] ?? null);
         $longitude = $this->number($data['longitude'] ?? null);
 
@@ -1019,6 +1060,26 @@ class SpreadsheetImportService
         GeofenceLog::create($values);
 
         return 'inserted';
+    }
+
+    private function resolveOfficeReference(array $data): ?Office
+    {
+        $officeCode = trim((string) ($data['office_code'] ?? ''));
+        if ($officeCode !== '') {
+            return Office::query()->where('office_code', $officeCode)->first();
+        }
+
+        $officeId = $data['office_id'] ?? null;
+        if ($this->hasValue($officeId)) {
+            $office = Office::query()->find((int) $officeId);
+            if ($office) {
+                return $office;
+            }
+        }
+
+        $officeName = trim((string) ($data['office_name'] ?? ''));
+
+        return $officeName !== '' ? Office::query()->where('office_name', $officeName)->first() : null;
     }
 
     private function importAttendanceRequest(array &$data): string
@@ -1090,8 +1151,16 @@ class SpreadsheetImportService
         if ($existing) {
             if ($existing->status === 'APPROVED' && $values['status'] !== 'APPROVED') {
                 // A source export can be older than the current database. Never
-                // downgrade an approval that has already been executed.
+                // downgrade or roll back the business fields of an approval that
+                // has already been executed.
                 $values['status'] = 'APPROVED';
+                $values['attendance_date'] = $existing->attendance_date;
+                $values['start_date'] = $existing->start_date;
+                $values['end_date'] = $existing->end_date;
+                $values['request_type'] = $existing->request_type;
+                $values['correction_action'] = $existing->correction_action;
+                $values['correction_time_in'] = $existing->correction_time_in;
+                $values['correction_time_out'] = $existing->correction_time_out;
                 $values['admin_note'] = $existing->admin_note;
                 $values['reviewed_at'] = $existing->reviewed_at;
                 $values['reviewed_by'] = $existing->reviewed_by;

@@ -10,7 +10,7 @@ class Office extends Model
     use HasFactory;
 
     protected $fillable = [
-        'branch_code', 'branch_name', 'office_type', 'office_name',
+        'office_code', 'branch_code', 'branch_name', 'office_type', 'office_name', 'address',
         'latitude', 'longitude', 'radius_m', 'active',
     ];
 
