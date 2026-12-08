@@ -16,7 +16,12 @@ return [
         6 => ['start' => '07:45', 'end' => '12:00'],
         7 => null,
     ],
-    'max_import_rows' => (int) env('ATTENDANCE_MAX_IMPORT_ROWS', 100000),
+    // Imports are deliberately bounded because spreadsheet readers can use
+    // several times the size of the uploaded file in PHP memory.
+    'max_import_rows' => (int) env('ATTENDANCE_MAX_IMPORT_ROWS', 10000),
+    'import_chunk_size' => (int) env('ATTENDANCE_IMPORT_CHUNK_SIZE', 500),
+    'import_max_xlsx_kb' => (int) env('ATTENDANCE_IMPORT_MAX_XLSX_KB', 5120),
+    'import_max_csv_kb' => (int) env('ATTENDANCE_IMPORT_MAX_CSV_KB', 10240),
     'export_memory_limit' => env('ATTENDANCE_EXPORT_MEMORY_LIMIT', '256M'),
     'export_timeout' => (int) env('ATTENDANCE_EXPORT_TIMEOUT', 180),
     // Similarity percentage returned by the server-side YuNet + SFace matcher.

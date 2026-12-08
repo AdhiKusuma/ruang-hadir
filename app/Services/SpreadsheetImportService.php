@@ -13,13 +13,17 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\Csv;
 use PhpOffice\PhpSpreadsheet\Reader\IReader;
+use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 class SpreadsheetImportService
 {
+    private const HEADER_SCAN_ROWS = 20;
+
     /** @var array<string, string> */
     private array $pinHashCache = [];
 
@@ -44,14 +48,18 @@ class SpreadsheetImportService
         $affectedDates = [];
 
         try {
-            $sheet = $this->loadSheet($path, $dataset, $sheetName);
-            $rows = $sheet->toArray('', true, true, false);
-            $headerIndex = $this->findHeaderIndex($rows, $dataset);
-            $headers = $this->canonicalHeaders($this->headers($rows[$headerIndex] ?? []), $dataset);
+            $source = $this->sourceInfo($path, $dataset, $sheetName);
+            $headerRows = $this->readSourceRows($source, 1, self::HEADER_SCAN_ROWS);
+            $headerRowsForDetection = array_values($headerRows);
+            $headerIndex = $this->findHeaderIndex($headerRowsForDetection, $dataset);
+            $headerRow = $headerRowsForDetection[$headerIndex] ?? [];
+            $headerRowNumbers = array_keys($headerRows);
+            $headerRowNumber = (int) ($headerRowNumbers[$headerIndex] ?? 1);
+            $headers = $this->canonicalHeaders($this->headers($headerRow), $dataset);
             if ($dataset === 'attendance' && ! in_array('employee_id', $headers, true)) {
                 // attendance_import_clean.txt dan export lama tertentu tidak
                 // memiliki baris header. Pertahankan urutan 13 kolom lama.
-                $headerIndex = -1;
+                $headerRowNumber = 0;
                 $headers = [
                     'logged_at', 'attendance_date', 'employee_id', 'employee_name',
                     'department', 'action', 'note', 'latitude', 'longitude',
@@ -60,39 +68,48 @@ class SpreadsheetImportService
             }
             $this->validateImportHeaders($headers, $dataset);
 
-            DB::transaction(function () use (&$stats, &$affectedDates, $rows, $headerIndex, $headers, $dataset) {
-                foreach (array_slice($rows, $headerIndex + 1) as $rowNumber => $row) {
-                    if ($this->isBlankRow($row)) {
-                        continue;
-                    }
-                    if (++$stats['rows_read'] > config('attendance.max_import_rows')) {
-                        throw new \RuntimeException('Jumlah baris melebihi batas import yang diizinkan.');
-                    }
+            DB::transaction(function () use (&$stats, &$affectedDates, $source, $headerRowNumber, $headers, $dataset) {
+                $chunkSize = max(1, (int) config('attendance.import_chunk_size', 500));
+                $maxRows = max(1, (int) config('attendance.max_import_rows', 10000));
+                $firstDataRow = max(1, $headerRowNumber + 1);
 
-                    try {
-                        $data = $this->rowData($headers, $row);
-                        $this->validateImportRow($data, $dataset);
-                        $result = match ($dataset) {
-                            'employees' => $this->importEmployee($data),
-                            'offices' => $this->importOffice($data),
-                            'attendance' => $this->importAttendance($data),
-                            'branch_map' => $this->importBranchMap($data),
-                            'geofence_logs' => $this->importGeofenceLog($data),
-                            'attendance_requests' => $this->importAttendanceRequest($data),
-                            'pin_reset_requests' => $this->importPinResetRequest($data),
-                            'admins' => $this->importAdmin($data),
-                            'settings' => $this->importSetting($data),
-                            default => throw new \RuntimeException('Dataset import tidak didukung.'),
-                        };
-                        if ($dataset === 'attendance') {
-                            $affectedDates[] = $this->dateTime($data['date_key'] ?? $data['attendance_date'] ?? $data['logged_at'] ?? null)->toDateString();
-                        } elseif ($dataset === 'attendance_requests') {
-                            $affectedDates[] = $this->dateTime($data['attendance_date'] ?? $data['date_key'] ?? null)->toDateString();
+                for ($chunkStart = $firstDataRow; $chunkStart <= $source['total_rows']; $chunkStart += $chunkSize) {
+                    $chunkEnd = min($source['total_rows'], $chunkStart + $chunkSize - 1);
+                    $rows = $this->readSourceRows($source, $chunkStart, $chunkEnd);
+
+                    foreach ($rows as $absoluteRowNumber => $row) {
+                        if ($this->isBlankRow($row)) {
+                            continue;
                         }
-                        $stats[$result === 'inserted' ? 'rows_inserted' : ($result === 'updated' ? 'rows_updated' : 'rows_skipped')]++;
-                    } catch (\Throwable $error) {
-                        $stats['error_count']++;
-                        $stats['errors'][] = 'Baris '.($rowNumber + $headerIndex + 2).': '.$error->getMessage();
+                        if (++$stats['rows_read'] > $maxRows) {
+                            throw new \RuntimeException('Jumlah baris melebihi batas import yang diizinkan ('.$maxRows.' baris).');
+                        }
+
+                        try {
+                            $data = $this->rowData($headers, array_values($row));
+                            $this->validateImportRow($data, $dataset);
+                            $result = match ($dataset) {
+                                'employees' => $this->importEmployee($data),
+                                'offices' => $this->importOffice($data),
+                                'attendance' => $this->importAttendance($data),
+                                'branch_map' => $this->importBranchMap($data),
+                                'geofence_logs' => $this->importGeofenceLog($data),
+                                'attendance_requests' => $this->importAttendanceRequest($data),
+                                'pin_reset_requests' => $this->importPinResetRequest($data),
+                                'admins' => $this->importAdmin($data),
+                                'settings' => $this->importSetting($data),
+                                default => throw new \RuntimeException('Dataset import tidak didukung.'),
+                            };
+                            if ($dataset === 'attendance') {
+                                $affectedDates[] = $this->dateTime($data['date_key'] ?? $data['attendance_date'] ?? $data['logged_at'] ?? null)->toDateString();
+                            } elseif ($dataset === 'attendance_requests') {
+                                $affectedDates[] = $this->dateTime($data['attendance_date'] ?? $data['date_key'] ?? null)->toDateString();
+                            }
+                            $stats[$result === 'inserted' ? 'rows_inserted' : ($result === 'updated' ? 'rows_updated' : 'rows_skipped')]++;
+                        } catch (\Throwable $error) {
+                            $stats['error_count']++;
+                            $stats['errors'][] = 'Baris '.((int) $absoluteRowNumber).': '.$error->getMessage();
+                        }
                     }
                 }
             });
@@ -140,40 +157,113 @@ class SpreadsheetImportService
         return $batch->fresh();
     }
 
-    private function loadSheet(string $path, string $dataset, ?string $sheetName)
+    /**
+     * Resolve lightweight metadata without loading the workbook cells.
+     * The actual rows are read in small windows by readSourceRows().
+     *
+     * @return array{path:string, extension:string, delimiter:?string, sheet_name:?string, total_rows:int, max_column:string}
+     */
+    private function sourceInfo(string $path, string $dataset, ?string $sheetName): array
     {
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-        if (in_array($extension, ['csv', 'txt'], true)) {
-            $reader = new Csv;
-            $reader->setDelimiter($extension === 'txt' ? "\t" : $this->detectCsvDelimiter($path));
-            $reader->setEnclosure('"');
-            $reader->setInputEncoding('UTF-8');
-            $spreadsheet = $reader->load($path);
+        $isText = in_array($extension, ['csv', 'txt'], true);
+        $delimiter = $isText ? ($extension === 'txt' ? "\t" : $this->detectCsvDelimiter($path)) : null;
+        $reader = $isText
+            ? $this->createReader([
+                'path' => $path,
+                'extension' => $extension,
+                'delimiter' => $delimiter,
+                'sheet_name' => null,
+            ])
+            : IOFactory::createReaderForFile($path);
 
-            return $spreadsheet->getActiveSheet();
+        $selectedName = null;
+        if (! $isText) {
+            $selectedName = $this->selectSheetName($reader->listWorksheetNames($path), $dataset, $sheetName);
         }
 
-        // Workbook besar tidak boleh dibaca lengkap dengan formatting dan
-        // seluruh sheet. Ambil nama sheet dulu, lalu load satu sheet saja.
-        $reader = IOFactory::createReaderForFile($path);
+        $worksheetInfo = $reader->listWorksheetInfo($path);
+        $selectedInfo = $worksheetInfo[0] ?? [];
+        if ($selectedName !== null) {
+            foreach ($worksheetInfo as $info) {
+                if (($info['worksheetName'] ?? null) === $selectedName) {
+                    $selectedInfo = $info;
+                    break;
+                }
+            }
+        }
+
+        return [
+            'path' => $path,
+            'extension' => $extension,
+            'delimiter' => $delimiter,
+            'sheet_name' => $selectedName,
+            'total_rows' => max(1, (int) ($selectedInfo['totalRows'] ?? 1)),
+            'max_column' => Coordinate::stringFromColumnIndex(max(1, (int) ($selectedInfo['totalColumns'] ?? 1))),
+        ];
+    }
+
+    private function createReader(array $source): IReader
+    {
+        if (in_array($source['extension'], ['csv', 'txt'], true)) {
+            $reader = new Csv;
+            $reader->setDelimiter($source['delimiter'] ?? ',');
+            $reader->setEnclosure('"');
+            $reader->setInputEncoding('UTF-8');
+
+            return $reader;
+        }
+
+        $reader = IOFactory::createReaderForFile($source['path']);
         $reader->setReadDataOnly(true);
         $reader->setReadEmptyCells(false);
         $reader->setAllowExternalImages(false);
-
-        $sheetNames = $reader->listWorksheetNames($path);
-        $selectedName = $this->selectSheetName($sheetNames, $dataset, $sheetName);
-        if ($selectedName !== null) {
-            $reader->setLoadSheetsOnly($selectedName);
+        if ($source['sheet_name'] !== null) {
+            $reader->setLoadSheetsOnly($source['sheet_name']);
         }
 
+        return $reader;
+    }
+
+    /**
+     * Read only one row window. The returned keys are the actual spreadsheet
+     * row numbers so validation messages always point to the source row.
+     */
+    private function readSourceRows(array $source, int $startRow, int $endRow): array
+    {
+        $reader = $this->createReader($source);
+        $reader->setReadFilter(new class($startRow, $endRow) implements IReadFilter
+        {
+            public function __construct(private readonly int $startRow, private readonly int $endRow) {}
+
+            public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+            {
+                return $row >= $this->startRow && $row <= $this->endRow;
+            }
+        });
+
         $spreadsheet = $reader->load(
-            $path,
+            $source['path'],
             IReader::READ_DATA_ONLY | IReader::SKIP_EMPTY_CELLS | IReader::DONT_ALLOW_EXTERNAL_IMAGES,
         );
 
-        return $selectedName && $spreadsheet->sheetNameExists($selectedName)
-            ? $spreadsheet->getSheetByName($selectedName)
-            : $spreadsheet->getActiveSheet();
+        try {
+            $sheet = $source['sheet_name'] !== null && $spreadsheet->sheetNameExists($source['sheet_name'])
+                ? $spreadsheet->getSheetByName($source['sheet_name'])
+                : $spreadsheet->getActiveSheet();
+
+            return $sheet->rangeToArray(
+                'A'.$startRow.':'.$source['max_column'].$endRow,
+                '',
+                true,
+                true,
+                true,
+            );
+        } finally {
+            $spreadsheet->disconnectWorksheets();
+            unset($spreadsheet);
+            gc_collect_cycles();
+        }
     }
 
     private function detectCsvDelimiter(string $path): string

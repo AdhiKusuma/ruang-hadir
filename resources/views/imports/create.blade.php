@@ -42,11 +42,11 @@
                 </label>
             </div>
             <div id="data-import-panel">
-                <form id="data-import-form" method="post" action="{{ route('admin.imports.store') }}" enctype="multipart/form-data" class="admin-import-form" novalidate>
+                <form id="data-import-form" method="post" action="{{ route('admin.imports.store') }}" enctype="multipart/form-data" class="admin-import-form" novalidate data-import-xlsx-max="{{ config('attendance.import_max_xlsx_kb') * 1024 }}" data-import-csv-max="{{ config('attendance.import_max_csv_kb') * 1024 }}">
                     @csrf
                     <input type="hidden" name="dataset" id="import-dataset" value="{{ old('dataset', 'attendance') }}">
                     <div class="admin-upload-field"><span>File Excel atau CSV</span>
-                        <label class="admin-upload-zone" data-import-dropzone><input class="admin-file-input" type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required data-import-file aria-label="Pilih file Excel atau CSV"><span class="admin-upload-plus" aria-hidden="true">+</span><strong>Tarik berkas ke sini atau klik untuk memilih</strong><small>Excel / CSV · maksimal 50 MB</small></label>
+                        <label class="admin-upload-zone" data-import-dropzone><input class="admin-file-input" type="file" name="file" accept=".xlsx,.xls,.csv,.txt" required data-import-file aria-label="Pilih file Excel atau CSV"><span class="admin-upload-plus" aria-hidden="true">+</span><strong>Tarik berkas ke sini atau klik untuk memilih</strong><small>Excel maksimal {{ number_format(config('attendance.import_max_xlsx_kb') / 1024, 0) }} MB · CSV maksimal {{ number_format(config('attendance.import_max_csv_kb') / 1024, 0) }} MB · {{ number_format(config('attendance.max_import_rows')) }} baris</small></label>
                         <div class="admin-upload-selection" data-import-selection hidden><span class="admin-upload-file-icon" aria-hidden="true">▤</span><span class="admin-upload-file-copy"><strong data-import-name></strong><small data-import-size></small></span><button type="button" data-import-remove aria-label="Hapus berkas yang dipilih">×</button></div>
                         <small class="admin-field-error" data-import-error aria-live="polite"></small>
                     </div>
@@ -155,7 +155,11 @@
         const file = input.files[0];
         if (!file) return 'Pilih file Excel atau CSV terlebih dahulu.';
         if (!/\.(xlsx|xls|csv|txt)$/i.test(file.name)) return 'Format file harus Excel atau CSV.';
-        if (file.size > 50 * 1024 * 1024) return 'Ukuran berkas maksimal 50 MB.';
+        const isCsv = /\.(csv|txt)$/i.test(file.name);
+        const maxBytes = Number(form.dataset[isCsv ? 'importCsvMax' : 'importXlsxMax']);
+        if (maxBytes > 0 && file.size > maxBytes) {
+            return `Ukuran berkas terlalu besar. Batas ${isCsv ? 'CSV/TXT' : 'Excel'} ${(maxBytes / 1048576).toFixed(0)} MB.`;
+        }
         return '';
     };
     const update = () => {

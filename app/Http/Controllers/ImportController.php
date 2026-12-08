@@ -32,15 +32,21 @@ class ImportController extends Controller
 
     public function store(Request $request, SpreadsheetImportService $importer): RedirectResponse
     {
+        $uploadedFile = $request->file('file');
+        $extension = strtolower((string) $uploadedFile?->getClientOriginalExtension());
+        $maxKilobytes = in_array($extension, ['csv', 'txt'], true)
+            ? config('attendance.import_max_csv_kb')
+            : config('attendance.import_max_xlsx_kb');
+
         $validated = $request->validate([
             'dataset' => ['required', 'in:'.self::DATASETS],
             'sheet_name' => ['nullable', 'string', 'max:100'],
-            'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:51200'],
+            'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:'.$maxKilobytes],
         ]);
 
         $batch = $importer->import(
-            $request->file('file')->getRealPath(),
-            $request->file('file')->getClientOriginalName(),
+            $uploadedFile->getRealPath(),
+            $uploadedFile->getClientOriginalName(),
             $validated['dataset'],
             $request->user(),
             $validated['sheet_name'] ?? null,

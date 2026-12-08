@@ -17,7 +17,10 @@ use App\Services\AttendanceFactService;
 use App\Services\OfficeResolver;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
 
 class AttendanceScheduleTest extends TestCase
@@ -651,6 +654,66 @@ class AttendanceScheduleTest extends TestCase
                 ->get(route('admin.imports.export', ['dataset' => $dataset]))
                 ->assertOk();
         }
+    }
+
+    public function test_attendance_csv_import_processes_rows_in_chunks(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-CHUNKED-IMPORT',
+            'role' => 'admin',
+        ]);
+        $lines = ['attendance_date;logged_at;employee_id;employee_name;action'];
+        for ($index = 1; $index <= 501; $index++) {
+            $time = Carbon::parse('2026-12-08 07:00:00', config('attendance.timezone'))->addSeconds($index)->format('Y-m-d H:i:s');
+            $lines[] = '2026-12-08;'.$time.';IMP-'.str_pad((string) $index, 4, '0', STR_PAD_LEFT).';Pegawai '.$index.';CHECK_IN';
+        }
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance',
+                'file' => UploadedFile::fake()->createWithContent('attendance-chunked.csv', implode("\n", $lines)),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', function ($batch): bool {
+                return $batch->rows_read === 501
+                    && $batch->rows_inserted === 501
+                    && $batch->error_count === 0;
+            });
+
+        $this->assertDatabaseCount('attendances', 501);
+    }
+
+    public function test_attendance_xlsx_import_processes_rows_in_chunks(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-XLSX-IMPORT',
+            'role' => 'admin',
+        ]);
+        $rows = [['attendance_date', 'logged_at', 'employee_id', 'employee_name', 'action']];
+        for ($index = 1; $index <= 501; $index++) {
+            $rows[] = ['2026-12-08', '2026-12-08 07:'.str_pad((string) intdiv($index, 60), 2, '0', STR_PAD_LEFT).':'.str_pad((string) ($index % 60), 2, '0', STR_PAD_LEFT), 'XLSX-'.str_pad((string) $index, 4, '0', STR_PAD_LEFT), 'Pegawai XLSX '.$index, 'CHECK_IN'];
+        }
+        $workbook = new Spreadsheet;
+        $workbook->getActiveSheet()->fromArray($rows, null, 'A1');
+        ob_start();
+        (new Xlsx($workbook))->save('php://output');
+        $content = ob_get_clean();
+        $workbook->disconnectWorksheets();
+        unset($workbook);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance',
+                'file' => UploadedFile::fake()->createWithContent('attendance-chunked.xlsx', $content),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', function ($batch): bool {
+                return $batch->rows_read === 501
+                    && $batch->rows_inserted === 501
+                    && $batch->error_count === 0;
+            });
+
+        $this->assertDatabaseCount('attendances', 501);
     }
 
     public function test_admin_rejection_requires_a_reason_and_records_it(): void
