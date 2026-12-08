@@ -177,7 +177,7 @@
                     @if(session('success'))
                         <div class="flash flash-success" role="status"><span class="flash-icon">✓</span><span>{{ session('success') }}</span></div>
                     @endif
-                    @if($errors->any())
+                    @if($errors->any() && !request()->routeIs('admin.imports.create'))
                         <div class="flash flash-error" role="alert">
                             <span class="flash-icon">!</span><div>
                             <strong>Periksa kembali.</strong>

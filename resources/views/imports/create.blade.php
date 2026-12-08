@@ -114,6 +114,22 @@
             </div>
         </section>
     @endif
+
+    @if(session('import_error') || $errors->any())
+        <div class="import-error-backdrop" data-import-error-backdrop></div>
+        <section class="import-error-dialog" data-import-error-dialog role="alertdialog" aria-modal="true" aria-labelledby="import-error-title" tabindex="-1">
+            <div class="import-error-dialog-icon" aria-hidden="true">!</div>
+            <span class="eyebrow">IMPORT TIDAK SELESAI SEMPURNA</span>
+            <h2 id="import-error-title">Periksa hasil import</h2>
+            <p>{{ session('import_error') ?: 'Ada bagian data yang belum dapat diproses.' }}</p>
+            @if($errors->any())
+                <ul>
+                    @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
+                </ul>
+            @endif
+            <button class="admin-import-button" type="button" data-import-error-close>Tutup</button>
+        </section>
+    @endif
 </section>
 
 <script>
@@ -183,6 +199,22 @@
         zone.classList.toggle('is-invalid', Boolean(message));
         if (message) { event.preventDefault(); input.focus(); }
     }, true);
+})();
+(() => {
+    const dialog = document.querySelector('[data-import-error-dialog]');
+    const backdrop = document.querySelector('[data-import-error-backdrop]');
+    const close = dialog?.querySelector('[data-import-error-close]');
+    if (!dialog || !backdrop || !close) return;
+    const dismiss = () => {
+        dialog.hidden = true;
+        backdrop.hidden = true;
+    };
+    close.addEventListener('click', dismiss);
+    backdrop.addEventListener('click', dismiss);
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') dismiss();
+    });
+    close.focus();
 })();
 </script>
 @endsection

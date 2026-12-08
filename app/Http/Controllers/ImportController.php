@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\SpreadsheetImportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -32,27 +33,47 @@ class ImportController extends Controller
 
     public function store(Request $request, SpreadsheetImportService $importer): RedirectResponse
     {
-        $uploadedFile = $request->file('file');
-        $extension = strtolower((string) $uploadedFile?->getClientOriginalExtension());
-        $maxKilobytes = in_array($extension, ['csv', 'txt'], true)
-            ? config('attendance.import_max_csv_kb')
-            : config('attendance.import_max_xlsx_kb');
+        try {
+            $uploadedFile = $request->file('file');
+            $extension = strtolower((string) $uploadedFile?->getClientOriginalExtension());
+            $maxKilobytes = in_array($extension, ['csv', 'txt'], true)
+                ? config('attendance.import_max_csv_kb')
+                : config('attendance.import_max_xlsx_kb');
 
-        $validated = $request->validate([
-            'dataset' => ['required', 'in:'.self::DATASETS],
-            'sheet_name' => ['nullable', 'string', 'max:100'],
-            'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:'.$maxKilobytes],
-        ]);
+            $validated = $request->validate([
+                'dataset' => ['required', 'in:'.self::DATASETS],
+                'sheet_name' => ['nullable', 'string', 'max:100'],
+                'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:'.$maxKilobytes],
+            ]);
 
-        $batch = $importer->import(
-            $uploadedFile->getRealPath(),
-            $uploadedFile->getClientOriginalName(),
-            $validated['dataset'],
-            $request->user(),
-            $validated['sheet_name'] ?? null,
-        );
+            $batch = $importer->import(
+                $uploadedFile->getRealPath(),
+                $uploadedFile->getClientOriginalName(),
+                $validated['dataset'],
+                $request->user(),
+                $validated['sheet_name'] ?? null,
+            );
 
-        return back()->with('import_batch', $batch);
+            $redirect = back()->with('import_batch', $batch);
+            if ($batch->error_count > 0) {
+                $redirect->with('import_error', 'Import selesai dengan '.$batch->error_count.' error. Periksa detail baris pada hasil import.');
+            }
+
+            return $redirect;
+        } catch (ValidationException $error) {
+            $message = collect($error->errors())->flatten()->first() ?: 'Periksa kembali file dan pilihan import.';
+
+            return back()->withInput()->with('import_error', $message);
+        } catch (\Throwable $error) {
+            report($error);
+
+            $message = trim($error->getMessage());
+            if ($message === '' || str_contains(strtolower($message), 'allowed memory size')) {
+                $message = 'Import gagal diproses oleh server. Gunakan CSV, hapus kolom kosong, atau pecah file menjadi beberapa bagian.';
+            }
+
+            return back()->withInput()->with('import_error', $message);
+        }
     }
 
     public function export(Request $request): StreamedResponse
