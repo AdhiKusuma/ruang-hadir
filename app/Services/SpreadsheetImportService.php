@@ -193,13 +193,19 @@ class SpreadsheetImportService
             }
         }
 
+        $totalColumns = max(1, (int) ($selectedInfo['totalColumns'] ?? 1));
+        $maxColumns = max(1, (int) config('attendance.import_max_columns', 64));
+        if ($totalColumns > $maxColumns) {
+            throw new \RuntimeException('Workbook memiliki '.$totalColumns.' kolom terpakai. Maksimal '.$maxColumns.' kolom agar import tetap aman. Hapus kolom/format kosong di sebelah kanan lalu simpan ulang.');
+        }
+
         return [
             'path' => $path,
             'extension' => $extension,
             'delimiter' => $delimiter,
             'sheet_name' => $selectedName,
             'total_rows' => max(1, (int) ($selectedInfo['totalRows'] ?? 1)),
-            'max_column' => Coordinate::stringFromColumnIndex(max(1, (int) ($selectedInfo['totalColumns'] ?? 1))),
+            'max_column' => Coordinate::stringFromColumnIndex($totalColumns),
         ];
     }
 
