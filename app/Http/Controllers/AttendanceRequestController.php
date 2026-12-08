@@ -122,6 +122,15 @@ class AttendanceRequestController extends Controller
     {
         abort_unless($attendanceRequest->status === 'PENDING', 409, 'Pengajuan sudah diproses.');
 
+        if ($attendanceRequest->request_type === 'DINAS_LUAR') {
+            $from = $attendanceRequest->start_date ?? $attendanceRequest->attendance_date;
+            $to = $attendanceRequest->end_date ?? $from;
+            $rangeError = AttendanceRequest::dinasLuarDateRangeError($from, $to);
+            if ($rangeError !== null) {
+                throw new \RuntimeException($rangeError);
+            }
+        }
+
         if ($attendanceRequest->request_type === 'ATTENDANCE_ERROR') {
             $this->attendance->applyCorrection($attendanceRequest, $refreshFacts);
             $affectedDates[] = $attendanceRequest->attendance_date->toDateString();

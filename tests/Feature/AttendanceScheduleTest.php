@@ -268,23 +268,47 @@ class AttendanceScheduleTest extends TestCase
         $this->assertFalse(WorkSchedule::where('weekday', 1)->firstOrFail()->active);
     }
 
+    public function test_dinas_luar_must_stay_in_one_week_and_at_most_five_days(): void
+    {
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true]);
+
+        $this->actingAs($employee)->post(route('employee.requests.general'), [
+            'request_type' => 'DINAS_LUAR',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-06',
+            'reason' => 'Perjalanan dinas lebih dari batas',
+        ])->assertSessionHasErrors('end_date');
+
+        $this->actingAs($employee)->post(route('employee.requests.general'), [
+            'request_type' => 'DINAS_LUAR',
+            'start_date' => '2026-12-04',
+            'end_date' => '2026-12-07',
+            'reason' => 'Perjalanan dinas lintas minggu',
+        ])->assertSessionHasErrors('end_date');
+
+        $this->assertDatabaseMissing('attendance_requests', [
+            'employee_id' => $employee->employee_id,
+            'request_type' => 'DINAS_LUAR',
+        ]);
+    }
+
     public function test_approved_multi_day_duty_fills_working_day_reports_and_facts_only(): void
     {
         $employee = User::factory()->create(['role' => 'employee', 'active' => true]);
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($employee)->post(route('employee.requests.general'), [
-            'request_type' => 'DINAS_LUAR', 'start_date' => '2026-12-06',
-            'end_date' => '2026-12-10', 'reason' => 'Perjalanan dinas uji',
+            'request_type' => 'DINAS_LUAR', 'start_date' => '2026-12-07',
+            'end_date' => '2026-12-11', 'reason' => 'Perjalanan dinas uji',
         ])->assertSessionHasNoErrors();
         $request = AttendanceRequest::where('employee_id', $employee->employee_id)->firstOrFail();
-        $this->assertSame('2026-12-10', $request->end_date->toDateString());
+        $this->assertSame('2026-12-11', $request->end_date->toDateString());
         $from = Carbon::parse('2026-12-06', config('attendance.timezone'));
-        $to = Carbon::parse('2026-12-11', config('attendance.timezone'));
+        $to = Carbon::parse('2026-12-12', config('attendance.timezone'));
         $reports = app(AdminReportService::class);
         $this->assertSame('absent', $reports->attendanceReportRows($from, $to)->first(fn ($row) => $row['date']->toDateString() === '2026-12-07')['status']);
         $this->actingAs($admin)->post(route('admin.requests.approve', $request))->assertSessionHasNoErrors();
         $rows = $reports->attendanceReportRows($from, $to);
-        foreach (['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'] as $day) {
+        foreach (['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'] as $day) {
             $row = $rows->first(fn ($row) => $row['date']->toDateString() === $day);
             $this->assertSame('leave', $row['status']);
             $this->assertSame('leave', $row['arrival']);
@@ -297,7 +321,7 @@ class AttendanceScheduleTest extends TestCase
             $this->assertDatabaseHas('attendance_daily_facts', ['employee_id' => $employee->employee_id, 'attendance_date' => $day, 'work_status' => 'LEAVE', 'arrival_status' => 'APPROVED_LEAVE', 'late_minutes' => 0]);
         }
         $this->assertSame('off', $rows->first(fn ($row) => $row['date']->toDateString() === '2026-12-06')['status']);
-        $this->assertSame('absent', $rows->first(fn ($row) => $row['date']->toDateString() === '2026-12-11')['status']);
+        $this->assertSame('absent', $rows->first(fn ($row) => $row['date']->toDateString() === '2026-12-12')['status']);
         $this->assertDatabaseCount('attendances', 0);
     }
 
@@ -781,6 +805,36 @@ class AttendanceScheduleTest extends TestCase
             'employee_id' => $employee->employee_id,
             'work_status' => 'LEAVE',
             'request_type' => 'CUTI',
+        ]);
+    }
+
+    public function test_imported_dinas_luar_rejects_a_period_over_five_days_or_across_weeks(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-IMPORT-DINAS-LUAR-RULE',
+            'name' => 'Pegawai Import Dinas Luar',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+        $csv = implode("\n", [
+            'request_id;submitted_at;attendance_date;start_date;end_date;employee_id;employee_name;request_type;status;reason',
+            'REQ-IMPORT-DINAS-LUAR-RULE;2026-12-01 08:00:00;2026-12-01;2026-12-01;2026-12-06;'.$employee->employee_id.';'.$employee->name.';DINAS_LUAR;APPROVED;Perjalanan dinas',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance_requests',
+                'file' => UploadedFile::fake()->createWithContent('requests-dinas-luar-rule.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', fn ($batch): bool => $batch->rows_read === 1
+                && $batch->rows_inserted === 0
+                && $batch->error_count === 1
+                && str_contains(implode(' ', $batch->errors ?? []), 'maksimal 5 hari'));
+
+        $this->assertDatabaseMissing('attendance_requests', [
+            'request_id' => 'REQ-IMPORT-DINAS-LUAR-RULE',
         ]);
     }
 

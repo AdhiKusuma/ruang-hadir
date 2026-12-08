@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -32,6 +33,35 @@ class AttendanceRequest extends Model
         }
 
         return array_values(array_diff(array_unique(array_filter($types)), ['KLAIM', 'CLAIM', 'CLAIMS', 'REIMBURSEMENT', 'REIMBURSE', 'LEMBUR', 'OVERTIME', 'OVERTIME_REQUEST', 'ATTENDANCE_ERROR', 'OVERNIGHT']));
+    }
+
+    /**
+     * Return a validation message when a Dinas Luar period violates its
+     * weekly maximum. Existing approved rows are intentionally not changed;
+     * this rule is applied when creating, importing, or approving a request.
+     */
+    public static function dinasLuarDateRangeError(Carbon|string $start, Carbon|string $end): ?string
+    {
+        $startDate = $start instanceof Carbon
+            ? $start->copy()->startOfDay()
+            : Carbon::parse($start, config('attendance.timezone'))->startOfDay();
+        $endDate = $end instanceof Carbon
+            ? $end->copy()->startOfDay()
+            : Carbon::parse($end, config('attendance.timezone'))->startOfDay();
+
+        if ($endDate->lt($startDate)) {
+            return 'Tanggal selesai tidak boleh sebelum tanggal mulai.';
+        }
+
+        if ($startDate->isoWeekYear !== $endDate->isoWeekYear || $startDate->isoWeek !== $endDate->isoWeek) {
+            return 'Periode Dinas Luar harus berada dalam minggu yang sama.';
+        }
+
+        if ($startDate->diffInDays($endDate) + 1 > 5) {
+            return 'Periode Dinas Luar maksimal 5 hari dalam minggu yang sama.';
+        }
+
+        return null;
     }
 
     protected $fillable = [

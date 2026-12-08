@@ -1107,6 +1107,12 @@ class SpreadsheetImportService
         if ($endDate < $startDate) {
             throw new \RuntimeException('Tanggal selesai tidak boleh sebelum tanggal mulai.');
         }
+        if ($requestType === 'DINAS_LUAR') {
+            $rangeError = AttendanceRequest::dinasLuarDateRangeError($startDate, $endDate);
+            if ($rangeError !== null) {
+                throw new \RuntimeException($rangeError);
+            }
+        }
         $submittedAt = $this->dateTime($data['created_at'] ?? $data['submitted_at'] ?? $attendanceDate);
         $correctionAction = $this->normalizeCorrectionAction($data['correction_action'] ?? null);
         $correctionTime = $this->timeValue($data['correction_time'] ?? null);

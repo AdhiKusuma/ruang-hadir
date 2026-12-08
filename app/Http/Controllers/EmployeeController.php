@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Throwable;
 
@@ -322,6 +323,14 @@ class EmployeeController extends Controller
         $start = Carbon::parse($validated['start_date'], config('attendance.timezone'));
         $isClaim = $validated['request_type'] === 'KLAIM';
         $end = $isClaim ? $start->copy() : Carbon::parse($validated['end_date'], config('attendance.timezone'));
+
+        if ($validated['request_type'] === 'DINAS_LUAR') {
+            $rangeError = AttendanceRequest::dinasLuarDateRangeError($start, $end);
+            if ($rangeError !== null) {
+                throw ValidationException::withMessages(['end_date' => $rangeError]);
+            }
+        }
+
         $period = $isClaim ? 'Tanggal transaksi: '.$start->format('d/m/Y') : ($start->isSameDay($end)
             ? 'Tanggal: '.$start->format('d/m/Y')
             : 'Periode: '.$start->format('d/m/Y').' s/d '.$end->format('d/m/Y'));
