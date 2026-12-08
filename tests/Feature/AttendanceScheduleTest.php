@@ -46,7 +46,7 @@ class AttendanceScheduleTest extends TestCase
             'role' => 'employee', 'active' => true,
             'branch' => 'Kantor Kas Sidoharjo', 'office_id' => $cashOffice->id,
         ]);
-        User::factory()->create([
+        $otherCashEmployee = User::factory()->create([
             'role' => 'employee', 'active' => true,
             'branch' => 'Kantor Kas Sidoharjo', 'office_id' => $otherCashOffice->id,
         ]);
@@ -64,11 +64,22 @@ class AttendanceScheduleTest extends TestCase
                     && collect($rows->items())->pluck('user.id')->sort()->values()->all()
                         === collect([$employee->id, $cashEmployee->id])->sort()->values()->all();
             });
+            $this->get(route('admin.employees', [
+                'date' => '2026-12-07', 'office_id' => $selected->id,
+            ]))->assertOk()->assertViewHas('employeeRows', fn ($rows) => $rows->total() === 2
+                && collect($rows->items())->pluck('user.id')->sort()->values()->all()
+                    === collect([$employee->id, $cashEmployee->id])->sort()->values()->all());
         }
         $this->actingAs($admin)->get(route('admin.attendance', [
             'from' => '2026-12-07', 'to' => '2026-12-07', 'office_id' => $cashOffice->id,
         ]))->assertOk()->assertViewHas('rows', fn ($rows) => $rows->total() === 1
             && $rows->first()['user']->id === $cashEmployee->id);
+        foreach ([$cashOffice->id => $cashEmployee, $otherCashOffice->id => $otherCashEmployee] as $officeId => $expected) {
+            $this->get(route('admin.employees', [
+                'date' => '2026-12-07', 'office_id' => $officeId,
+            ]))->assertOk()->assertViewHas('employeeRows', fn ($rows) => $rows->total() === 1
+                && $rows->first()['user']->id === $expected->id);
+        }
     }
 
     public function test_admin_login_accepts_employee_id_with_different_casing(): void

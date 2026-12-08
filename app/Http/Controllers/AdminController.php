@@ -865,7 +865,8 @@ class AdminController extends Controller
             ];
             $assignmentOffices = Office::query()->where('active', true)
                 ->whereNotNull('latitude')->whereNotNull('longitude')->orderBy('office_name')->get();
-            $directoryOffices = Office::query()->orderBy('office_name')->get(['id', 'office_name', 'branch_name']);
+            $directoryOffices = Office::query()->orderBy('office_name')->get(['id', 'office_code', 'office_name', 'branch_name']);
+            $selectedDirectoryOffice = $directoryOffices->firstWhere('id', $directoryFilters['office_id']);
             $resolvedLocations = [];
             $employeeLocationIds = [];
             $resolver = app(OfficeResolver::class);
@@ -898,7 +899,7 @@ class AdminController extends Controller
                 ->sort()
                 ->values();
             $filteredEmployeeRows = $allAttendanceRows
-                ->filter(function (array $row) use ($approvedLeaveEmployeeIds, $employeeOffice, $employeeSearch, $employeeStatus, $directoryFilters, $employeeLocationIds): bool {
+                ->filter(function (array $row) use ($approvedLeaveEmployeeIds, $employeeOffice, $employeeSearch, $employeeStatus, $directoryFilters, $employeeLocationIds, $selectedDirectoryOffice): bool {
                     $user = $row['user'];
                     $employeeId = (string) $user->employee_id;
                     $employeeName = mb_strtolower(trim((string) $user->name));
@@ -925,7 +926,7 @@ class AdminController extends Controller
                         && ($directoryFilters['department'] === '' || $user->department === $directoryFilters['department'])
                         && ($directoryFilters['active'] === 'all' || (bool) $user->active === ($directoryFilters['active'] === '1'))
                         && ($directoryFilters['face'] === '' || (bool) $user->faceProfile === ($directoryFilters['face'] === 'registered'))
-                        && ($directoryFilters['office_id'] === '' || (string) $user->office_id === $directoryFilters['office_id'] || (!$user->office_id && $locations->contains((int) $directoryFilters['office_id'])))
+                        && ($directoryFilters['office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedDirectoryOffice))
                         && ($directoryFilters['location_id'] === '' || $locations->contains((int) $directoryFilters['location_id']));
                 })
                 ->values();
