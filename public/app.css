@@ -5544,6 +5544,14 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
     .approval-status-pill { margin-left: 52px; }
 }
 
+/* Import results and errors stay inspectable without leaving the import screen. */
+.admin-import-result-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+.admin-import-history-detail{flex:1 0 100%;margin:0 0 12px 47px;padding:10px 13px;border:1px solid #eeeeef;border-radius:12px;color:var(--admin-muted);font-size:12px;line-height:1.5}
+.admin-import-history-detail summary{cursor:pointer;color:var(--admin-ink);font-weight:600}
+.admin-import-history-detail ul{max-height:180px;margin:8px 0 0 17px;padding:0;overflow:auto}
+.admin-import-history-detail p{margin-top:8px}
+@media(max-width:720px){.admin-import-result-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-import-history-detail{margin-left:0}}
+
 /* Import errors return to the import screen in a focused, dismissible modal. */
 .import-error-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(15,18,24,.58);backdrop-filter:blur(4px)}
 .import-error-dialog{position:fixed;top:50%;left:50%;z-index:1001;width:min(470px,calc(100% - 32px));padding:28px;border:1px solid var(--line);border-radius:22px;color:var(--ink);background:var(--surface);box-shadow:0 24px 70px rgba(15,18,24,.24);transform:translate(-50%,-50%)}

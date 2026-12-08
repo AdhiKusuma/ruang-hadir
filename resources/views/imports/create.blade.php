@@ -91,7 +91,8 @@
                 <div><span>Dibaca</span><strong>{{ $batch->rows_read }}</strong></div>
                 <div><span>Baru</span><strong>{{ $batch->rows_inserted }}</strong></div>
                 <div><span>Diperbarui</span><strong>{{ $batch->rows_updated }}</strong></div>
-                <div><span>Error</span><strong>{{ $batch->rows_skipped + $batch->error_count }}</strong></div>
+                <div><span>Dilewati</span><strong>{{ $batch->rows_skipped }}</strong></div>
+                <div><span>Error</span><strong>{{ $batch->error_count }}</strong></div>
             </div>
             @if($batch->errors)
                 <details class="admin-import-errors"><summary>Lihat pesan baris</summary><ul>@foreach($batch->errors as $error)<li>{{ $error }}</li>@endforeach</ul></details>
@@ -108,7 +109,17 @@
                         <span class="admin-import-history-icon">↗</span>
                         <div><strong>{{ $item->dataset }}</strong><span>{{ $item->filename }} · {{ $item->finished_at?->format('d/m/Y H.i') ?: 'Berjalan/gagal' }}</span></div>
                         <div class="admin-import-history-stats"><span>{{ $item->rows_read }} dibaca</span><b>{{ $item->rows_inserted }} baru · {{ $item->rows_updated }} diperbarui</b></div>
-                        <span class="status {{ $item->error_count ? 'status-pending' : 'status-approved' }}">{{ $item->error_count ? $item->error_count . ' error' : 'Selesai' }}</span>
+                        <span class="status {{ $item->error_count ? 'status-pending' : 'status-approved' }}">{{ $item->error_count ? $item->error_count . ' error' : ($item->rows_skipped ? $item->rows_skipped . ' dilewati' : 'Selesai') }}</span>
+                        @if($item->error_count || $item->rows_skipped)
+                            <details class="admin-import-history-detail">
+                                <summary>Detail hasil · {{ $item->rows_skipped }} dilewati · {{ $item->error_count }} error</summary>
+                                @if($item->errors)
+                                    <ul>@foreach($item->errors as $error)<li>{{ $error }}</li>@endforeach</ul>
+                                @else
+                                    <p>Tidak ada pesan error. Baris hanya dilewati karena data yang sama sudah tersimpan atau tidak perlu diperbarui.</p>
+                                @endif
+                            </details>
+                        @endif
                     </div>
                 @endforeach
             </div>
