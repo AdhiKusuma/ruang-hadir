@@ -193,7 +193,7 @@ class ImportController extends Controller
             ->when($date, fn ($query) => $query->whereDate('attendance_date', $date))
             ->orderBy('submitted_at')
             ->cursor()
-            ->each(fn (AttendanceRequest $row) => $this->csv($handle, [$row->request_id, $row->submitted_at?->format('Y-m-d H:i:s'), $row->attendance_date?->format('Y-m-d'), $row->employee_id, $row->employee_name, $row->department, $row->request_type, $row->correction_action, $row->correction_time_in, $row->correction_time_out, $row->reason, $row->attachment_path, $row->status, $row->admin_note, $row->reviewed_at?->format('Y-m-d H:i:s'), $row->reviewed_by]));
+            ->each(fn (AttendanceRequest $row) => $this->csv($handle, [$row->request_id, $row->submitted_at?->format('Y-m-d H:i:s'), $row->attendance_date?->format('Y-m-d'), $row->start_date?->format('Y-m-d'), $row->end_date?->format('Y-m-d'), $row->employee_id, $row->employee_name, $row->department, $row->request_type, $row->correction_action, $row->correction_time_in, $row->correction_time_out, $row->reason, $row->attachment_path, $row->status, $row->admin_note, $row->reviewed_at?->format('Y-m-d H:i:s'), $row->reviewed_by]));
     }
 
     private function exportPinResetRequests($handle, ?string $date): void
@@ -259,7 +259,7 @@ class ImportController extends Controller
             'branch_map' => ['employee_id', 'name', 'branch'],
             'attendance' => ['Tanggal absensi', 'Jam tercatat', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Aksi absensi', 'Catatan', 'Latitude', 'Longitude', 'Akurasi (m)', 'Sumber', 'User agent', 'Status absensi', 'ID kantor', 'Nama kantor', 'Jarak (m)', 'Status radius', 'Skor wajah (%)', 'Waktu verifikasi wajah', 'Versi model wajah'],
             'geofence_logs' => ['logged_at', 'employee_id', 'employee_name', 'department', 'branch', 'expected_action', 'latitude', 'longitude', 'accuracy_m', 'office_id', 'office_name', 'distance_m', 'radius_m', 'status', 'source', 'user_agent'],
-            'attendance_requests' => ['ID pengajuan', 'Diajukan pada', 'Tanggal absensi', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Jenis pengajuan', 'Bagian koreksi', 'Jam clock in', 'Jam clock out', 'Alasan', 'Lampiran', 'Status', 'Catatan admin', 'Ditinjau pada', 'Ditinjau oleh'],
+            'attendance_requests' => ['ID pengajuan', 'Diajukan pada', 'Tanggal absensi', 'Tanggal mulai', 'Tanggal selesai', 'ID pegawai', 'Nama pegawai', 'Departemen', 'Jenis pengajuan', 'Bagian koreksi', 'Jam clock in', 'Jam clock out', 'Alasan', 'Lampiran', 'Status', 'Catatan admin', 'Ditinjau pada', 'Ditinjau oleh'],
             'pin_reset_requests' => ['request_id', 'created_at', 'employee_id', 'employee_name', 'department', 'email', 'reason', 'status', 'admin_note', 'reviewed_at', 'reviewed_by', 'attachment_name', 'attachment_url', 'attachment_file_id', 'notification_status'],
             'admins' => ['admin_id', 'name', 'active', 'pin'],
             'settings' => ['key', 'value'],
@@ -283,7 +283,7 @@ class ImportController extends Controller
             ]],
             'geofence_logs' => [['2026-12-03 07:45:00', 'EMP-001', 'Contoh Pegawai', 'Keuangan', 'Kantor Pusat', 'CHECK_IN', '-6.2000000', '106.8166667', 10, 1, 'Kantor Contoh', 10, 100, 'WITHIN_RADIUS', 'WEB', 'Mozilla/5.0']],
             'attendance_requests' => [[
-                'REQ-CONTOH-001', '2026-12-03 08:00:00', '2026-12-03', 'EMP-001',
+                'REQ-CONTOH-001', '2026-12-03 08:00:00', '2026-12-03', '2026-12-03', '2026-12-03', 'EMP-001',
                 'Contoh Pegawai', 'Keuangan', 'IZIN', '', '', '',
                 'Contoh alasan pengajuan', 'contoh.pdf', 'PENDING', '', '', '',
             ]],

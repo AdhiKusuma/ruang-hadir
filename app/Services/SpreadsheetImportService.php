@@ -103,6 +103,12 @@ class SpreadsheetImportService
                                 $affectedDates[] = $this->dateTime($data['date_key'] ?? $data['attendance_date'] ?? $data['logged_at'] ?? null)->toDateString();
                             } elseif ($dataset === 'attendance_requests') {
                                 $affectedDates[] = $this->dateTime($data['attendance_date'] ?? $data['date_key'] ?? null)->toDateString();
+                                $importedRequest = AttendanceRequest::query()
+                                    ->where('request_id', $data['request_id'] ?? null)
+                                    ->first();
+                                if ($importedRequest) {
+                                    $this->appendApprovedLeaveDates($affectedDates, $importedRequest);
+                                }
                             }
                             $stats[$result === 'inserted' ? 'rows_inserted' : ($result === 'updated' ? 'rows_updated' : 'rows_skipped')]++;
                         } catch (\Throwable $error) {
@@ -1015,22 +1021,32 @@ class SpreadsheetImportService
         return 'inserted';
     }
 
-    private function importAttendanceRequest(array $data): string
+    private function importAttendanceRequest(array &$data): string
     {
         $requestId = trim((string) ($data['request_id'] ?? '')) ?: 'IMPORT-'.strtoupper(Str::random(20));
+        $data['request_id'] = $requestId;
         $employeeId = trim((string) ($data['employee_id'] ?? ''));
         if ($employeeId === '') {
             throw new \RuntimeException('employee_id wajib diisi.');
         }
 
         $attendanceDate = $this->dateTime($data['attendance_date'] ?? $data['date_key'] ?? null)->toDateString();
-        $startDate = $this->dateTime($data['start_date'] ?? $attendanceDate)->toDateString();
-        $endDate = $this->dateTime($data['end_date'] ?? $startDate)->toDateString();
+        $requestType = $this->normalizeRequestType($data['request_type'] ?? $data['type'] ?? '');
+        $reasonRange = $this->requestReasonDateRange($data['reason'] ?? null, $requestType);
+        $startDate = $this->dateTime(
+            $this->hasValue($data['start_date'] ?? null)
+                ? $data['start_date']
+                : ($reasonRange['start'] ?? $attendanceDate),
+        )->toDateString();
+        $endDate = $this->dateTime(
+            $this->hasValue($data['end_date'] ?? null)
+                ? $data['end_date']
+                : ($reasonRange['end'] ?? $startDate),
+        )->toDateString();
         if ($endDate < $startDate) {
             throw new \RuntimeException('Tanggal selesai tidak boleh sebelum tanggal mulai.');
         }
         $submittedAt = $this->dateTime($data['created_at'] ?? $data['submitted_at'] ?? $attendanceDate);
-        $requestType = $this->normalizeRequestType($data['request_type'] ?? $data['type'] ?? '');
         $correctionAction = $this->normalizeCorrectionAction($data['correction_action'] ?? null);
         $correctionTime = $this->timeValue($data['correction_time'] ?? null);
         $correctionTimeIn = $this->timeValue($data['correction_time_in'] ?? null);
@@ -1088,6 +1104,60 @@ class SpreadsheetImportService
         AttendanceRequest::create($values);
 
         return 'inserted';
+    }
+
+    /**
+     * Keep imported approved leave rows aligned with the normal approval flow.
+     * A request can cover several dates, and every affected daily fact must be
+     * rebuilt so historical reports do not keep stale ABSENT rows.
+     */
+    private function appendApprovedLeaveDates(array &$affectedDates, AttendanceRequest $request): void
+    {
+        if ($request->status !== 'APPROVED' || ! in_array($request->request_type, ['SAKIT', 'CUTI', 'DINAS_LUAR'], true)) {
+            return;
+        }
+
+        $from = $request->start_date ?? $request->attendance_date;
+        $to = $request->end_date ?? $from;
+        for ($date = $from->copy(); $date->lte($to); $date->addDay()) {
+            $affectedDates[] = $date->toDateString();
+        }
+    }
+
+    /**
+     * Legacy exports sometimes stored a multi-day period only in the reason,
+     * for example: "Periode: 02/12/2026 s/d 15/12/2026". Recover that range
+     * only for leave types and only when structured date columns are absent.
+     *
+     * @return array{start:string,end:string}|null
+     */
+    private function requestReasonDateRange(mixed $reason, string $requestType): ?array
+    {
+        if (! in_array($requestType, ['SAKIT', 'CUTI', 'DINAS_LUAR'], true)) {
+            return null;
+        }
+
+        $reason = trim((string) $reason);
+        if ($reason === '' || ! preg_match(
+            '/(?<!\d)(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\s*(?:s\s*\/\s*d|sd|sampai|hingga|[-–—])\s*(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?!\d)/iu',
+            $reason,
+            $matches,
+        )) {
+            return null;
+        }
+
+        try {
+            $start = Carbon::createFromFormat('!d/m/Y', $matches[1].'/'.$matches[2].'/'.$matches[3], config('attendance.timezone'));
+            $end = Carbon::createFromFormat('!d/m/Y', $matches[4].'/'.$matches[5].'/'.$matches[6], config('attendance.timezone'));
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if ($end->lt($start)) {
+            return null;
+        }
+
+        return ['start' => $start->toDateString(), 'end' => $end->toDateString()];
     }
 
     private function importPinResetRequest(array $data): string

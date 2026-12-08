@@ -12,13 +12,15 @@ use App\Models\Office;
 use App\Models\User;
 use App\Models\WorkSchedule;
 use App\Services\AdminReportService;
-use App\Services\AttendanceService;
 use App\Services\AttendanceFactService;
+use App\Services\AttendanceService;
 use App\Services\OfficeResolver;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
@@ -188,7 +190,7 @@ class AttendanceScheduleTest extends TestCase
         $path = tempnam(sys_get_temp_dir(), 'attendance-export-');
         try {
             file_put_contents($path, $response->streamedContent());
-            $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+            $book = IOFactory::load($path);
             $detail = $book->getSheetByName('Detail harian');
             $summary = $book->getSheetByName('Rekap pegawai');
             $this->assertSame(10, $detail->getHighestDataRow());
@@ -224,7 +226,7 @@ class AttendanceScheduleTest extends TestCase
         $path = tempnam(sys_get_temp_dir(), 'attendance-off-export-');
         try {
             file_put_contents($path, $response->streamedContent());
-            $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+            $book = IOFactory::load($path);
             $detail = $book->getSheetByName('Detail harian');
             $this->assertSame(9, $detail->getHighestDataRow());
             $this->assertSame('Senin', $detail->getCell('C9')->getValue());
@@ -302,13 +304,13 @@ class AttendanceScheduleTest extends TestCase
     public function test_leave_type_crud_status_and_employee_cache_stay_in_sync(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
-        \Illuminate\Support\Facades\Cache::put('leave_types:active', collect(), 3600);
+        Cache::put('leave_types:active', collect(), 3600);
         $this->actingAs($admin)->post(route('admin.leave-types.store'), [
             'name' => 'Cuti keluarga uji', 'annual_days' => 3,
         ])->assertSessionHasNoErrors();
         $type = LeaveType::where('name', 'Cuti keluarga uji')->firstOrFail();
         $code = $type->code;
-        $this->assertNull(\Illuminate\Support\Facades\Cache::get('leave_types:active'));
+        $this->assertNull(Cache::get('leave_types:active'));
         $this->put(route('admin.leave-types.update', $type), [
             'name' => 'Cuti keluarga', 'annual_days' => 5,
         ])->assertSessionHasNoErrors();
@@ -656,6 +658,37 @@ class AttendanceScheduleTest extends TestCase
         }
     }
 
+    public function test_attendance_request_export_includes_date_range_columns(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-REQUEST-EXPORT',
+            'role' => 'admin',
+        ]);
+        AttendanceRequest::create([
+            'request_id' => 'REQ-RANGE-EXPORT',
+            'submitted_at' => '2026-12-01 08:00:00',
+            'attendance_date' => '2026-12-02',
+            'start_date' => '2026-12-02',
+            'end_date' => '2026-12-15',
+            'employee_id' => 'EMP-RANGE-EXPORT',
+            'employee_name' => 'Pegawai Export Rentang',
+            'request_type' => 'CUTI',
+            'reason' => 'Periode: 02/12/2026 s/d 15/12/2026',
+            'status' => 'APPROVED',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.imports.export', ['dataset' => 'attendance_requests']));
+        $response->assertOk();
+        $lines = preg_split('/\r\n|\r|\n/', trim($response->streamedContent()));
+        $header = str_getcsv(ltrim((string) ($lines[0] ?? ''), "\xEF\xBB\xBF"), ';');
+        $row = str_getcsv((string) ($lines[1] ?? ''), ';');
+
+        $this->assertContains('Tanggal mulai', $header);
+        $this->assertContains('Tanggal selesai', $header);
+        $this->assertSame('2026-12-02', $row[3] ?? null);
+        $this->assertSame('2026-12-15', $row[4] ?? null);
+    }
+
     public function test_attendance_csv_import_processes_rows_in_chunks(): void
     {
         $admin = User::factory()->create([
@@ -681,6 +714,78 @@ class AttendanceScheduleTest extends TestCase
             });
 
         $this->assertDatabaseCount('attendances', 501);
+    }
+
+    public function test_imported_approved_leave_preserves_and_refreshes_its_full_date_range(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-REQUEST-IMPORT',
+            'role' => 'admin',
+        ]);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-REQUEST-RANGE',
+            'name' => 'Pegawai Import Rentang',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+        $csv = implode("\n", [
+            'request_id;submitted_at;attendance_date;start_date;end_date;employee_id;employee_name;request_type;reason;status',
+            'REQ-IMPORT-RANGE;2026-12-01 08:00:00;2026-12-02;2026-12-02;2026-12-05;'.$employee->employee_id.';'.$employee->name.';CUTI;Cuti beberapa hari;APPROVED',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance_requests',
+                'file' => UploadedFile::fake()->createWithContent('requests-range.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', fn ($batch): bool => $batch->error_count === 0 && $batch->rows_inserted === 1);
+
+        $request = AttendanceRequest::where('request_id', 'REQ-IMPORT-RANGE')->firstOrFail();
+        $this->assertSame('2026-12-02', $request->start_date->toDateString());
+        $this->assertSame('2026-12-05', $request->end_date->toDateString());
+        $this->assertSame(4, AttendanceDailyFact::where('employee_id', $employee->employee_id)->where('work_status', 'LEAVE')->count());
+        $this->assertDatabaseHas('attendance_daily_facts', [
+            'attendance_date' => '2026-12-04',
+            'employee_id' => $employee->employee_id,
+            'work_status' => 'LEAVE',
+            'request_type' => 'CUTI',
+        ]);
+    }
+
+    public function test_legacy_imported_leave_can_recover_a_valid_period_from_reason(): void
+    {
+        $admin = User::factory()->create([
+            'employee_id' => 'ADMIN-LEGACY-REQUEST-IMPORT',
+            'role' => 'admin',
+        ]);
+        $employee = User::factory()->create([
+            'employee_id' => 'EMP-LEGACY-RANGE',
+            'name' => 'Pegawai Import Lama',
+            'role' => 'employee',
+            'active' => true,
+        ]);
+        $csv = implode("\n", [
+            'request_id;submitted_at;attendance_date;employee_id;employee_name;request_type;reason;status',
+            'REQ-IMPORT-LEGACY;2026-12-01 08:00:00;2026-12-02;'.$employee->employee_id.';'.$employee->name.';CUTI;Periode: 02/12/2026 s/d 05/12/2026\\n\\nCuti lama;APPROVED',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance_requests',
+                'file' => UploadedFile::fake()->createWithContent('requests-legacy-range.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $request = AttendanceRequest::where('request_id', 'REQ-IMPORT-LEGACY')->firstOrFail();
+        $this->assertSame('2026-12-02', $request->start_date->toDateString());
+        $this->assertSame('2026-12-05', $request->end_date->toDateString());
+        $this->assertDatabaseHas('attendance_daily_facts', [
+            'attendance_date' => '2026-12-04',
+            'employee_id' => $employee->employee_id,
+            'work_status' => 'LEAVE',
+        ]);
     }
 
     public function test_attendance_xlsx_import_processes_rows_in_chunks(): void
