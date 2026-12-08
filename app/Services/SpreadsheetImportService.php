@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
-use PhpOffice\PhpSpreadsheet\Reader\Csv;
 use PhpOffice\PhpSpreadsheet\Reader\IReader;
 use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
@@ -168,14 +167,25 @@ class SpreadsheetImportService
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
         $isText = in_array($extension, ['csv', 'txt'], true);
         $delimiter = $isText ? ($extension === 'txt' ? "\t" : $this->detectCsvDelimiter($path)) : null;
-        $reader = $isText
-            ? $this->createReader([
+
+        if ($isText) {
+            [$totalRows, $totalColumns] = $this->textSourceInfo($path, $delimiter ?? ',');
+            $maxColumns = max(1, (int) config('attendance.import_max_columns', 64));
+            if ($totalColumns > $maxColumns) {
+                throw new \RuntimeException('File memiliki '.$totalColumns.' kolom terpakai. Maksimal '.$maxColumns.' kolom agar import tetap aman. Hapus kolom kosong di sebelah kanan lalu simpan ulang.');
+            }
+
+            return [
                 'path' => $path,
                 'extension' => $extension,
                 'delimiter' => $delimiter,
                 'sheet_name' => null,
-            ])
-            : IOFactory::createReaderForFile($path);
+                'total_rows' => max(1, $totalRows),
+                'max_column' => Coordinate::stringFromColumnIndex(max(1, $totalColumns)),
+            ];
+        }
+
+        $reader = IOFactory::createReaderForFile($path);
 
         $selectedName = null;
         if (! $isText) {
@@ -211,15 +221,6 @@ class SpreadsheetImportService
 
     private function createReader(array $source): IReader
     {
-        if (in_array($source['extension'], ['csv', 'txt'], true)) {
-            $reader = new Csv;
-            $reader->setDelimiter($source['delimiter'] ?? ',');
-            $reader->setEnclosure('"');
-            $reader->setInputEncoding('UTF-8');
-
-            return $reader;
-        }
-
         $reader = IOFactory::createReaderForFile($source['path']);
         $reader->setReadDataOnly(true);
         $reader->setReadEmptyCells(false);
@@ -237,6 +238,10 @@ class SpreadsheetImportService
      */
     private function readSourceRows(array $source, int $startRow, int $endRow): array
     {
+        if (in_array($source['extension'], ['csv', 'txt'], true)) {
+            return $this->readTextRows($source, $startRow, $endRow);
+        }
+
         $reader = $this->createReader($source);
         $reader->setReadFilter(new class($startRow, $endRow) implements IReadFilter
         {
@@ -270,6 +275,66 @@ class SpreadsheetImportService
             unset($spreadsheet);
             gc_collect_cycles();
         }
+    }
+
+    /**
+     * Inspect a CSV/TXT file without creating a PhpSpreadsheet worksheet.
+     *
+     * @return array{0:int, 1:int}
+     */
+    private function textSourceInfo(string $path, string $delimiter): array
+    {
+        $handle = fopen($path, 'rb');
+        if ($handle === false) {
+            throw new \RuntimeException('File import tidak dapat dibaca.');
+        }
+
+        $totalRows = 0;
+        $totalColumns = 1;
+        try {
+            while (($row = fgetcsv($handle, 0, $delimiter, '"', '\\')) !== false) {
+                $totalRows++;
+                $totalColumns = max($totalColumns, count($row));
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return [$totalRows, $totalColumns];
+    }
+
+    /**
+     * Read only the requested CSV/TXT row window while keeping memory flat.
+     * fgetcsv() also handles quoted delimiters and embedded line breaks.
+     *
+     * @return array<int, array<int, mixed>>
+     */
+    private function readTextRows(array $source, int $startRow, int $endRow): array
+    {
+        $handle = fopen($source['path'], 'rb');
+        if ($handle === false) {
+            throw new \RuntimeException('File import tidak dapat dibaca.');
+        }
+
+        $rows = [];
+        $rowNumber = 0;
+        $delimiter = $source['delimiter'] ?? ',';
+        try {
+            while (($row = fgetcsv($handle, 0, $delimiter, '"', '\\')) !== false) {
+                $rowNumber++;
+                if ($rowNumber < $startRow) {
+                    continue;
+                }
+                if ($rowNumber > $endRow) {
+                    break;
+                }
+                $rows[$rowNumber] = $row;
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return $rows;
     }
 
     private function detectCsvDelimiter(string $path): string
