@@ -755,6 +755,44 @@ class AttendanceScheduleTest extends TestCase
         $this->assertSame('REQ-RANGE-OVERLAP', $row[0] ?? null);
     }
 
+    public function test_migration_exports_include_both_range_boundaries_and_exclude_other_dates(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        foreach (['2026-12-02 23:59:59', '2026-12-03 00:00:00', '2026-12-09 23:59:59', '2026-12-10 00:00:00'] as $index => $time) {
+            $day = substr($time, 0, 10);
+            $employee = 'RANGE-EMP-'.$index;
+            Attendance::create(['employee_id' => $employee, 'employee_name' => $employee, 'attendance_date' => $day, 'logged_at' => $time, 'action' => 'CHECK_IN']);
+            \App\Models\GeofenceLog::create(['employee_id' => $employee, 'logged_at' => $time, 'expected_action' => 'CHECK_IN', 'status' => 'OUTSIDE_RADIUS']);
+            \App\Models\PinResetRequest::create(['request_id' => 'PIN-'.$index, 'employee_id' => $employee, 'employee_name' => $employee, 'created_at_source' => $time]);
+            AttendanceRequest::create(['request_id' => 'LEAVE-'.$index, 'employee_id' => $employee, 'employee_name' => $employee, 'submitted_at' => $time, 'attendance_date' => $day, 'request_type' => 'CUTI', 'status' => 'APPROVED']);
+        }
+        AttendanceRequest::create(['request_id' => 'SPANNING-RANGE', 'employee_id' => 'SPANNING-EMP', 'employee_name' => 'Spanning', 'submitted_at' => '2026-12-01 08:00:00', 'attendance_date' => '2026-12-01', 'start_date' => '2026-12-01', 'end_date' => '2026-12-15', 'request_type' => 'CUTI', 'status' => 'APPROVED']);
+
+        foreach (['attendance', 'geofence_logs', 'attendance_requests', 'pin_reset_requests'] as $dataset) {
+            $response = $this->actingAs($admin)->get(route('admin.imports.export', [
+                'dataset' => $dataset, 'from' => '2026-12-03', 'to' => '2026-12-09',
+            ]))->assertOk();
+            $csv = $response->streamedContent();
+            $this->assertStringContainsString('RANGE-EMP-1', $csv);
+            $this->assertStringContainsString('RANGE-EMP-2', $csv);
+            $this->assertStringNotContainsString('RANGE-EMP-0', $csv);
+            $this->assertStringNotContainsString('RANGE-EMP-3', $csv);
+            if ($dataset === 'attendance_requests') $this->assertStringContainsString('SPANNING-RANGE', $csv);
+        }
+    }
+
+    public function test_export_rejects_reversed_incomplete_and_invalid_date_ranges(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        foreach ([['from' => '2026-12-09', 'to' => '2026-12-03'], ['from' => '2026-12-03'], ['to' => '2026-12-09'], ['from' => 'invalid', 'to' => '2026-12-09']] as $range) {
+            $this->actingAs($admin)->getJson(route('admin.imports.export', ['dataset' => 'attendance'] + $range))
+                ->assertUnprocessable();
+        }
+        $this->get(route('admin.imports.create'))->assertOk()
+            ->assertSee('Import &amp; Export Data', false)
+            ->assertSee('data-range-clear', false);
+    }
+
     public function test_attendance_csv_import_processes_rows_in_chunks(): void
     {
         $admin = User::factory()->create([

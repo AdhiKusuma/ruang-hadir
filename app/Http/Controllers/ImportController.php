@@ -81,13 +81,16 @@ class ImportController extends Controller
         $validated = $request->validate([
             'dataset' => ['required', 'in:'.self::DATASETS],
             'date' => ['nullable', 'date'],
+            'from' => ['nullable', 'required_with:to', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
         ]);
 
         $dataset = $validated['dataset'];
-        $date = $validated['date'] ?? null;
+        $from = $validated['from'] ?? $validated['date'] ?? null;
+        $to = $validated['to'] ?? $from;
         $filename = 'ruang-hadir-'.$dataset.'-'.now(config('attendance.timezone'))->format('Ymd-His').'.csv';
 
-        return response()->streamDownload(function () use ($dataset, $date): void {
+        return response()->streamDownload(function () use ($dataset, $from, $to): void {
             $handle = fopen('php://output', 'wb');
             fwrite($handle, "\xEF\xBB\xBF");
 
@@ -95,10 +98,10 @@ class ImportController extends Controller
                 'employees' => $this->exportEmployees($handle),
                 'offices' => $this->exportOffices($handle),
                 'branch_map' => $this->exportBranchMap($handle),
-                'attendance' => $this->exportAttendance($handle, $date),
-                'geofence_logs' => $this->exportGeofenceLogs($handle, $date),
-                'attendance_requests' => $this->exportAttendanceRequests($handle, $date),
-                'pin_reset_requests' => $this->exportPinResetRequests($handle, $date),
+                'attendance' => $this->exportAttendance($handle, $from, $to),
+                'geofence_logs' => $this->exportGeofenceLogs($handle, $from, $to),
+                'attendance_requests' => $this->exportAttendanceRequests($handle, $from, $to),
+                'pin_reset_requests' => $this->exportPinResetRequests($handle, $from, $to),
                 'admins' => $this->exportAdmins($handle),
                 'settings' => $this->exportSettings($handle),
             };
@@ -161,7 +164,7 @@ class ImportController extends Controller
         }
     }
 
-    private function exportAttendance($handle, ?string $date): void
+    private function exportAttendance($handle, ?string $from, ?string $to): void
     {
         $this->csv($handle, $this->templateHeaders('attendance'));
 
@@ -169,48 +172,49 @@ class ImportController extends Controller
         $officeCodes = Office::query()->pluck('office_code', 'id');
 
         Attendance::query()
-            ->when($date, fn ($query) => $query->whereDate('attendance_date', $date))
+            ->when($from, fn ($query) => $query->whereDate('attendance_date', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDate('attendance_date', '<=', $to))
             ->orderBy('logged_at')
             ->cursor()
-            ->each(function (Attendance $row) use ($officeNames, $officeCodes): void {
+            ->each(function (Attendance $row) use ($handle, $officeNames, $officeCodes): void {
                 $this->csv($handle, [$row->attendance_date?->format('Y-m-d'), $row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->action, $row->note, $row->latitude, $row->longitude, $row->accuracy_m, $row->source, $row->user_agent, $row->attendance_status, $row->office_id, $officeCodes->get($row->office_id), $officeNames->get($row->office_id), $row->distance_m, $row->geofence_status, $row->face_score, $row->face_verified_at?->format('Y-m-d H:i:s'), $row->face_model_version]);
             });
     }
 
-    private function exportGeofenceLogs($handle, ?string $date): void
+    private function exportGeofenceLogs($handle, ?string $from, ?string $to): void
     {
         $this->csv($handle, ['logged_at', 'employee_id', 'employee_name', 'department', 'branch', 'expected_action', 'latitude', 'longitude', 'accuracy_m', 'office_id', 'office_code', 'office_name', 'distance_m', 'radius_m', 'status', 'source', 'user_agent']);
         $officeCodes = Office::query()->pluck('office_code', 'id');
 
         GeofenceLog::query()
-            ->when($date, fn ($query) => $query->whereDate('logged_at', $date))
+            ->when($from, fn ($query) => $query->whereDate('logged_at', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDate('logged_at', '<=', $to))
             ->orderBy('logged_at')
             ->cursor()
-            ->each(function (GeofenceLog $row) use ($officeCodes): void {
+            ->each(function (GeofenceLog $row) use ($handle, $officeCodes): void {
                 $this->csv($handle, [$row->logged_at?->format('Y-m-d H:i:s'), $row->employee_id, $row->employee_name, $row->department, $row->branch, $row->expected_action, $row->latitude, $row->longitude, $row->accuracy_m, $row->office_id, $officeCodes->get($row->office_id), $row->office_name, $row->distance_m, $row->radius_m, $row->status, $row->source, $row->user_agent]);
             });
     }
 
-    private function exportAttendanceRequests($handle, ?string $date): void
+    private function exportAttendanceRequests($handle, ?string $from, ?string $to): void
     {
         $this->csv($handle, $this->templateHeaders('attendance_requests'));
         $reviewerEmployeeIds = User::query()->whereNotNull('employee_id')->pluck('employee_id', 'id');
 
         AttendanceRequest::query()
-            ->when($date, fn ($query) => $query
-                ->whereRaw('DATE(COALESCE(start_date, attendance_date)) <= ?', [$date])
-                ->whereRaw('DATE(COALESCE(end_date, start_date, attendance_date)) >= ?', [$date]))
+            ->when($from && $to, fn ($query) => $query->overlapping($from, $to))
             ->orderBy('submitted_at')
             ->cursor()
             ->each(fn (AttendanceRequest $row) => $this->csv($handle, [$row->request_id, $row->submitted_at?->format('Y-m-d H:i:s'), $row->attendance_date?->format('Y-m-d'), $row->start_date?->format('Y-m-d'), $row->end_date?->format('Y-m-d'), $row->employee_id, $row->employee_name, $row->department, $row->request_type, $row->correction_action, $row->correction_time_in, $row->correction_time_out, $row->reason, $row->attachment_path, $row->status, $row->admin_note, $row->reviewed_at?->format('Y-m-d H:i:s'), $reviewerEmployeeIds->get($row->reviewed_by)]));
     }
 
-    private function exportPinResetRequests($handle, ?string $date): void
+    private function exportPinResetRequests($handle, ?string $from, ?string $to): void
     {
         $this->csv($handle, $this->templateHeaders('pin_reset_requests'));
 
         PinResetRequest::query()
-            ->when($date, fn ($query) => $query->whereDate('created_at_source', $date))
+            ->when($from, fn ($query) => $query->whereDate('created_at_source', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDate('created_at_source', '<=', $to))
             ->orderBy('created_at_source')
             ->cursor()
             ->each(fn (PinResetRequest $row) => $this->csv($handle, [

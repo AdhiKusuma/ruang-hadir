@@ -102,7 +102,7 @@
                         <div class="admin-nav-group {{ $adminNavActive ? 'is-active' : '' }}" data-admin-nav-group>
                             <button class="admin-nav-group-toggle" type="button" aria-expanded="false" aria-haspopup="menu">Administrasi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>
                             <div class="admin-nav-group-menu" role="menu">
-                                <a class="admin-nav-group-link {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}" role="menuitem"><span>Import data</span><small>Masukkan atau keluarkan data</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}" role="menuitem"><span>Import &amp; Export Data</span><small>Masukkan atau keluarkan data</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}" role="menuitem"><span>Jadwal kerja</span><small>Atur jam kerja dan hari libur</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.claims') ? 'is-active' : '' }}" href="{{ route('admin.claims') }}" role="menuitem"><span>Klaim</span><small>Tinjau reimbursement pegawai</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.overtime') ? 'is-active' : '' }}" href="{{ route('admin.overtime') }}" role="menuitem"><span>Lembur</span><small>Kelola pengajuan jam tambahan</small></a>
@@ -230,7 +230,7 @@
                             </a>
                             <a class="{{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
-                                <span><b>Import data</b><small>Kelola data absensi, pengajuan, dan kantor</small></span>
+                                <span><b>Import &amp; Export Data</b><small>Kelola data absensi, pengajuan, dan kantor</small></span>
                             </a>
                             <a class="{{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>

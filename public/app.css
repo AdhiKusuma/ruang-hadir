@@ -5130,7 +5130,7 @@ html[data-theme="dark"] .guest-body .login-footer { border-color: var(--line-sof
 }
 .report-range { position: relative; min-width: 0; }
 .report-range-label { display: block; margin-bottom: 6px; color: var(--admin-muted); font-size: 11px; }
-.attendance-report-screen .report-range-trigger {
+.report-range-trigger {
     display: flex;
     width: 100%;
     min-height: 40px;
@@ -5204,6 +5204,17 @@ html[data-theme="dark"] .guest-body .login-footer { border-color: var(--line-sof
 .report-range-day:focus-visible { outline: 2px solid var(--admin-ink); outline-offset: 2px; }
 .report-range-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; color: var(--admin-muted); font-size: 12px; }
 .report-range-footer button { padding: 7px 11px; border: 0; border-radius: 8px; color: #fff; background: #202022; cursor: pointer; }
+.import-screen .report-range-label { font-size: 12px; }
+.import-screen .report-range-trigger { min-height: 44px; white-space: normal; text-align: left; }
+.export-range-note { margin: 8px 0 0; color: var(--admin-muted); font-size: 12px; line-height: 1.5; }
+.import-screen .report-range-footer { flex-wrap: wrap; }
+.import-screen .report-range-footer > span { flex-basis: 100%; }
+.import-screen .report-range-footer button { min-height: 44px; }
+.report-range-footer [data-range-clear] { color: var(--ink); background: var(--surface-soft); }
+@media (max-width: 720px) {
+    .import-screen .report-range-popover { position: fixed; top: 50%; left: 16px; width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; transform: translateY(-50%); }
+    .import-screen .report-range-heading button { width: 44px; height: 44px; }
+}
 html[data-theme="dark"] .report-range-day.in-range { color: #f5f5f7; background: #34353a; box-shadow: none; }
 html[data-theme="dark"] .report-range-day.is-edge::before { background: #f5f5f7; }
 html[data-theme="dark"] .report-range-day.is-edge { color: #202022; }

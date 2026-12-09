@@ -1,11 +1,11 @@
-@extends('layouts.app', ['title' => 'Import data · Ruang Hadir'])
+@extends('layouts.app', ['title' => 'Import & Export Data · Ruang Hadir'])
 
 @section('content')
 <section class="admin-screen import-screen">
     <div class="admin-hero">
         <div>
             <p class="admin-date">Migrasi data terkontrol · Excel atau CSV</p>
-            <h1>Import data</h1>
+            <h1>Import &amp; Export Data</h1>
         </div>
     </div>
 
@@ -62,9 +62,11 @@
             <div id="data-export-panel" hidden>
                 <form method="get" action="{{ route('admin.imports.export') }}" class="admin-import-form" data-download-form>
                     <input type="hidden" name="dataset" id="export-dataset" value="attendance">
-                    <label id="export-date-field">Tanggal <span class="muted">(opsional)</span>
-                        <input type="hidden" name="date" value=""><input class="ui-date-input" type="text" value="" data-date-display data-date-target="date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal export">
-                    </label>
+                    <input type="hidden" name="operation" value="export">
+                    <div id="export-date-field">
+                        <x-date-range label="Rentang tanggal (opsional)" :from="old('from', '')" :to="old('to', '')" :clearable="true" complete-message="Rentang dipilih · klik Unduh CSV untuk mengekspor" />
+                        <p class="export-range-note">Pilih tanggal awal dan akhir. Biarkan “Semua tanggal” untuk mengunduh seluruh data.</p>
+                    </div>
                     <button class="admin-import-button" type="submit">Unduh CSV untuk Excel</button>
                 </form>
             </div>
@@ -130,8 +132,8 @@
         <div class="import-error-backdrop" data-import-error-backdrop></div>
         <section class="import-error-dialog" data-import-error-dialog role="alertdialog" aria-modal="true" aria-labelledby="import-error-title" tabindex="-1">
             <div class="import-error-dialog-icon" aria-hidden="true">!</div>
-            <span class="eyebrow">IMPORT TIDAK SELESAI SEMPURNA</span>
-            <h2 id="import-error-title">Periksa hasil import</h2>
+            <span class="eyebrow">PROSES BELUM SELESAI SEMPURNA</span>
+            <h2 id="import-error-title">Periksa permintaan data</h2>
             <p>{{ session('import_error') ?: 'Ada bagian data yang belum dapat diproses.' }}</p>
             @if($errors->any())
                 <ul>
@@ -156,6 +158,8 @@
     const description = document.querySelector('#data-operation-description');
     const exportDateField = document.querySelector('#export-date-field');
     const dateDatasets = new Set(['attendance', 'geofence_logs', 'attendance_requests', 'pin_reset_requests']);
+    operation.value = @json(old('operation', 'import'));
+    dataset.value = @json(old('dataset', 'attendance'));
     const sync = () => {
         const isExport = operation.value === 'export';
         importDataset.value = dataset.value;
@@ -166,6 +170,7 @@
         title.textContent = isExport ? 'Mulai export' : 'Mulai import';
         description.textContent = isExport ? 'Unduh data terpilih sebagai CSV yang langsung terbaca per kolom di Excel.' : 'Pilih jenis data dan sheet yang ingin dimasukkan. Unduh template terlebih dahulu jika belum punya formatnya.';
         exportDateField.hidden = !dateDatasets.has(dataset.value);
+        exportDateField.querySelectorAll('input').forEach((input) => { input.disabled = exportDateField.hidden; });
     };
     operation?.addEventListener('change', sync);
     dataset?.addEventListener('change', sync);
@@ -228,4 +233,8 @@
     close.focus();
 })();
 </script>
+@endsection
+
+@section('page-scripts')
+<script src="{{ asset('date-range.js') }}?v={{ filemtime(public_path('date-range.js')) }}"></script>
 @endsection
