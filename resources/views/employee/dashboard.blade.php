@@ -345,6 +345,7 @@
     let faceEnrolled = @json($faceEnrolled);
     let faceMode = 'enroll';
     let faceStream = null;
+    let cameraAttempt = 0;
     let pendingFaceCapture = null;
     let pendingAttendancePosition = null;
     let pendingLocationStatus = null;
@@ -361,14 +362,33 @@
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const showToast = (message) => { toast.textContent = message; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), 4200); };
     const setFaceStatus = (message, kind = '') => { if (!faceStatus) return; faceStatus.textContent = message; faceStatus.className = 'face-status' + (kind ? ' ' + kind : ''); };
-    const stopFaceCamera = () => { faceStream?.getTracks().forEach((track) => track.stop()); faceStream = null; if (faceVideo) faceVideo.srcObject = null; };
+    const stopFaceCamera = () => { cameraAttempt += 1; faceStream?.getTracks().forEach((track) => track.stop()); faceStream = null; if (faceVideo) faceVideo.srcObject = null; };
     const startFaceCamera = async () => {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('Perangkat ini tidak mendukung kamera.');
         stopFaceCamera();
-        faceStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-        if (!faceVideo) return;
-        faceVideo.srcObject = faceStream;
-        await faceVideo.play();
+        const attempt = cameraAttempt;
+        let timer;
+        try {
+            await Promise.race([
+                (async () => {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+                    if (attempt !== cameraAttempt) { stream.getTracks().forEach((track) => track.stop()); return; }
+                    faceStream = stream;
+                    if (!faceVideo) throw new Error('Tampilan kamera tidak tersedia. Muat ulang halaman.');
+                    faceVideo.srcObject = stream;
+                    await faceVideo.play();
+                })(),
+                new Promise((resolve, reject) => {
+                    timer = setTimeout(() => reject(new Error('Kamera belum merespons. Izinkan akses kamera untuk situs ini, lalu coba lagi.')), 15000);
+                }),
+            ]);
+            return attempt === cameraAttempt;
+        } catch (error) {
+            if (attempt === cameraAttempt) stopFaceCamera();
+            throw error;
+        } finally {
+            clearTimeout(timer);
+        }
     };
     const captureFace = () => {
         if (!faceVideo || faceVideo.readyState < 2 || !faceVideo.videoWidth || !faceVideo.videoHeight) throw new Error('Kamera belum siap.');
@@ -392,7 +412,11 @@
         if (message && submitted) failHold(message);
     };
     const fetchLocationStatus = async (position) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        try {
         const response = await fetch('{{ route('location.status') }}', {
+            signal: controller.signal,
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
@@ -401,7 +425,31 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || 'Status lokasi gagal diperiksa.');
         return result;
+        } catch (error) {
+            if (error.name === 'AbortError') throw new Error('Pemeriksaan lokasi terlalu lama. Silakan coba lagi.');
+            throw error;
+        } finally {
+            clearTimeout(timer);
+        }
     };
+    const getAttendancePosition = () => new Promise((resolve, reject) => {
+        if (!navigator.geolocation) { reject(new Error('Perangkat ini tidak menyediakan lokasi.')); return; }
+        let settled = false;
+        const finish = (callback, value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            callback(value);
+        };
+        const timer = setTimeout(() => finish(reject, new Error('Lokasi belum diterima. Periksa izin lokasi perangkat, lalu coba lagi.')), 12000);
+        navigator.geolocation.getCurrentPosition(
+            (position) => finish(resolve, position),
+            (error) => finish(reject, new Error(error.code === 1
+                ? 'Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini, lalu coba lagi.'
+                : 'Lokasi belum tersedia. Pastikan lokasi perangkat aktif, lalu coba lagi.')),
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+        );
+    });
     const attendanceMapImageEndpoint = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/export';
     const attendanceMapImageTimeout = 6000;
     const renderOfflineMap = (visible = false, note = 'Peta dasar offline · posisi dan radius tetap terlihat') => {
@@ -527,14 +575,14 @@
             markImageFailed();
         }, attendanceMapImageTimeout);
     };
+    const displayOfficeName = (value) => String(value || '').trim()
+        .replace(/^kantor\s+cabang\b\s*/i, 'KC. ')
+        .replace(/^kc\.\s*/i, 'KC. ');
     const renderAttendanceMap = () => {
         if (!attendanceMapElement) return;
         const position = pendingAttendancePosition;
         const status = pendingLocationStatus || {};
         const userCoords = position ? [Number(position.coords.latitude), Number(position.coords.longitude)] : null;
-        const displayOfficeName = (value) => String(value || '').trim()
-            .replace(/^kantor\s+cabang\b\s*/i, 'KC. ')
-            .replace(/^kc\.\s*/i, 'KC. ');
         const officeCoords = [Number(status.office_latitude), Number(status.office_longitude)];
         const hasUser = userCoords?.every(Number.isFinite);
         const hasOffice = officeCoords.every(Number.isFinite);
@@ -578,6 +626,7 @@
         setTimeout(fitAttendanceMap, 800);
     };
     const renderAttendanceConfirmation = () => {
+        if (!attendanceConfirmSheet || typeof attendanceConfirmSheet.showModal !== 'function') throw new Error('Konfirmasi absensi tidak dapat dibuka. Muat ulang halaman, lalu coba lagi.');
         const position = pendingAttendancePosition;
         const status = pendingLocationStatus || {};
         const statusClass = ['within', 'outside', 'disabled', 'unmapped'].includes(status.status) ? status.status : 'unmapped';
@@ -600,6 +649,7 @@
             attendanceConfirmButton.textContent = canConfirm ? 'Konfirmasi & absen' : 'Tidak dapat absen';
         }
         if (attendanceConfirmSheet && !attendanceConfirmSheet.open) attendanceConfirmSheet.showModal();
+        if (label) label.textContent = 'Konfirmasi absensi';
         requestAnimationFrame(renderAttendanceMap);
     };
     const confirmAttendance = () => {
@@ -689,15 +739,20 @@
             faceAction.disabled = false;
             faceAction.textContent = faceMode === 'enroll' ? 'Ambil sampel wajah' : 'Coba lagi';
             setFaceStatus(error.message || 'Wajah belum dapat dipindai.', 'is-error');
+            if (faceMode === 'verify' && !faceSheet?.open) {
+                closeAttendanceConfirmation();
+                failHold(error.message || 'Konfirmasi absensi gagal dibuka. Silakan coba lagi.');
+            }
         } finally {
             faceBusy = false;
         }
     };
     const openFaceSheet = async (mode, position = null) => {
-        setFaceMode(mode);
-        if (faceSheet && !faceSheet.open) faceSheet.showModal();
         try {
-            await startFaceCamera();
+            if (!faceSheet || typeof faceSheet.showModal !== 'function') throw new Error('Dialog kamera tidak tersedia. Muat ulang halaman atau gunakan browser terbaru.');
+            setFaceMode(mode);
+            if (!faceSheet.open) faceSheet.showModal();
+            if (!await startFaceCamera() || !faceSheet.open) return;
             setFaceStatus(mode === 'enroll'
                 ? 'Centang persetujuan, lalu posisikan satu wajah di dalam bingkai.'
                 : 'Posisikan satu wajah di dalam bingkai, lalu mulai verifikasi.');
@@ -709,19 +764,16 @@
         }
     };
     const renderGeofence = (status, label) => { if (!geofenceChip) return; geofenceChip.classList.remove('chip-pending', 'chip-within', 'chip-outside', 'chip-disabled', 'chip-unmapped'); geofenceChip.classList.add('chip-' + status); geofenceChip.textContent = label; };
-    const checkGeofence = () => {
+    const checkGeofence = async () => {
         if (!geofenceChip || geofenceChip.dataset.enabled !== '1') return;
         if (!navigator.geolocation) { renderGeofence('unmapped', 'Lokasi tidak tersedia'); return; }
-        navigator.geolocation.getCurrentPosition(async (position) => {
-            try {
-                const response = await fetch('{{ route('location.status') }}', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude }) });
-                const result = await response.json();
-                if (!response.ok) throw new Error(result.message || 'Status lokasi gagal diperiksa.');
+        try {
+                const position = await getAttendancePosition();
+                const result = await fetchLocationStatus(position);
                 renderGeofence(result.status, result.label);
-            } catch (error) {
+        } catch (error) {
                 renderGeofence('unmapped', 'Status lokasi belum tersedia');
-            }
-        }, () => renderGeofence('unmapped', 'Lokasi belum tersedia'), { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+        }
     };
     const renderHold = (value) => { if (progress) progress.style.strokeDashoffset = String(circumference * (1 - value)); };
     const actionLabel = (action) => action === 'CHECK_OUT' ? 'Tahan untuk pulang' : 'Tahan untuk masuk';
@@ -747,13 +799,14 @@
     };
     const failHold = (message) => {
         submitted = false;
+        hold?.classList.remove('checking');
         hold?.removeAttribute('aria-busy');
         if (hold && available[selectedAction]) hold.disabled = false;
         resetHold();
         setAction(selectedAction);
         showToast(message);
     };
-    const completeHold = () => {
+    const completeHold = async () => {
         if (!hold || submitted || !available[selectedAction]) return;
         if (!faceEnrolled) {
             openFaceSheet('enroll');
@@ -767,18 +820,15 @@
         hold.setAttribute('aria-busy', 'true');
         hold.disabled = true;
         if (label) label.textContent = 'Memeriksa lokasi…';
-        if (!navigator.geolocation) {
-            failHold('Perangkat ini tidak menyediakan lokasi.');
-            return;
-        }
-        navigator.geolocation.getCurrentPosition(async (position) => {
+        try {
+            const position = await getAttendancePosition();
             document.querySelector('#attendance-action').value = selectedAction;
             document.querySelector('#attendance-latitude').value = position.coords.latitude;
             document.querySelector('#attendance-longitude').value = position.coords.longitude;
             document.querySelector('#attendance-accuracy').value = position.coords.accuracy || '';
-            try {
                 pendingAttendancePosition = position;
                 pendingLocationStatus = await fetchLocationStatus(position);
+                renderGeofence(pendingLocationStatus.status, pendingLocationStatus.label);
                 if (pendingLocationStatus.status === 'outside') {
                     const dist = Number.isFinite(Number(pendingLocationStatus.distance_m))
                         ? Math.round(Number(pendingLocationStatus.distance_m)) + ' m dari kantor'
@@ -786,14 +836,12 @@
                     failHold('Anda berada di luar area kantor' + (dist ? ' · ' + dist : '') + '. Absensi hanya dapat dilakukan di dalam radius kantor.');
                     return;
                 }
-                openFaceSheet('verify', position);
+                hold.classList.remove('checking');
+                if (label) label.textContent = 'Verifikasi wajah';
+                await openFaceSheet('verify', position);
             } catch (error) {
                 failHold(error.message || 'Status lokasi belum tersedia.');
             }
-        }, (error) => {
-            hold?.classList.remove('checking');
-            failHold('Izin lokasi wajib aktif agar absensi dapat dicatat. ' + (error.message || ''));
-        }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
     };
     const animateHold = (now) => {
         if (!pressing) return;
