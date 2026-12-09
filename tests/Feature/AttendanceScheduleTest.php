@@ -793,6 +793,59 @@ class AttendanceScheduleTest extends TestCase
             ->assertSee('data-range-clear', false);
     }
 
+    public function test_exported_requests_can_be_reimported_with_portable_reviewer_and_full_period(): void
+    {
+        $sourceAdmin = User::factory()->create(['employee_id' => 'PORTABLE-ADMIN', 'role' => 'admin']);
+        $employee = User::factory()->create(['employee_id' => 'PORTABLE-EMP', 'role' => 'employee', 'active' => true]);
+        AttendanceRequest::create([
+            'request_id' => 'PORTABLE-LEAVE', 'submitted_at' => '2026-12-01 08:00:00',
+            'attendance_date' => '2026-12-02', 'start_date' => '2026-12-02', 'end_date' => '2026-12-15',
+            'employee_id' => $employee->employee_id, 'employee_name' => $employee->name,
+            'request_type' => 'CUTI', 'status' => 'APPROVED', 'reviewed_by' => $sourceAdmin->id,
+            'reason' => "Cuti; alasan \"keluarga\"\nBaris kedua", 'reviewed_at' => '2026-12-01 09:00:00',
+        ]);
+        AttendanceRequest::create([
+            'request_id' => 'PORTABLE-PENDING', 'submitted_at' => '2026-12-08 08:00:00',
+            'attendance_date' => '2026-12-08', 'employee_id' => $employee->employee_id,
+            'employee_name' => $employee->name, 'request_type' => 'ATTENDANCE_ERROR',
+            'correction_action' => 'CHECK_IN', 'correction_time_in' => '07:40', 'status' => 'PENDING',
+        ]);
+        $csv = $this->actingAs($sourceAdmin)->get(route('admin.imports.export', ['dataset' => 'attendance_requests']))->streamedContent();
+        AttendanceRequest::query()->delete();
+        $sourceAdmin->update(['employee_id' => 'PREVIOUS-ADMIN']);
+        $targetAdmin = User::factory()->create(['employee_id' => 'PORTABLE-ADMIN', 'role' => 'admin']);
+
+        foreach ([1, 2] as $attempt) {
+            $this->actingAs($targetAdmin)->post(route('admin.imports.store'), [
+                'dataset' => 'attendance_requests',
+                'file' => UploadedFile::fake()->createWithContent('exported-requests.csv', $csv),
+            ])->assertRedirect()->assertSessionHas('import_batch', fn ($batch) => $batch->rows_read === 2 && $batch->error_count === 0)
+                ->assertSessionHas('_old_input.dataset', 'attendance_requests');
+        }
+        $this->assertDatabaseCount('attendance_requests', 2);
+        $this->assertDatabaseHas('attendance_requests', ['request_id' => 'PORTABLE-LEAVE', 'end_date' => '2026-12-15', 'reviewed_by' => $targetAdmin->id, 'status' => 'APPROVED']);
+        $this->assertDatabaseHas('attendance_requests', ['request_id' => 'PORTABLE-PENDING', 'status' => 'PENDING']);
+        $this->assertDatabaseMissing('attendances', ['employee_id' => $employee->employee_id, 'source' => 'attendance-error-approved']);
+    }
+
+    public function test_import_rejects_wrong_dataset_with_specific_guidance_and_visible_error_details(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $csv = "request_id;submitted_at;attendance_date;employee_id;employee_name;request_type;status\nREQ-WRONG;2026-12-08 08:00:00;2026-12-08;EMP-WRONG;Pegawai;CUTI;PENDING";
+        $this->actingAs($admin)->from(route('admin.imports.create'))->post(route('admin.imports.store'), [
+            'dataset' => 'attendance', 'file' => UploadedFile::fake()->createWithContent('requests.csv', $csv),
+        ])->assertRedirect()->assertSessionHas('import_batch', fn ($batch) => $batch->rows_read === 0
+            && $batch->error_count === 1 && str_contains($batch->errors[0], 'Pilih "Pengajuan pegawai"'));
+        $this->get(route('admin.imports.create'))->assertOk()
+            ->assertSee('Jenis data tidak sesuai.')
+            ->assertSee('Pengajuan pegawai')
+            ->assertSee('Lihat rincian')
+            ->assertSee('import-batch-row')
+            ->assertDontSee('admin-import-history-detail');
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertDatabaseCount('attendance_requests', 0);
+    }
+
     public function test_attendance_csv_import_processes_rows_in_chunks(): void
     {
         $admin = User::factory()->create([

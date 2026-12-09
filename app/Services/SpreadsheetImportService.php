@@ -589,6 +589,28 @@ class SpreadsheetImportService
 
         $missing = array_values(array_diff($contract['required'], $headers));
         if ($missing !== []) {
+            $datasetLabels = [
+                'attendance' => 'Rekap absensi',
+                'attendance_requests' => 'Pengajuan pegawai',
+                'employees' => 'Data pegawai',
+                'offices' => 'Daftar lokasi kantor',
+                'branch_map' => 'Pemetaan cabang pegawai',
+                'geofence_logs' => 'Log lokasi/radius',
+                'pin_reset_requests' => 'Permintaan reset PIN',
+                'admins' => 'Akun admin',
+                'settings' => 'Pengaturan aplikasi',
+            ];
+            foreach ($datasetLabels as $candidate => $label) {
+                if ($candidate === $dataset) {
+                    continue;
+                }
+                $candidateHeaders = $this->canonicalHeaders($headers, $candidate);
+                $candidateContract = $this->importHeaderContract($candidate);
+                if (array_diff($candidateContract['required'], $candidateHeaders) === []
+                    && array_diff($candidateHeaders, $candidateContract['allowed']) === []) {
+                    throw new \RuntimeException('Jenis data tidak sesuai. File ini berisi '.$label.'. Pilih "'.$label.'" pada Jenis data, lalu import kembali.');
+                }
+            }
             throw new \RuntimeException('Kolom wajib belum ada: '.implode(', ', $missing).'.');
         }
 

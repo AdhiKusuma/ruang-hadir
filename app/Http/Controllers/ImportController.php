@@ -54,7 +54,7 @@ class ImportController extends Controller
                 $validated['sheet_name'] ?? null,
             );
 
-            $redirect = back()->with('import_batch', $batch);
+            $redirect = back()->withInput($request->only('dataset'))->with('import_batch', $batch);
             if ($batch->error_count > 0) {
                 $redirect->with('import_error', 'Import selesai dengan '.$batch->error_count.' error. Periksa detail baris pada hasil import.');
             }

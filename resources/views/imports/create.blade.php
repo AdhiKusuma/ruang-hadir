@@ -1,6 +1,16 @@
 @extends('layouts.app', ['title' => 'Import & Export Data · Ruang Hadir'])
 
 @section('content')
+@php
+    $datasetLabels = [
+        'attendance' => 'Rekap absensi', 'attendance_requests' => 'Pengajuan pegawai',
+        'employees' => 'Data pegawai', 'offices' => 'Daftar lokasi kantor',
+        'branch_map' => 'Pemetaan cabang pegawai', 'geofence_logs' => 'Log lokasi/radius',
+        'pin_reset_requests' => 'Permintaan reset PIN', 'admins' => 'Akun admin',
+        'settings' => 'Pengaturan aplikasi',
+    ];
+    $latestBatch = session('import_batch');
+@endphp
 <section class="admin-screen import-screen">
     <div class="admin-hero">
         <div>
@@ -88,7 +98,7 @@
     @if(session('import_batch'))
         @php($batch = session('import_batch'))
         <section class="admin-card import-result-card">
-            <div class="admin-card-heading"><div><span class="eyebrow">HASIL TERAKHIR</span><h2>Import selesai</h2></div><span>{{ $batch->filename }}</span></div>
+            <div class="admin-card-heading"><div><span class="eyebrow">HASIL TERAKHIR</span><h2>{{ $batch->error_count ? ($batch->rows_read ? 'Import selesai dengan catatan' : 'Import gagal diproses') : 'Import selesai' }}</h2></div><span>{{ $batch->filename }}</span></div>
             <div class="admin-import-result-grid">
                 <div><span>Dibaca</span><strong>{{ $batch->rows_read }}</strong></div>
                 <div><span>Baru</span><strong>{{ $batch->rows_inserted }}</strong></div>
@@ -97,7 +107,10 @@
                 <div><span>Error</span><strong>{{ $batch->error_count }}</strong></div>
             </div>
             @if($batch->errors)
-                <details class="admin-import-errors"><summary>Lihat pesan baris</summary><ul>@foreach($batch->errors as $error)<li>{{ $error }}</li>@endforeach</ul></details>
+                <details class="import-batch-detail" id="import-latest-errors" open>
+                    <summary><span>Rincian masalah</span><span>{{ number_format($batch->error_count, 0, ',', '.') }} error</span></summary>
+                    <x-import-errors :errors="$batch->errors" />
+                </details>
             @endif
         </section>
     @endif
@@ -107,22 +120,23 @@
             <div class="admin-card-heading"><div><span class="eyebrow">RIWAYAT</span><h2>Import terbaru</h2></div><span>{{ $batches->count() }} batch</span></div>
             <div class="admin-import-history">
                 @foreach($batches as $item)
-                    <div class="admin-import-history-row">
-                        <span class="admin-import-history-icon">↗</span>
-                        <div><strong>{{ $item->dataset }}</strong><span>{{ $item->filename }} · {{ $item->finished_at?->format('d/m/Y H.i') ?: 'Berjalan/gagal' }}</span></div>
-                        <div class="admin-import-history-stats"><span>{{ $item->rows_read }} dibaca</span><b>{{ $item->rows_inserted }} baru · {{ $item->rows_updated }} diperbarui</b></div>
-                        <span class="status {{ $item->error_count ? 'status-pending' : 'status-approved' }}">{{ $item->error_count ? $item->error_count . ' error' : ($item->rows_skipped ? $item->rows_skipped . ' dilewati' : 'Selesai') }}</span>
+                    <article class="import-batch-row">
+                        <div class="import-batch-heading">
+                            <div class="import-batch-copy"><strong>{{ $datasetLabels[$item->dataset] ?? $item->dataset }}</strong><span>{{ $item->filename }}</span><small>{{ $item->finished_at?->format('d/m/Y H.i') ?: 'Proses belum selesai' }}</small></div>
+                            <span class="import-batch-status {{ $item->error_count ? 'is-error' : ($item->finished_at ? 'is-success' : 'is-pending') }}">{{ $item->error_count ? number_format($item->error_count, 0, ',', '.') . ' error' : ($item->finished_at ? 'Selesai' : 'Belum selesai') }}</span>
+                        </div>
+                        <div class="import-batch-stats"><span><b>{{ number_format($item->rows_read, 0, ',', '.') }}</b> dibaca</span><span><b>{{ number_format($item->rows_inserted, 0, ',', '.') }}</b> baru</span><span><b>{{ number_format($item->rows_updated, 0, ',', '.') }}</b> diperbarui</span><span><b>{{ number_format($item->rows_skipped, 0, ',', '.') }}</b> dilewati</span></div>
                         @if($item->error_count || $item->rows_skipped)
-                            <details class="admin-import-history-detail">
-                                <summary>Detail hasil · {{ $item->rows_skipped }} dilewati · {{ $item->error_count }} error</summary>
+                            <details class="import-batch-detail">
+                                <summary><span>{{ $item->error_count ? 'Lihat rincian masalah' : 'Lihat rincian hasil' }}</span><span>{{ $item->error_count ? number_format($item->error_count, 0, ',', '.') . ' error' : number_format($item->rows_skipped, 0, ',', '.') . ' dilewati' }}</span></summary>
                                 @if($item->errors)
-                                    <ul>@foreach($item->errors as $error)<li>{{ $error }}</li>@endforeach</ul>
+                                    <x-import-errors :errors="$item->errors" />
                                 @else
                                     <p>Tidak ada pesan error. Baris hanya dilewati karena data yang sama sudah tersimpan atau tidak perlu diperbarui.</p>
                                 @endif
                             </details>
                         @endif
-                    </div>
+                    </article>
                 @endforeach
             </div>
         </section>
@@ -135,12 +149,15 @@
             <span class="eyebrow">PROSES BELUM SELESAI SEMPURNA</span>
             <h2 id="import-error-title">Periksa permintaan data</h2>
             <p>{{ session('import_error') ?: 'Ada bagian data yang belum dapat diproses.' }}</p>
-            @if($errors->any())
-                <ul>
-                    @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
-                </ul>
+            @if($latestBatch?->errors)
+                <x-import-errors :errors="array_slice($latestBatch->errors, 0, 3)" />
+            @elseif($errors->any())
+                <x-import-errors :errors="$errors->all()" />
             @endif
-            <button class="admin-import-button" type="button" data-import-error-close>Tutup</button>
+            <div class="import-error-actions">
+                <button class="admin-template-button" type="button" data-import-error-close>Tutup</button>
+                @if($latestBatch?->errors)<button class="admin-import-button" type="button" data-import-error-details>Lihat rincian</button>@endif
+            </div>
         </section>
     @endif
 </section>
@@ -226,6 +243,15 @@
         backdrop.hidden = true;
     };
     close.addEventListener('click', dismiss);
+    dialog.querySelector('[data-import-error-details]')?.addEventListener('click', () => {
+        dismiss();
+        const details = document.querySelector('#import-latest-errors');
+        if (details) {
+            details.open = true;
+            details.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            details.querySelector('summary')?.focus();
+        }
+    });
     backdrop.addEventListener('click', dismiss);
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') dismiss();

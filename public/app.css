@@ -5582,11 +5582,7 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
 
 /* Import results and errors stay inspectable without leaving the import screen. */
 .admin-import-result-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
-.admin-import-history-detail{flex:1 0 100%;margin:0 0 12px 47px;padding:10px 13px;border:1px solid #eeeeef;border-radius:12px;color:var(--admin-muted);font-size:12px;line-height:1.5}
-.admin-import-history-detail summary{cursor:pointer;color:var(--admin-ink);font-weight:600}
-.admin-import-history-detail ul{max-height:180px;margin:8px 0 0 17px;padding:0;overflow:auto}
-.admin-import-history-detail p{margin-top:8px}
-@media(max-width:720px){.admin-import-result-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-import-history-detail{margin-left:0}}
+@media(max-width:720px){.admin-import-result-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* Import errors return to the import screen in a focused, dismissible modal. */
 .import-error-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(15,18,24,.58);backdrop-filter:blur(4px)}
@@ -5597,3 +5593,50 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
 .import-error-dialog ul{max-height:170px;margin:12px 0 0 18px;padding:0;overflow:auto;color:var(--err);font-size:13px;line-height:1.5}
 .import-error-dialog button{margin-top:20px}
 .import-error-dialog[hidden],.import-error-backdrop[hidden]{display:none}
+
+/* Batch metadata and expanded errors occupy separate rows at every width. */
+.import-screen .import-result-card .admin-card-heading { flex-wrap: wrap; gap: 12px; }
+.import-result-card .admin-card-heading > span { min-width: 0; overflow-wrap: anywhere; }
+.import-batch-row { min-width: 0; padding: 20px 0; border-bottom: 1px solid var(--line-soft); }
+.import-batch-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.import-batch-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.import-batch-copy { display: grid; flex: 1; min-width: 0; gap: 5px; }
+.import-batch-copy strong { color: var(--ink); font-size: 14px; font-weight: 500; }
+.import-batch-copy > span { color: var(--muted-strong); font-size: 12px; overflow-wrap: anywhere; line-height: 1.5; }
+.import-batch-copy small { color: var(--muted); font-size: 12px; }
+.import-batch-status { flex: 0 0 auto; padding: 5px 11px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.import-batch-status.is-error { color: var(--warn); background: var(--warn-soft); }
+.import-batch-status.is-success { color: var(--ok); background: var(--ok-soft); }
+.import-batch-status.is-pending { color: var(--muted-strong); background: var(--surface-soft); }
+.import-batch-stats { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; color: var(--muted); font-size: 12px; }
+.import-batch-stats b { color: var(--ink); font-weight: 500; }
+.import-batch-detail { min-width: 0; margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); overflow: hidden; }
+.import-batch-detail > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 12px 14px; font-size: 13px; cursor: pointer; list-style: none; }
+.import-batch-detail > summary::-webkit-details-marker { display: none; }
+.import-batch-detail > summary::before { content: '›'; flex: 0 0 auto; font-size: 20px; line-height: 1; }
+.import-batch-detail[open] > summary::before { transform: rotate(90deg); }
+.import-batch-detail > summary > span:first-of-type { flex: 1; min-width: 0; }
+.import-batch-detail > summary > span:last-child { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.import-batch-detail[open] > summary { border-bottom: 1px solid var(--line-soft); background: var(--surface-soft); }
+.import-batch-detail > p { margin: 0; padding: 14px; color: var(--muted-strong); font-size: 13px; line-height: 1.6; }
+.import-error-list { display: grid; gap: 0; max-height: 300px; margin: 0; padding: 0 14px; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.import-error-list > li { display: grid; gap: 6px; min-width: 0; padding: 14px 0; }
+.import-error-list > li + li { border-top: 1px solid var(--line-soft); }
+.import-error-location { color: var(--err); font-size: 11px; font-weight: 500; }
+.import-error-list p { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.import-error-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.import-error-dialog .import-error-list { margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; max-height: 220px; }
+.import-error-dialog-icon { color: var(--err); background: var(--err-soft); }
+.import-error-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.import-error-actions button { margin-top: 0; min-height: 44px; }
+.import-batch-detail > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+@media (max-width: 720px) {
+    .import-batch-heading { flex-wrap: wrap; gap: 10px; }
+    .import-batch-copy { flex-basis: calc(100% - 110px); }
+    .import-batch-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    .import-error-dialog { padding: 20px; }
+    .import-error-dialog h2 { font-size: 22px; }
+    .import-error-actions > button { flex: 1; width: auto; }
+    .admin-import-result-grid > div { padding: 10px 12px; border-left: 0; }
+    .admin-import-result-grid > div:nth-child(odd) { padding-left: 0; }
+}
