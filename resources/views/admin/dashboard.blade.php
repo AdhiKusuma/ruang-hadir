@@ -279,7 +279,7 @@
                         <td>{{ $user->department ?: 'Belum diisi' }}</td>
                         <td><span class="employee-location-count">{{ $allowedOfficeIds->count() }} lokasi</span><small>{{ $user->allowedOffices->isNotEmpty() ? 'Penempatan khusus' : 'Mengikuti kantor cabang' }}</small></td>
                         <td><span class="admin-directory-status {{ $user->active ? 'admin-directory-status-ok' : 'admin-directory-status-none' }}">{{ $user->active ? 'Aktif' : 'Nonaktif' }}</span><small>{{ $faceProfile ? 'Wajah terdaftar' : 'Wajah belum terdaftar' }}</small></td>
-                        <td><div class="admin-employee-actions">
+                        <td><div class="admin-employee-actions" data-delete-face-url="{{ route('admin.employees.face.delete', $user) }}">
                             <button class="admin-employee-action-button is-icon" type="button" data-open-employee-assignment data-employee-id="{{ $employeeId }}" data-employee-name="{{ $employeeName }}" data-department="{{ $user->department ?: '' }}" data-office-ids="{{ $allowedOfficeIds->implode(',') }}" aria-label="Atur lokasi {{ $employeeName }}" title="Atur lokasi">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
                             </button>
@@ -360,7 +360,14 @@
             <div><span>Skor terakhir</span><strong id="admin-face-profile-score">—</strong></div>
         </div>
         <div class="admin-face-profile-history"><h3>Riwayat pemeriksaan</h3><p id="admin-face-profile-history-copy">Belum ada aktivitas pendaftaran atau verifikasi wajah.</p></div>
-        <div class="admin-reset-actions"><button class="admin-reset-cancel" type="button" data-close-face-profile>Tutup</button></div>
+        <div class="admin-reset-actions"><button class="admin-reset-cancel" type="button" data-close-face-profile>Tutup</button><button class="admin-reset-submit" type="button" id="admin-delete-face-toggle" hidden>Hapus wajah</button></div>
+        <form id="admin-delete-face-form" method="post" hidden>
+            @csrf
+            @method('DELETE')
+            <p>Hapus data wajah pegawai ini? Pegawai perlu mendaftarkan wajah kembali. Riwayat absensi tetap tersimpan.</p>
+            <label><input type="checkbox" name="confirm_delete_face" value="1" required> Saya mengonfirmasi penghapusan data wajah.</label>
+            <div class="admin-reset-actions"><button class="admin-reset-cancel" type="button" id="admin-delete-face-cancel">Batal</button><button class="admin-reset-submit" type="submit">Ya, hapus wajah</button></div>
+        </form>
     </div>
 </dialog>
 
@@ -742,6 +749,10 @@
     resetDialog?.addEventListener('cancel', (event) => { event.preventDefault(); closeResetDialog(); });
 
     const faceDialog = document.querySelector('#admin-face-profile-dialog');
+    const deleteFaceForm = document.querySelector('#admin-delete-face-form');
+    const deleteFaceToggle = document.querySelector('#admin-delete-face-toggle');
+    deleteFaceToggle?.addEventListener('click', () => { deleteFaceForm.hidden = false; deleteFaceToggle.hidden = true; });
+    document.querySelector('#admin-delete-face-cancel')?.addEventListener('click', () => { deleteFaceForm.hidden = true; deleteFaceForm.reset(); deleteFaceToggle.hidden = false; });
     const faceName = document.querySelector('#admin-face-profile-name');
     const faceId = document.querySelector('#admin-face-profile-id');
     const facePill = document.querySelector('#admin-face-profile-pill');
@@ -756,6 +767,8 @@
     document.querySelectorAll('[data-open-face-profile]').forEach((button) => {
         button.addEventListener('click', () => {
             const registered = button.dataset.faceStatus === 'registered';
+            if (deleteFaceForm) { deleteFaceForm.reset(); deleteFaceForm.hidden = true; deleteFaceForm.action = button.closest('[data-delete-face-url]').dataset.deleteFaceUrl; }
+            if (deleteFaceToggle) deleteFaceToggle.hidden = !registered;
             if (faceName) faceName.textContent = button.dataset.employeeName || 'Pegawai';
             if (faceId) faceId.textContent = `ID ${button.dataset.employeeId || '—'}`;
             if (facePill) { facePill.textContent = registered ? 'Terdaftar' : 'Belum terdaftar'; facePill.classList.toggle('is-registered', registered); }

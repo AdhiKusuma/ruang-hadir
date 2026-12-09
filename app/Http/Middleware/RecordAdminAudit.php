@@ -41,6 +41,7 @@ class RecordAdminAudit
         $labels = [
             'admin.geofence.toggle' => 'Mengubah status radius absensi',
             'admin.employees.reset-attendance' => 'Mereset riwayat absensi pegawai',
+            'admin.employees.face.delete' => 'Menghapus data wajah pegawai',
             'admin.assignments.office' => 'Mengubah penempatan kantor pegawai',
             'admin.requests.approve' => 'Menyetujui pengajuan pegawai',
             'admin.requests.reject' => 'Menolak pengajuan pegawai',

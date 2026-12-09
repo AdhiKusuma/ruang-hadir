@@ -45,6 +45,7 @@ Route::middleware(['auth', 'session.lifetime', PreventBrowserCache::class])->gro
     Route::prefix('admin')->middleware(['admin', RecordAdminAudit::class])->group(function () {
         Route::get('/', [AdminController::class, 'dashboard'])->name('admin.dashboard');
         Route::get('/employees', [AdminController::class, 'employees'])->name('admin.employees');
+        Route::delete('/employees/{user}/face', [AdminController::class, 'deleteFace'])->name('admin.employees.face.delete');
         Route::post('/employees/reset-attendance', [AdminController::class, 'resetAttendance'])->name('admin.employees.reset-attendance');
         Route::post('/employees/assign-office', [AdminController::class, 'assignOffice'])->name('admin.employees.assign-office');
         Route::get('/assignments', [AdminController::class, 'assignments'])->name('admin.assignments');

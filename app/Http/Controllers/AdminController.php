@@ -344,6 +344,23 @@ class AdminController extends Controller
         return back()->with('success', "Data akun {$label} berhasil diperbarui.");
     }
 
+    public function deleteFace(Request $request, User $user): RedirectResponse
+    {
+        abort_unless($user->role === 'employee', 404);
+        $request->validate(['confirm_delete_face' => ['required', 'accepted']]);
+        $profile = $user->faceProfile;
+        if (! $profile) {
+            return back()->with('success', 'Data wajah pegawai sudah tidak terdaftar.');
+        }
+        $photoPath = $profile->reference_photo_path;
+        $profile->delete();
+        if (is_string($photoPath) && $photoPath !== '') {
+            Storage::disk('local')->delete($photoPath);
+        }
+
+        return back()->with('success', "Data wajah {$user->name} dihapus. Pegawai perlu mendaftarkan wajah kembali.");
+    }
+
     public function deleteUser(Request $request, User $user): RedirectResponse
     {
         abort_unless(in_array($user->role, ['admin', 'employee'], true), 404);
