@@ -364,8 +364,8 @@
         <form id="admin-delete-face-form" method="post" hidden>
             @csrf
             @method('DELETE')
-            <p>Hapus data wajah pegawai ini? Pegawai perlu mendaftarkan wajah kembali. Riwayat absensi tetap tersimpan.</p>
-            <label><input type="checkbox" name="confirm_delete_face" value="1" required> Saya mengonfirmasi penghapusan data wajah.</label>
+            <div class="admin-face-delete-notice"><strong>Hapus wajah yang terdaftar?</strong><p>Pegawai perlu mendaftarkan wajah kembali sebelum verifikasi absensi. Riwayat absensi tetap tersimpan.</p></div>
+            <label><input type="checkbox" name="confirm_delete_face" value="1" required><span>Saya mengonfirmasi penghapusan data wajah pegawai ini.</span></label>
             <div class="admin-reset-actions"><button class="admin-reset-cancel" type="button" id="admin-delete-face-cancel">Batal</button><button class="admin-reset-submit" type="submit">Ya, hapus wajah</button></div>
         </form>
     </div>
@@ -751,8 +751,8 @@
     const faceDialog = document.querySelector('#admin-face-profile-dialog');
     const deleteFaceForm = document.querySelector('#admin-delete-face-form');
     const deleteFaceToggle = document.querySelector('#admin-delete-face-toggle');
-    deleteFaceToggle?.addEventListener('click', () => { deleteFaceForm.hidden = false; deleteFaceToggle.hidden = true; });
-    document.querySelector('#admin-delete-face-cancel')?.addEventListener('click', () => { deleteFaceForm.hidden = true; deleteFaceForm.reset(); deleteFaceToggle.hidden = false; });
+    deleteFaceToggle?.addEventListener('click', () => { deleteFaceForm.hidden = false; deleteFaceToggle.hidden = true; faceDialog.classList.add('is-deleting-face'); faceDialog.scrollTop = 0; deleteFaceForm.querySelector('input[type="checkbox"]')?.focus({ preventScroll: true }); });
+    document.querySelector('#admin-delete-face-cancel')?.addEventListener('click', () => { deleteFaceForm.hidden = true; deleteFaceForm.reset(); deleteFaceToggle.hidden = false; faceDialog.classList.remove('is-deleting-face'); deleteFaceToggle.focus({ preventScroll: true }); });
     const faceName = document.querySelector('#admin-face-profile-name');
     const faceId = document.querySelector('#admin-face-profile-id');
     const facePill = document.querySelector('#admin-face-profile-pill');
@@ -767,6 +767,7 @@
     document.querySelectorAll('[data-open-face-profile]').forEach((button) => {
         button.addEventListener('click', () => {
             const registered = button.dataset.faceStatus === 'registered';
+            faceDialog.classList.remove('is-deleting-face');
             if (deleteFaceForm) { deleteFaceForm.reset(); deleteFaceForm.hidden = true; deleteFaceForm.action = button.closest('[data-delete-face-url]').dataset.deleteFaceUrl; }
             if (deleteFaceToggle) deleteFaceToggle.hidden = !registered;
             if (faceName) faceName.textContent = button.dataset.employeeName || 'Pegawai';

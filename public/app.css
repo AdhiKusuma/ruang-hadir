@@ -2887,10 +2887,22 @@ summary { cursor: pointer; font-weight: 700; }
 .admin-face-modal-icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .admin-face-dialog { width: min(680px, calc(100% - 32px)); }
 #admin-delete-face-form[hidden], #admin-delete-face-toggle[hidden] { display: none !important; }
-#admin-delete-face-form { display: grid; gap: 16px; padding-top: 18px; border-top: 1px solid var(--line); }
-#admin-delete-face-form p { color: var(--ink); line-height: 1.6; }
-#admin-delete-face-form label { display: flex; align-items: flex-start; gap: 10px; color: var(--ink); line-height: 1.5; }
-#admin-delete-face-form input { width: 18px; height: 18px; flex: 0 0 18px; margin-top: 3px; }
+#admin-delete-face-form { display: grid; gap: 20px; }
+#admin-delete-face-form p { margin: 6px 0 0; color: var(--muted-strong); font-size: 13px; line-height: 1.6; }
+#admin-delete-face-form label { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); font-size: 13px; font-weight: 400; line-height: 1.6; cursor: pointer; }
+#admin-delete-face-form input { appearance: auto; width: 18px; height: 18px; min-height: 18px; padding: 0; flex: 0 0 18px; margin: 2px 0 0; accent-color: #b42318; }
+.admin-face-delete-notice { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-soft); }
+.admin-face-delete-notice strong { color: var(--ink); font-size: 15px; font-weight: 600; }
+.admin-face-dialog.is-deleting-face .admin-face-profile-status,
+.admin-face-dialog.is-deleting-face .admin-face-profile-metrics,
+.admin-face-dialog.is-deleting-face .admin-face-profile-history,
+.admin-face-dialog.is-deleting-face .admin-face-form > .admin-reset-actions { display: none; }
+.admin-reset-dialog.admin-face-dialog { width: min(640px, calc(100% - 32px)); max-height: calc(100dvh - 32px); }
+.admin-face-profile-metrics strong { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+    #admin-delete-face-form .admin-reset-actions { flex-direction: column-reverse; }
+    #admin-delete-face-form .admin-reset-actions > button { width: 100%; }
+}
 #admin-delete-face-toggle, #admin-delete-face-form button[type="submit"] { background: #b42318; color: #fff; border-color: #b42318; min-height: 44px; }
 .admin-face-form { gap: 16px; }
 .admin-face-profile-status { padding: 18px; border: 1px solid #e2e3e7; border-radius: 16px; background: #fafafa; }
