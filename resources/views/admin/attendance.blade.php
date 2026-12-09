@@ -81,7 +81,17 @@
                         <td class="admin-report-date">{{ $row['date']->format('d/m/Y') }}</td>
                         <td><div class="admin-person"><span class="admin-avatar" aria-hidden="true">{{ strtoupper(collect(preg_split('/\s+/', trim((string) $row['user']->name), -1, PREG_SPLIT_NO_EMPTY))->take(2)->map(fn ($part) => mb_substr($part, 0, 1))->implode('')) }}</span><div><b>{{ $row['user']->name }}</b><span>{{ $row['user']->employee_id }}{{ $row['user']->department ? ' · ' . $row['user']->department : '' }}</span></div></div></td>
                         <td class="admin-report-office">{{ \App\Models\Office::displayName($row['office_name']) }}</td>
-                        <td class="admin-report-time {{ $row['check_in'] ? '' : 'muted' }}" @if($row['check_in']?->source === 'approved-leave-schedule') title="Jam sesuai jadwal dari pengajuan disetujui" @endif>{{ $row['check_in']?->logged_at?->format('H.i') ?: '—' }}@if($row['status'] !== 'leave' && $row['late_minutes'] > 0)<small>+{{ $row['late_minutes'] }} mnt</small>@endif</td>
+                        <td class="admin-report-time {{ $row['check_in'] ? '' : 'muted' }}" @if($row['check_in']?->source === 'approved-leave-schedule') title="Jam sesuai jadwal dari pengajuan disetujui" @endif>
+                            {{ $row['check_in']?->logged_at?->format('H.i') ?: '—' }}
+                            @if($row['status'] !== 'leave' && $row['late_minutes'] > 0)
+                                @php
+                                    $lateMinutes = (int) $row['late_minutes'];
+                                    $lateHours = intdiv($lateMinutes, 60);
+                                    $lateRemainder = $lateMinutes % 60;
+                                @endphp
+                                <small>+@if($lateHours > 0){{ $lateHours }} jam@if($lateRemainder > 0) {{ $lateRemainder }} mnt@endif@else{{ $lateMinutes }} mnt@endif</small>
+                            @endif
+                        </td>
                         <td class="admin-report-time {{ $row['check_out'] ? '' : 'muted' }}" @if($row['check_out']?->source === 'approved-leave-schedule') title="Jam sesuai jadwal dari pengajuan disetujui" @endif>{{ $row['check_out']?->logged_at?->format('H.i') ?: '—' }}</td>
                         <td><span class="admin-report-status {{ $statusClass }}">{{ $row['status'] !== 'leave' && $row['arrival'] === 'late' ? 'Terlambat' : $statusLabel }}</span></td>
                         <td class="admin-report-face">{{ $formatScore($row['face_score']) }}</td>
