@@ -32,7 +32,7 @@ Gunakan user database khusus aplikasi dengan hak minimum pada database aplikasi.
 
 ## Import spreadsheet
 
-Buka **Dashboard admin → Import data**, pilih dataset, lalu unggah `.xlsx`, `.xls`, `.csv`, atau `.txt`.
+Buka **Dashboard admin → Import & Export Data**, pilih dataset, lalu unggah `.xlsx`, `.xls`, `.csv`, atau `.txt`.
 
 - `Attendance`: membaca kolom `logged_at`, `date_key`, `employee_id`, `employee_name`, `department`, `action`, `note`, `latitude`, `longitude`, `accuracy_m`, `source`, `user_agent`, `attendance_status`.
 - `Employees / Pegawai`: membaca `employee_id`, `name`, `department`, `branch`, `pin`, `active`.
@@ -53,6 +53,32 @@ Untuk phpMyAdmin, tersedia dump `database/schema/ruang_hadir.mysql.sql`. Setelah
 Importer attendance bersifat idempotent. Kombinasi `tanggal + employee_id + action` adalah kunci unik. Jika data sumber `attendance-error-approved` sudah ada, data biasa tidak menimpanya. Baris yang sama diperbarui, bukan ditambahkan.
 
 File export tanpa header seperti `attendance_import_clean.txt` juga dapat diimpor sebagai dataset Attendance. Untuk workbook dengan beberapa sheet, sistem memilih sheet yang namanya paling sesuai. Nama sheet dapat diisi manual bila diperlukan.
+
+## Pembersihan riwayat import
+
+Riwayat proses import berhasil disimpan 90 hari setelah selesai. Riwayat yang
+memiliki error disimpan 180 hari setelah selesai. Proses yang terhenti dibersihkan
+setelah 180 hari tanpa aktivitas. Command hanya menghapus baris `import_batches`;
+data absensi, pengajuan, pegawai, dan lokasi tetap tersimpan.
+
+Jadwal pembersihan berjalan setiap hari pukul 02.15 Asia/Jakarta. Pastikan
+scheduler Laravel sudah dipanggil setiap menit oleh cron server. Jika sudah ada
+cron `schedule:run` untuk aplikasi ini, gunakan cron tersebut tanpa menambah duplikat.
+
+Contoh cron aaPanel untuk folder deployment dan PHP 8.4:
+
+```cron
+* * * * * cd /www/wwwroot/ruanghadir.bkkjateng.co.id && /www/server/php/84/bin/php artisan schedule:run >> /dev/null 2>&1
+```
+
+Untuk memeriksa calon riwayat yang akan dibersihkan tanpa menghapusnya:
+
+```bash
+php artisan imports:prune --dry-run
+php artisan schedule:list
+```
+
+Tidak diperlukan migration untuk fitur pembersihan riwayat.
 
 ## Perilaku absensi
 

@@ -118,6 +118,7 @@
     @if(isset($batches) && $batches->isNotEmpty())
         <section class="admin-card import-history-card">
             <div class="admin-card-heading"><div><span class="eyebrow">RIWAYAT</span><h2>Import terbaru</h2></div><span>{{ $batches->count() }} batch</span></div>
+            <p class="admin-card-description">Riwayat import berhasil disimpan 90 hari; riwayat dengan error atau proses terhenti disimpan 180 hari. Pembersihan riwayat tidak menghapus data absensi atau pengajuan.</p>
             <div class="admin-import-history">
                 @foreach($batches as $item)
                     <article class="import-batch-row">

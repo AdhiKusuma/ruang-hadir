@@ -117,3 +117,8 @@ Schedule::command('ruang:olap:refresh --date=today')
 Schedule::command('notifications:prune --days=90')
     ->dailyAt('00:30')
     ->withoutOverlapping();
+
+Schedule::command('imports:prune')
+    ->dailyAt('02:15')
+    ->timezone(config('attendance.timezone', 'Asia/Jakarta'))
+    ->withoutOverlapping(60);
