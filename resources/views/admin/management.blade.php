@@ -50,10 +50,11 @@
             <form class="admin-reset-form" method="post" action="{{ route('admin.users.store') }}" data-user-form data-store-url="{{ route('admin.users.store') }}">
                 @csrf
                 <div class="admin-reset-heading">
-                    <div><span class="eyebrow">AKUN PENGGUNA</span><h2 id="admin-user-dialog-title">Tambah akun admin</h2></div>
+                    <div><span class="eyebrow">AKUN PENGGUNA</span><h2 id="admin-user-dialog-title">Tambah akun</h2></div>
                     <button class="admin-reset-close" type="button" data-close-user-dialog aria-label="Tutup">×</button>
                 </div>
-                <p class="admin-reset-description" data-user-dialog-description>Buat akun admin baru untuk mengakses dashboard Ruang Hadir.</p>
+                <p class="admin-reset-description" data-user-dialog-description>Pilih jenis akun dan lengkapi data pengguna.</p>
+                <label data-user-role-field>Jenis akun<select name="role" required data-user-role-input><option value="employee">Pegawai</option><option value="admin">Admin</option></select><small data-user-role-hint>Pegawai dapat mencatat kehadiran dan mengajukan izin melalui portal.</small></label>
                 <div class="admin-user-profile-fields" data-user-profile-fields>
                     <label>Nama pengguna<input name="name" maxlength="255" placeholder="Nama lengkap" required data-user-name-input></label>
                     <label>ID pegawai<input name="employee_id" maxlength="80" placeholder="Contoh: ADMIN-002" required data-user-employee-input></label>
@@ -91,6 +92,16 @@
                 let methodInput = form?.querySelector('[data-user-method]');
                 const title = dialog?.querySelector('#admin-user-dialog-title');
                 const description = dialog?.querySelector('[data-user-dialog-description]');
+                const roleField = dialog?.querySelector('[data-user-role-field]');
+                const roleInput = dialog?.querySelector('[data-user-role-input]');
+                const syncCreateRole = () => {
+                    const isAdmin = roleInput.value === 'admin';
+                    title.textContent = isAdmin ? 'Tambah akun admin' : 'Tambah akun pegawai';
+                    description.textContent = isAdmin ? 'Buat akun admin untuk mengelola Ruang Hadir.' : 'Buat akun pegawai untuk menggunakan portal kehadiran.';
+                    dialog.querySelector('[data-user-role-hint]').textContent = isAdmin ? 'Admin dapat mengelola pegawai, persetujuan, laporan, dan pengaturan aplikasi.' : 'Pegawai dapat mencatat kehadiran dan mengajukan izin melalui portal.';
+                    dialog.querySelector('[data-user-employee-input]').placeholder = isAdmin ? 'Contoh: ADMIN-002' : 'Contoh: 131-068';
+                };
+                roleInput?.addEventListener('change', syncCreateRole);
                 const profileFields = [...(dialog?.querySelectorAll('[data-user-profile-fields] input') || [])];
                 const pinFields = [...(dialog?.querySelectorAll('[data-user-pin-fields] input') || [])];
                 const submit = dialog?.querySelector('[data-user-submit]');
@@ -114,6 +125,8 @@
                 const openUserDialog = (mode, trigger) => {
                     if (!dialog || !form) return;
                     form.reset();
+                    roleField.hidden = mode !== 'create';
+                    roleInput.disabled = mode !== 'create';
                     form.action = mode === 'create' ? form.dataset.storeUrl : (trigger?.dataset.updateUrl || trigger?.dataset.passwordUrl || form.dataset.storeUrl);
                     if (mode === 'edit') {
                         if (!methodInput) {
@@ -142,8 +155,7 @@
                         description.textContent = `Buat PIN baru untuk akun ${roleLabel} yang dipilih.`;
                         submit.textContent = 'Simpan PIN baru';
                     } else {
-                        title.textContent = 'Tambah akun admin';
-                        description.textContent = 'Buat akun admin baru untuk mengakses dashboard Ruang Hadir.';
+                        syncCreateRole();
                         submit.textContent = 'Tambah akun';
                     }
                     dialog.showModal();

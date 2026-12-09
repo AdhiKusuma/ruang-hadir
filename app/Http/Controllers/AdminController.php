@@ -293,21 +293,23 @@ class AdminController extends Controller
 
     public function storeUser(Request $request): RedirectResponse
     {
+        $request->mergeIfMissing(['role' => 'admin']);
         $request->merge(['employee_id' => strtoupper(trim($request->string('employee_id')->toString()))]);
         $validated = $request->validate([
             'employee_id' => ['required', 'string', 'max:80', 'unique:users,employee_id'],
+            'role' => ['required', Rule::in(['employee', 'admin'])],
             'name' => ['required', 'string', 'max:255'],
             'pin' => ['required', 'string', 'min:4', 'max:128', 'confirmed'],
         ]);
         User::create([
             'employee_id' => strtoupper(trim($validated['employee_id'])),
             'name' => trim($validated['name']),
-            'role' => 'admin',
+            'role' => $validated['role'],
             'password' => Hash::make($validated['pin']),
             'active' => true,
         ]);
 
-        return back()->with('success', 'Akun admin berhasil ditambahkan.');
+        return back()->with('success', 'Akun '.($validated['role'] === 'admin' ? 'admin' : 'pegawai').' berhasil ditambahkan.');
     }
 
     public function toggleUser(Request $request, User $user): RedirectResponse

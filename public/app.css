@@ -276,6 +276,9 @@
 .admin-user-dialog { width: min(560px, calc(100% - 32px)); }
 .admin-user-dialog .admin-reset-form { gap: 16px; }
 .admin-user-dialog label { display: grid; gap: 7px; color: var(--admin-muted); font-size: 12px; font-weight: 400; }
+.admin-user-dialog [data-user-role-field][hidden] { display: none !important; }
+.admin-user-dialog [data-user-role-input] { width: 100%; min-height: 44px; padding: 0 13px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--surface); font: inherit; font-size: 14px; }
+.admin-user-dialog [data-user-role-hint] { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .admin-user-dialog input { min-height: 44px; padding: 0 13px; border-color: #dfe0e5; border-radius: 12px; font-size: 14px; font-weight: 400; }
 .admin-user-profile-fields,
 .admin-user-pin-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
