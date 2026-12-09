@@ -354,6 +354,59 @@ class EmployeeController extends Controller
         return back()->with('success', 'Pengajuan berhasil dikirim untuk ditinjau admin.');
     }
 
+    public function updateRequest(Request $request, AttendanceRequest $attendanceRequest): RedirectResponse
+    {
+        abort_unless((string) $attendanceRequest->employee_id === (string) $request->user()->employee_id, 403);
+        if ($attendanceRequest->status !== 'PENDING') {
+            return back()->withErrors(['request' => 'Pengajuan sudah ditinjau dan tidak dapat diedit.']);
+        }
+        $isCorrection = $attendanceRequest->request_type === 'ATTENDANCE_ERROR';
+        $isClaim = $attendanceRequest->request_type === 'KLAIM';
+        $validated = $request->validate([
+            'start_date' => ['required', 'date_format:Y-m-d'],
+            'end_date' => [$isCorrection || $isClaim ? 'nullable' : 'required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+            'reason' => ['required', 'string', 'max:2000'],
+            'correction_action' => [$isCorrection ? 'required' : 'nullable', Rule::in(['CHECK_IN', 'CHECK_OUT', 'BOTH'])],
+            'correction_time_in' => [$isCorrection && in_array($request->input('correction_action'), ['CHECK_IN', 'BOTH']) ? 'required' : 'nullable', 'date_format:H:i'],
+            'correction_time_out' => [$isCorrection && in_array($request->input('correction_action'), ['CHECK_OUT', 'BOTH']) ? 'required' : 'nullable', 'date_format:H:i'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:1024'],
+        ]);
+        $start = Carbon::parse($validated['start_date'], config('attendance.timezone'));
+        $end = $isCorrection || $isClaim ? $start->copy() : Carbon::parse($validated['end_date'], config('attendance.timezone'));
+        if ($attendanceRequest->request_type === 'DINAS_LUAR' && ($error = AttendanceRequest::dinasLuarDateRangeError($start, $end))) {
+            throw ValidationException::withMessages(['end_date' => $error]);
+        }
+        $period = $isClaim ? 'Tanggal transaksi: '.$start->format('d/m/Y') : ($start->isSameDay($end)
+            ? 'Tanggal: '.$start->format('d/m/Y')
+            : 'Periode: '.$start->format('d/m/Y').' s/d '.$end->format('d/m/Y'));
+        $values = [
+            'attendance_date' => $start->toDateString(),
+            'start_date' => $start->toDateString(),
+            'end_date' => $end->toDateString(),
+            'reason' => $isCorrection ? $validated['reason'] : $period."\n\n".$validated['reason'],
+        ];
+        if ($isCorrection) {
+            $values['correction_action'] = $validated['correction_action'];
+            $values['correction_time_in'] = in_array($validated['correction_action'], ['CHECK_IN', 'BOTH']) ? $validated['correction_time_in'] : null;
+            $values['correction_time_out'] = in_array($validated['correction_action'], ['CHECK_OUT', 'BOTH']) ? $validated['correction_time_out'] : null;
+        }
+        $path = $request->file('attachment')?->store('attendance-requests');
+        if ($path) $values['attachment_path'] = $path;
+        try {
+            $updated = AttendanceRequest::whereKey($attendanceRequest->id)->where('status', 'PENDING')->update($values);
+        } catch (Throwable $error) {
+            if ($path) Storage::delete($path);
+            throw $error;
+        }
+        if (! $updated) {
+            if ($path) Storage::delete($path);
+            return back()->withErrors(['request' => 'Pengajuan sudah ditinjau dan tidak dapat diedit.']);
+        }
+        if ($path && $attendanceRequest->attachment_path) Storage::delete($attendanceRequest->attachment_path);
+
+        return redirect()->to(route('employee.dashboard').'#requests')->with('success', 'Pengajuan berhasil diperbarui dan tetap menunggu persetujuan.');
+    }
+
     private function requestDate(Request $request, string $key): ?Carbon
     {
         $value = trim($request->string($key)->toString());

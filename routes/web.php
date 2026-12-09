@@ -40,6 +40,7 @@ Route::middleware(['auth', 'session.lifetime', PreventBrowserCache::class])->gro
     Route::post('/face/verify', [EmployeeController::class, 'verifyFace'])->middleware('throttle:face')->name('face.verify');
     Route::post('/location/status', [EmployeeController::class, 'locationStatus'])->middleware('throttle:location-status')->name('location.status');
     Route::post('/requests', [EmployeeController::class, 'requestGeneral'])->name('employee.requests.general');
+    Route::patch('/requests/{attendanceRequest}', [EmployeeController::class, 'updateRequest'])->name('employee.requests.update');
     Route::post('/requests/attendance-correction', [EmployeeController::class, 'requestCorrection'])->name('employee.requests.correction');
 
     Route::prefix('admin')->middleware(['admin', RecordAdminAudit::class])->group(function () {

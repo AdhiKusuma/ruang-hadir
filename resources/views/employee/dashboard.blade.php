@@ -240,6 +240,18 @@
                             @endif
                         </div>
                         <span class="request-status request-status-{{ strtolower((string) $request->status) }}">{{ $status }}</span>
+                        @if($request->status === 'PENDING')
+                            <button type="button" class="btn-sm request-edit-button" data-edit-request="{{ json_encode([
+                                'url' => route('employee.requests.update', $request),
+                                'type' => $request->request_type,
+                                'start_date' => ($request->start_date ?? $request->attendance_date)?->toDateString(),
+                                'end_date' => ($request->end_date ?? $request->start_date ?? $request->attendance_date)?->toDateString(),
+                                'reason' => preg_replace('/^(?:Periode|Tanggal|Tanggal transaksi):[^\r\n]*\R\s*/u', '', (string) $request->reason),
+                                'correction_action' => $request->correction_action,
+                                'correction_time_in' => substr((string) $request->correction_time_in, 0, 5),
+                                'correction_time_out' => substr((string) $request->correction_time_out, 0, 5),
+                            ]) }}">Edit</button>
+                        @endif
                     </div>
                 @empty
                     <p class="request-empty">Belum ada pengajuan.</p>
@@ -297,6 +309,24 @@
 
     <dialog class="sheet" id="request-sheet" aria-labelledby="request-sheet-title"><form method="post" action="{{ route('employee.requests.general') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2 id="request-sheet-title">Pengajuan baru</h2><button class="icon-btn" type="button" data-close-request aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="seg" role="group" aria-label="Jenis pengajuan">@foreach(($leaveTypes ?? collect()) as $leaveType)<button type="button" data-request-type="{{ $leaveType->code }}" aria-pressed="false">{{ $leaveType->name }}</button>@endforeach<button type="button" data-request-type="KLAIM" aria-pressed="false">Klaim biaya</button><button type="button" data-request-type="LEMBUR" aria-pressed="false">Lembur</button><button type="button" data-request-type="CORRECTION" aria-pressed="false">Koreksi</button></div><p class="muted" data-request-description hidden></p><input type="hidden" name="request_type" id="request-type" value="SAKIT"><div class="f2" data-request-dates><label class="f"><span data-request-date-label>Mulai</span><input type="hidden" name="start_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="start_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal mulai" required></label><label class="f" data-request-end>Selesai<input type="hidden" name="end_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="end_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal selesai" required></label></div><label class="f">Keterangan<textarea name="reason" required placeholder="Tulis alasan singkat"></textarea></label><label class="f">Lampiran <small>(opsional, maksimal 1 MB)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
     <dialog class="sheet" id="correction-sheet"><form method="post" action="{{ route('employee.requests.correction') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2>Ajukan koreksi</h2><button class="icon-btn" type="button" data-close-correction aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="muted">Kirim koreksi untuk tanggal dan bagian absensi yang bermasalah.</p><label class="f">Tanggal absensi<input type="hidden" name="attendance_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="attendance_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal absensi" required></label><div class="seg" role="group" aria-label="Bagian yang dikoreksi"><button type="button" data-correction="CHECK_IN" aria-pressed="true">Clock in</button><button type="button" data-correction="CHECK_OUT" aria-pressed="false">Clock out</button><button type="button" data-correction="BOTH" aria-pressed="false">Keduanya</button></div><input type="hidden" name="correction_action" id="correction-action" value="CHECK_IN"><div class="f2"><label class="f" id="time-in-field">Jam clock in<input class="ui-time-input" type="text" name="correction_time_in" value="07:45" data-time-input inputmode="numeric" maxlength="5" placeholder="07:45" autocomplete="off"></label><label class="f" id="time-out-field" hidden>Jam clock out<input class="ui-time-input" type="text" name="correction_time_out" data-time-input inputmode="numeric" maxlength="5" placeholder="16:00" autocomplete="off"></label></div><label class="f">Alasan<textarea name="reason" required placeholder="Contoh: lokasi sudah benar, tetapi absensi gagal tercatat."></textarea></label><label class="f">Lampiran <small>(opsional, maksimal 1 MB)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
+    <dialog class="sheet" id="edit-request-sheet" aria-labelledby="edit-request-title">
+        <form method="post" enctype="multipart/form-data">
+            @csrf
+            @method('PATCH')
+            <div class="sh"><h2 id="edit-request-title">Edit pengajuan</h2><button class="icon-btn" type="button" data-close-edit-request aria-label="Tutup">×</button></div>
+            <p class="muted">Perubahan dapat disimpan selama pengajuan masih menunggu persetujuan.</p>
+            <label class="f">Tanggal mulai<input type="date" name="start_date" required></label>
+            <label class="f" data-edit-end>Tanggal selesai<input type="date" name="end_date" required></label>
+            <div data-edit-correction>
+                <label class="f">Bagian yang dikoreksi<select name="correction_action"><option value="CHECK_IN">Clock in</option><option value="CHECK_OUT">Clock out</option><option value="BOTH">Keduanya</option></select></label>
+                <label class="f" data-edit-time-in>Jam clock in<input type="time" name="correction_time_in"></label>
+                <label class="f" data-edit-time-out>Jam clock out<input type="time" name="correction_time_out"></label>
+            </div>
+            <label class="f">Alasan<textarea name="reason" required maxlength="2000"></textarea></label>
+            <label class="f">Ganti lampiran <small>Opsional · JPG, PNG, PDF, maksimal 1 MB. Kosongkan untuk mempertahankan lampiran lama.</small><input type="file" name="attachment" accept="image/jpeg,image/png,application/pdf"></label>
+            <button class="primary" type="submit">Simpan perubahan</button>
+        </form>
+    </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </section>
 
@@ -304,6 +334,34 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
 (() => {
+    const editSheet = document.querySelector('#edit-request-sheet');
+    const editForm = editSheet?.querySelector('form');
+    const syncEditTimes = () => {
+        const action = editForm.elements.correction_action.value;
+        [['in', 'CHECK_IN'], ['out', 'CHECK_OUT']].forEach(([suffix, value]) => {
+            const show = action === value || action === 'BOTH';
+            const field = editForm.querySelector('[data-edit-time-' + suffix + ']');
+            field.hidden = !show;
+            field.querySelector('input').disabled = !show;
+            field.querySelector('input').required = show;
+        });
+    };
+    document.querySelectorAll('[data-edit-request]').forEach(button => button.addEventListener('click', () => {
+        const data = JSON.parse(button.dataset.editRequest);
+        editForm.reset();
+        editForm.action = data.url;
+        ['start_date', 'end_date', 'reason', 'correction_action', 'correction_time_in', 'correction_time_out'].forEach(name => { editForm.elements[name].value = data[name] || ''; });
+        const correction = data.type === 'ATTENDANCE_ERROR';
+        const single = correction || data.type === 'KLAIM';
+        editForm.querySelector('[data-edit-end]').hidden = single;
+        editForm.elements.end_date.disabled = single;
+        editForm.querySelector('[data-edit-correction]').hidden = !correction;
+        editForm.querySelectorAll('[data-edit-correction] input, [data-edit-correction] select').forEach(input => { input.disabled = !correction; input.required = false; });
+        if (correction) syncEditTimes();
+        editSheet.showModal();
+    }));
+    editForm?.elements.correction_action.addEventListener('change', syncEditTimes);
+    document.querySelector('[data-close-edit-request]')?.addEventListener('click', () => editSheet.close());
     const hold = document.querySelector('#hold');
     const geofenceChip = document.querySelector('#geofence-chip');
     const progress = document.querySelector('#hold-progress');
