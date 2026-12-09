@@ -60,6 +60,10 @@
                         <div class="admin-upload-selection" data-import-selection hidden><span class="admin-upload-file-icon" aria-hidden="true">▤</span><span class="admin-upload-file-copy"><strong data-import-name></strong><small data-import-size></small></span><button type="button" data-import-remove aria-label="Hapus berkas yang dipilih">×</button></div>
                         <small class="admin-field-error" data-import-error aria-live="polite"></small>
                     </div>
+                    <label class="import-gps-option" id="import-gps-option">
+                        <input type="checkbox" name="allow_low_gps_accuracy" value="1" id="allow-low-gps-accuracy">
+                        <span><strong>Tetap masukkan riwayat dengan akurasi GPS rendah</strong><small>Izinkan akurasi di atas 100.000 meter. Nilai asli tetap disimpan. Jika tidak dicentang, baris tersebut ditolak; data valid lainnya tetap diproses.</small></span>
+                    </label>
                 </form>
                 <div class="admin-import-actions">
                     <button class="admin-import-button" type="submit" form="data-import-form">Mulai import</button>
@@ -183,6 +187,11 @@
         importDataset.value = dataset.value;
         exportDataset.value = dataset.value;
         templateDataset.value = dataset.value;
+        const gpsOption = document.querySelector('#import-gps-option');
+        const gpsInput = document.querySelector('#allow-low-gps-accuracy');
+        gpsOption.hidden = dataset.value !== 'attendance';
+        gpsInput.disabled = dataset.value !== 'attendance';
+        if (gpsInput.disabled) gpsInput.checked = false;
         importPanel.hidden = isExport;
         exportPanel.hidden = !isExport;
         title.textContent = isExport ? 'Mulai export' : 'Mulai import';

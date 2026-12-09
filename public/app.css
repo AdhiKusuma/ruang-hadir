@@ -2896,6 +2896,12 @@ summary { cursor: pointer; font-weight: 700; }
 .admin-face-modal-heading { display: flex; align-items: center; gap: 11px; }
 .admin-face-modal-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border-radius: 12px; color: #0f7e81; background: #e7f3f3; }
 .admin-face-modal-icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.import-gps-option { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--surface-soft); cursor: pointer; }
+.import-gps-option[hidden] { display: none !important; }
+.import-gps-option input { appearance: auto; flex: 0 0 18px; width: 18px; height: 18px; min-height: 18px; margin: 3px 0 0; padding: 0; }
+.import-gps-option span { display: grid; gap: 5px; }
+.import-gps-option strong { font-size: 13px; font-weight: 500; }
+.import-gps-option small { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .admin-face-dialog { width: min(680px, calc(100% - 32px)); }
 #admin-delete-face-form[hidden], #admin-delete-face-toggle[hidden] { display: none !important; }
 #admin-delete-face-form { display: grid; gap: 20px; }

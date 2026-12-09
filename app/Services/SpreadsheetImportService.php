@@ -25,14 +25,16 @@ class SpreadsheetImportService
 
     /** @var array<string, string> */
     private array $pinHashCache = [];
+    private bool $allowLowGpsAccuracy = false;
 
     public function __construct(
         private readonly AttendanceService $attendance,
         private readonly AttendanceFactService $facts,
     ) {}
 
-    public function import(string $path, string $filename, string $dataset, User $actor, ?string $sheetName = null): ImportBatch
+    public function import(string $path, string $filename, string $dataset, User $actor, ?string $sheetName = null, bool $allowLowGpsAccuracy = false): ImportBatch
     {
+        $this->allowLowGpsAccuracy = $dataset === 'attendance' && $allowLowGpsAccuracy;
         // Satu workbook biasanya memakai PIN awal yang sama untuk banyak akun.
         // Cache hanya selama satu proses import agar tidak mengulang bcrypt.
         $this->pinHashCache = [];
@@ -718,7 +720,17 @@ class SpreadsheetImportService
         $this->textValue($data['department'] ?? null, 'Departemen', 255);
         $this->numberValue($data['latitude'] ?? null, 'Latitude', -90, 90);
         $this->numberValue($data['longitude'] ?? null, 'Longitude', -180, 180);
-        $this->numberValue($data['accuracy_m'] ?? null, 'Akurasi (m)', 0, 100000);
+        // Historical device accuracy is measurement metadata, not the office
+        // radius. Preserve large source values without rejecting the attendance.
+        if ($this->hasValue($data['accuracy_m'] ?? null)) {
+            $accuracy = $this->number($data['accuracy_m']);
+            if ($accuracy === null || ! is_finite($accuracy) || $accuracy < 0) {
+                throw new \RuntimeException('Akurasi (m) harus berupa angka valid yang tidak negatif.');
+            }
+            if ($accuracy > 100000 && ! $this->allowLowGpsAccuracy) {
+                throw new \RuntimeException('Akurasi GPS melebihi 100000 m. Jika tetap ingin memasukkan riwayat ini, centang pilihan izin akurasi GPS rendah lalu impor ulang.');
+            }
+        }
         $this->textValue($data['source'] ?? null, 'Sumber', 80);
         $this->textValue($data['attendance_status'] ?? null, 'Status absensi', 30);
         $this->enumValue($data['attendance_status'] ?? null, 'Status absensi', ['ON_TIME', 'LATE']);

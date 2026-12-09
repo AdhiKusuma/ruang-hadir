@@ -43,6 +43,7 @@ class ImportController extends Controller
             $validated = $request->validate([
                 'dataset' => ['required', 'in:'.self::DATASETS],
                 'sheet_name' => ['nullable', 'string', 'max:100'],
+                'allow_low_gps_accuracy' => ['sometimes', 'boolean'],
                 'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:'.$maxKilobytes],
             ]);
 
@@ -52,6 +53,7 @@ class ImportController extends Controller
                 $validated['dataset'],
                 $request->user(),
                 $validated['sheet_name'] ?? null,
+                $request->boolean('allow_low_gps_accuracy'),
             );
 
             $redirect = back()->withInput($request->only('dataset'))->with('import_batch', $batch);
