@@ -671,6 +671,20 @@ class AttendanceScheduleTest extends TestCase
         $this->assertSame('2026-12-04', $response->viewData('rows')->first()['date']->toDateString());
     }
 
+    public function test_attendance_report_renders_lateness_in_hours_and_minutes(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true]);
+        Attendance::create([
+            'employee_id' => $employee->employee_id, 'employee_name' => $employee->name,
+            'attendance_date' => '2026-12-09', 'logged_at' => '2026-12-09 16:00:00',
+            'action' => 'CHECK_IN', 'attendance_status' => 'LATE',
+        ]);
+        $this->actingAs($admin)->get(route('admin.attendance', [
+            'from' => '2026-12-09', 'to' => '2026-12-09',
+        ]))->assertOk()->assertSee('+8 jam 15 mnt')->assertDontSee('+495 mnt');
+    }
+
     public function test_import_and_export_endpoints_cover_every_advertised_dataset(): void
     {
         $admin = User::factory()->create([

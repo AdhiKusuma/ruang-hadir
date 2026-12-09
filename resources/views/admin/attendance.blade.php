@@ -88,8 +88,11 @@
                                     $lateMinutes = (int) $row['late_minutes'];
                                     $lateHours = intdiv($lateMinutes, 60);
                                     $lateRemainder = $lateMinutes % 60;
+                                    $lateLabel = $lateHours > 0
+                                        ? $lateHours . ' jam' . ($lateRemainder > 0 ? ' ' . $lateRemainder . ' mnt' : '')
+                                        : $lateMinutes . ' mnt';
                                 @endphp
-                                <small>+@if($lateHours > 0){{ $lateHours }} jam@if($lateRemainder > 0) {{ $lateRemainder }} mnt@endif@else{{ $lateMinutes }} mnt@endif</small>
+                                <small>+{{ $lateLabel }}</small>
                             @endif
                         </td>
                         <td class="admin-report-time {{ $row['check_out'] ? '' : 'muted' }}" @if($row['check_out']?->source === 'approved-leave-schedule') title="Jam sesuai jadwal dari pengajuan disetujui" @endif>{{ $row['check_out']?->logged_at?->format('H.i') ?: '—' }}</td>
