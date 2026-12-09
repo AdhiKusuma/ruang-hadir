@@ -3118,10 +3118,10 @@ summary { cursor: pointer; font-weight: 700; }
     width: 100%;
     min-height: 42px;
     padding: 0 12px;
-    border: 1px solid #e1e2e7;
+    border: 1px solid var(--line);
     border-radius: 11px;
     color: var(--admin-ink);
-    background: #fff;
+    background: var(--surface);
     font: inherit;
     font-size: 13px;
 }
@@ -3131,6 +3131,7 @@ summary { cursor: pointer; font-weight: 700; }
     outline: 0;
     box-shadow: 0 0 0 3px rgba(0, 102, 204, .12);
 }
+.approval-filter-grid input::placeholder { color: var(--muted); opacity: 1; }
 .approval-filter-footer {
     display: flex;
     align-items: center;
@@ -3166,7 +3167,7 @@ summary { cursor: pointer; font-weight: 700; }
     padding: 3px;
     overflow-x: auto;
     border-radius: 11px;
-    background: #eef0f4;
+    background: var(--surface-soft);
 }
 .approval-status-tabs a {
     display: inline-flex;
@@ -3176,7 +3177,7 @@ summary { cursor: pointer; font-weight: 700; }
     min-height: 34px;
     padding: 0 13px;
     border-radius: 8px;
-    color: var(--admin-muted);
+    color: var(--muted-strong);
     font-size: 13px;
     text-decoration: none;
     white-space: nowrap;
@@ -3184,15 +3185,16 @@ summary { cursor: pointer; font-weight: 700; }
 .approval-status-tabs a:hover,
 .approval-status-tabs a.is-active {
     color: var(--admin-ink);
-    background: #fff;
+    background: var(--surface);
     box-shadow: 0 1px 4px rgba(20, 20, 24, .1);
 }
+.approval-status-tabs a.is-active { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .approval-status-tabs a span {
     min-width: 18px;
     padding: 2px 5px;
     border-radius: 9px;
     color: currentColor;
-    background: rgba(20, 20, 24, .08);
+    background: var(--line-soft);
     font-size: 11px;
     line-height: 1.1;
     text-align: center;
@@ -3230,6 +3232,8 @@ summary { cursor: pointer; font-weight: 700; }
     color: var(--admin-muted);
     font-size: 12px;
 }
+.approval-results-heading .eyebrow,
+.approval-detail-heading .eyebrow { color: var(--muted-strong); }
 .approval-results-actions {
     display: flex;
     align-items: center;
@@ -3246,8 +3250,8 @@ summary { cursor: pointer; font-weight: 700; }
     padding: 0 13px;
     border: 0;
     border-radius: 999px;
-    color: #fff;
-    background: #202022;
+    color: var(--rh-theme-foreground);
+    background: var(--rh-theme-fill);
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
@@ -3267,7 +3271,11 @@ summary { cursor: pointer; font-weight: 700; }
 }
 .approval-request-row:last-child { border-bottom: 0; }
 .approval-request-row:hover,
-.approval-request-row.is-selected { background: #f6fafb; }
+.approval-request-row.is-selected { color: var(--ink); background: var(--surface-soft); }
+.approval-request-row.is-selected { box-shadow: inset 3px 0 var(--accent); }
+.approval-status-tabs a:focus-visible,
+.approval-request-row:focus-visible,
+.admin-approval-approve-all:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .approval-request-copy {
     display: grid;
     min-width: 0;
@@ -3281,7 +3289,7 @@ summary { cursor: pointer; font-weight: 700; }
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.approval-request-copy strong { font-size: 14px; font-weight: 600; }
+.approval-request-copy strong { color: var(--ink); font-size: 14px; font-weight: 600; }
 .approval-request-copy span { color: var(--admin-muted); font-size: 12px; }
 .approval-request-copy small { color: var(--admin-muted); font-size: 12px; }
 .approval-status-pill {
@@ -3296,9 +3304,11 @@ summary { cursor: pointer; font-weight: 700; }
     font-weight: 600;
     white-space: nowrap;
 }
-.approval-status-pill.is-pending { color: #916000; background: #fff4d9; }
-.approval-status-pill.is-approved { color: #19733a; background: #e4f5e9; }
-.approval-status-pill.is-rejected { color: #ae3e37; background: #fde8e6; }
+.approval-status-pill.is-pending { color: var(--warn); background: var(--warn-soft); }
+.approval-status-pill.is-approved { color: var(--ok); background: var(--ok-soft); }
+.approval-status-pill.is-rejected { color: var(--err); background: var(--err-soft); }
+.approval-request-row .admin-avatar,
+.approval-detail-person .admin-avatar { color: var(--ink); background: var(--surface-soft); }
 .approval-detail-panel { position: sticky; top: 20px; align-self: start; overflow: hidden; }
 .approval-detail-heading { align-items: center; }
 .approval-detail-person {
@@ -3344,13 +3354,13 @@ summary { cursor: pointer; font-weight: 700; }
     padding: 11px 12px;
     border-radius: 10px;
     color: var(--admin-muted);
-    background: #f6f7f9;
+    background: var(--surface-soft);
     font-size: 12px;
 }
 .approval-history { margin: 20px; padding-top: 18px; border-top: 1px solid var(--admin-line); }
 .approval-history-item { display: flex; gap: 10px; position: relative; padding: 8px 0; }
-.approval-history-item:not(:last-child)::after { position: absolute; top: 24px; bottom: -8px; left: 5px; width: 1px; content: ''; background: #dfe3e6; }
-.approval-history-item i { z-index: 1; width: 11px; height: 11px; flex: 0 0 11px; margin-top: 3px; border: 2px solid #2c9a5b; border-radius: 50%; background: var(--surface); }
+.approval-history-item:not(:last-child)::after { position: absolute; top: 24px; bottom: -8px; left: 5px; width: 1px; content: ''; background: var(--line); }
+.approval-history-item i { z-index: 1; width: 11px; height: 11px; flex: 0 0 11px; margin-top: 3px; border: 2px solid var(--ok); border-radius: 50%; background: var(--surface); }
 .approval-history-item div { display: grid; gap: 2px; }
 .approval-history-item strong { font-size: 12px; }
 .approval-history-item span { color: var(--admin-muted); font-size: 11px; }
@@ -5554,6 +5564,7 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
 }
 @media (max-width: 720px) {
     .approval-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .approval-filter-grid :is(input, select, .select-trigger) { min-height: 44px; font-size: 16px; }
     .approval-filter-search { grid-column: 1 / -1; }
     .approval-filter-footer { align-items: stretch; flex-direction: column; }
     .approval-filter-footer > div { width: 100%; }
