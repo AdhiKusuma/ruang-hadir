@@ -29,8 +29,32 @@
             const controller = new AbortController();
             pending = controller;
             try {
-                const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'image/jpeg,image/png,application/pdf' } });
+                const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json,image/jpeg,image/png,application/pdf' } });
                 if (!response.ok) throw new Error();
+                if (response.headers.get('content-type')?.includes('application/json')) {
+                    const result = await response.json();
+                    if (controller.signal.aborted) return;
+                    const external = new URL(result.external_url);
+                    if (!['https:', 'http:'].includes(external.protocol)) throw new Error();
+                    dialog.querySelector('[data-preview-open]').href = external.href;
+                    const driveId = external.hostname === 'drive.google.com'
+                        ? (external.pathname.match(/^\/file\/d\/([a-zA-Z0-9_-]+)/)?.[1] || external.searchParams.get('id'))
+                        : null;
+                    if (driveId && /^[a-zA-Z0-9_-]+$/.test(driveId)) {
+                        const frame = document.createElement('iframe');
+                        frame.title = 'Preview lampiran Google Drive';
+                        const preview = new URL('https://drive.google.com/file/d/' + driveId + '/preview');
+                        const resourceKey = external.searchParams.get('resourcekey');
+                        if (resourceKey) preview.searchParams.set('resourcekey', resourceKey);
+                        frame.src = preview.href;
+                        frame.referrerPolicy = 'no-referrer';
+                        content.appendChild(frame);
+                        status.textContent = 'Lampiran Google Drive. Jika preview meminta izin atau tidak tampil, pilih Buka di tab baru dan gunakan akun yang memiliki akses.';
+                    } else {
+                        status.textContent = 'Lampiran tersimpan sebagai tautan eksternal. Pilih Buka di tab baru untuk melihat berkas.';
+                    }
+                    return;
+                }
                 const blob = await response.blob();
                 if (controller.signal.aborted) return;
                 if (!['image/jpeg', 'image/png', 'application/pdf'].includes(blob.type)) throw new Error();

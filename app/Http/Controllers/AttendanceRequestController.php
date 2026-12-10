@@ -94,6 +94,14 @@ class AttendanceRequestController extends Controller
     public function downloadAttachment(Request $request, AttendanceRequest $attendanceRequest)
     {
         abort_unless(filled($attendanceRequest->attachment_path), 404);
+        $attachment = trim($attendanceRequest->attachment_path);
+        if (filter_var($attachment, FILTER_VALIDATE_URL) && in_array(strtolower((string) parse_url($attachment, PHP_URL_SCHEME)), ['https', 'http'], true)) {
+            if ($request->boolean('preview')) {
+                return response()->json(['external_url' => $attachment], 200, ['Cache-Control' => 'private, no-store']);
+            }
+
+            return redirect()->away($attachment);
+        }
         abort_unless(Storage::disk('local')->exists($attendanceRequest->attachment_path), 404);
 
         $extension = pathinfo($attendanceRequest->attachment_path, PATHINFO_EXTENSION) ?: 'bin';
