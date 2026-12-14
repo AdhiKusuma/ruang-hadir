@@ -59,7 +59,10 @@ class OfficeResolver
             }
 
             // Dua titik Kantor Pusat tetap bisa dipakai oleh pegawai Pusat.
-            if (self::normalize($branch) === 'kantor pusat' && strtoupper((string) $office->branch_code) === 'PUSAT') {
+            if (self::normalize($branch) === 'kantor pusat' && (
+                strtoupper((string) $office->branch_code) === 'PUSAT'
+                || in_array((string) $office->office_code, ['000000', '000005'], true)
+            )) {
                 return true;
             }
 

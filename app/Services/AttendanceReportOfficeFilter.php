@@ -81,11 +81,7 @@ class AttendanceReportOfficeFilter
         }
         $selected = $this->codeForOffice($office);
         $user = $row['user'];
-        // An explicit assignment in Ruang Hadir takes precedence. Otherwise,
-        // resolve the current unit code from SIMPEG without persisting NIPs.
-        $employeeCode = $user->office_id !== null
-            ? ($this->officeCodes[$user->office_id] ?? null)
-            : ($this->employees[$user->employee_id] ?? $this->uniqueCode($user->branch));
+        $employeeCode = $this->employeeCode($user);
 
         if ($selected && $employeeCode) {
             return $this->units[$selected]['level'] === 'KC'
@@ -95,5 +91,29 @@ class AttendanceReportOfficeFilter
         return $user->office_id !== null
             ? (string) $user->office_id === (string) $office->id
             : OfficeResolver::normalize($user->branch) === OfficeResolver::normalize($office->office_name);
+    }
+
+    public function matchesType(array $row, string $type): bool
+    {
+        $code = $this->employeeCode($row['user']);
+        if (! $code || ! isset($this->units[$code])) {
+            return false;
+        }
+
+        return match ($type) {
+            'Kantor pusat' => $this->units[$code]['level'] === 'KP',
+            'Kantor wilayah' => str_starts_with($code, '000') && ! in_array($this->units[$code]['level'], ['KP', 'KC', 'KK'], true),
+            'Kantor cabang' => $this->units[$code]['level'] === 'KC',
+            'Kantor kas' => $this->units[$code]['level'] === 'KK',
+            default => false,
+        };
+    }
+
+    private function employeeCode($user): ?string
+    {
+        // Penempatan eksplisit didahulukan; jika kosong ikuti unit SIMPEG.
+        return $user->office_id !== null
+            ? ($this->officeCodes[$user->office_id] ?? null)
+            : ($this->employees[$user->employee_id] ?? $this->uniqueCode($user->branch));
     }
 }

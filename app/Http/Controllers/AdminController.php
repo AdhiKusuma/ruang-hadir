@@ -18,6 +18,7 @@ use App\Services\AdminReportService;
 use App\Services\AttendanceFactService;
 use App\Services\AttendanceService;
 use App\Services\OfficeResolver;
+use App\Services\OfficeDirectory;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -763,18 +764,21 @@ class AdminController extends Controller
         $search = mb_strtolower($filters['search']);
 
         $selectedOffice = $filters['office_id'] !== '' ? Office::find($filters['office_id']) : null;
+        $selectedBranch = $filters['branch_office_id'] !== '' ? Office::find($filters['branch_office_id']) : null;
 
         $filteredRows = $rows
-            ->filter(function (array $row) use ($filters, $search, $selectedOffice): bool {
+            ->filter(function (array $row) use ($filters, $search, $selectedOffice, $selectedBranch): bool {
                 $user = $row['user'];
                 $matchesSearch = $search === ''
                     || str_contains(mb_strtolower((string) $user->name), $search)
                     || str_contains(mb_strtolower((string) $user->employee_id), $search)
                     || str_contains(mb_strtolower((string) $user->department), $search);
                 $matchesOffice = $filters['office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedOffice);
+                $matchesBranch = $filters['branch_office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedBranch);
+                $matchesType = $filters['office_type'] === '' || $this->attendanceOfficeTypeMatches($row, $filters['office_type']);
                 $matchesStatus = $filters['status'] === '' || $this->attendanceStatusMatches($row, $filters['status']);
 
-                return $matchesSearch && $matchesOffice && $matchesStatus;
+                return $matchesSearch && $matchesOffice && $matchesBranch && $matchesType && $matchesStatus;
             })
             ->sort(function (array $left, array $right): int {
                 $dateOrder = $right['date']->timestamp <=> $left['date']->timestamp;
@@ -794,12 +798,16 @@ class AdminController extends Controller
             'absent' => $filteredRows->where('status', 'absent')->count(),
         ];
 
+        $officeGroups = app(OfficeDirectory::class)->reportGroups();
+
         return view('admin.attendance', [
             'rows' => $this->paginateCollection($filteredRows, $filters['per_page'], 'attendance_page'),
             'summary' => $summary,
             'pendingCount' => $pendingCount,
             'filters' => $filters,
-            'offices' => Office::query()->where('active', true)->orderBy('office_name')->get(['id', 'office_name', 'branch_name']),
+            'officeGroups' => $officeGroups,
+            'branchOffices' => $officeGroups->filter(fn (array $group) => $group['branch_id'] !== '')
+                ->map(fn (array $group) => $group['offices']->first())->values(),
         ]);
     }
 
@@ -813,8 +821,9 @@ class AdminController extends Controller
         set_time_limit((int) config('attendance.export_timeout', 180));
         $filters = $this->attendanceReportFilters($request);
         $selectedOffice = $filters['office_id'] !== '' ? Office::find($filters['office_id']) : null;
+        $selectedBranch = $filters['branch_office_id'] !== '' ? Office::find($filters['branch_office_id']) : null;
         $rows = $this->reports->attendanceReportRows($filters['from'], $filters['to'])
-            ->filter(function (array $row) use ($filters, $selectedOffice): bool {
+            ->filter(function (array $row) use ($filters, $selectedOffice, $selectedBranch): bool {
                 $search = mb_strtolower($filters['search']);
                 $user = $row['user'];
 
@@ -823,6 +832,8 @@ class AdminController extends Controller
                     || str_contains(mb_strtolower((string) $user->employee_id), $search)
                     || str_contains(mb_strtolower((string) $user->department), $search))
                     && ($filters['office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedOffice))
+                    && ($filters['branch_office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedBranch))
+                    && ($filters['office_type'] === '' || $this->attendanceOfficeTypeMatches($row, $filters['office_type']))
                     && ($filters['status'] === '' || $this->attendanceStatusMatches($row, $filters['status']));
             });
 
@@ -1244,6 +1255,10 @@ class AdminController extends Controller
             'to' => $to->startOfDay(),
             'search' => trim($request->string('search')->toString()),
             'office_id' => trim($request->string('office_id')->toString()),
+            'branch_office_id' => trim($request->string('branch_office_id')->toString()),
+            'office_type' => in_array($request->string('office_type')->toString(), ['Kantor pusat', 'Kantor wilayah', 'Kantor cabang', 'Kantor kas'], true)
+                ? $request->string('office_type')->toString()
+                : '',
             'status' => in_array($request->string('status')->toString(), ['present', 'complete', 'late', 'leave', 'absent', 'off'], true)
                 ? $request->string('status')->toString()
                 : '',
@@ -1277,6 +1292,13 @@ class AdminController extends Controller
         $this->attendanceOfficeFilter ??= app(\App\Services\AttendanceReportOfficeFilter::class);
 
         return $this->attendanceOfficeFilter->matches($row, $office);
+    }
+
+    private function attendanceOfficeTypeMatches(array $row, string $type): bool
+    {
+        $this->attendanceOfficeFilter ??= app(\App\Services\AttendanceReportOfficeFilter::class);
+
+        return $this->attendanceOfficeFilter->matchesType($row, $type);
     }
 
     private function attendanceStatusMatches(array $row, string $status): bool

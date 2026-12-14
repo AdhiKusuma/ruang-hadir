@@ -392,7 +392,7 @@
             const triggerRect = trigger.getBoundingClientRect();
             const gap = 7;
             const viewportPadding = 8;
-            const maxHeight = 260;
+            const maxHeight = control.querySelector('[data-report-office]') ? 360 : 260;
             const spaceBelow = window.innerHeight - triggerRect.bottom - viewportPadding - gap;
             const spaceAbove = triggerRect.top - viewportPadding - gap;
             const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
@@ -443,6 +443,7 @@
             const menu = document.createElement('div');
             menu.id = `custom-select-menu-${index}`;
             menu.className = 'select-menu';
+            menu.classList.toggle('is-office-picker', select.hasAttribute('data-report-office'));
             menu.setAttribute('role', 'listbox');
             menu.hidden = true;
 
@@ -458,6 +459,17 @@
                     option.setAttribute('aria-selected', String(option.dataset.value === select.value));
                 });
             };
+            const updateMenuVisibility = () => {
+                const query = menu.querySelector('.select-search')?.value.trim().toLocaleLowerCase('id') || '';
+                menu.querySelectorAll('.select-option').forEach((item) => {
+                    const option = item._nativeOption;
+                    const group = option.parentElement?.tagName === 'OPTGROUP' ? option.parentElement.label : '';
+                    item.hidden = option.hidden || option.disabled || (query !== '' && !`${option.textContent} ${group}`.toLocaleLowerCase('id').includes(query));
+                });
+                menu.querySelectorAll('.select-option-group').forEach((group) => {
+                    group.hidden = !group.querySelector('.select-option:not([hidden])');
+                });
+            };
 
             if (select.hasAttribute('data-searchable')) {
                 const search = document.createElement('input');
@@ -466,25 +478,21 @@
                 search.placeholder = 'Cari pilihan...';
                 search.setAttribute('aria-label', `Cari ${select.getAttribute('aria-label') || 'pilihan'}`);
                 search.addEventListener('click', (event) => event.stopPropagation());
-                search.addEventListener('input', () => {
-                    const query = search.value.trim().toLocaleLowerCase('id');
-                    menu.querySelectorAll('.select-option').forEach((item) => {
-                        item.hidden = !item.textContent.toLocaleLowerCase('id').includes(query);
-                    });
-                });
+                search.addEventListener('input', updateMenuVisibility);
                 menu.appendChild(search);
             }
 
             const optionsList = document.createElement('div');
             optionsList.className = 'select-options-list';
             menu.appendChild(optionsList);
-            Array.from(select.options).forEach((option) => {
+            const addOption = (option, target) => {
                 const item = document.createElement('button');
                 item.type = 'button';
                 item.className = 'select-option';
                 item.setAttribute('role', 'option');
                 item.dataset.value = option.value;
                 item.textContent = option.textContent?.trim() || '';
+                item._nativeOption = option;
                 item.addEventListener('click', () => {
                     select.value = option.value;
                     select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -492,7 +500,23 @@
                     closeSelectMenus();
                     trigger.focus();
                 });
-                optionsList.appendChild(item);
+                target.appendChild(item);
+            };
+            Array.from(select.children).forEach((child) => {
+                if (child.tagName === 'OPTGROUP') {
+                    const group = document.createElement('div');
+                    group.className = 'select-option-group';
+                    group.setAttribute('role', 'group');
+                    group.setAttribute('aria-label', child.label);
+                    const heading = document.createElement('div');
+                    heading.className = 'select-group-label';
+                    heading.textContent = child.label;
+                    group.appendChild(heading);
+                    Array.from(child.children).forEach((option) => addOption(option, group));
+                    optionsList.appendChild(group);
+                } else if (child.tagName === 'OPTION') {
+                    addOption(child, optionsList);
+                }
             });
 
             trigger.addEventListener('click', (event) => {
@@ -503,7 +527,8 @@
                 trigger.setAttribute('aria-expanded', String(open));
                 if (open) {
                     const search = menu.querySelector('.select-search');
-                    if (search) { search.value = ''; menu.querySelectorAll('.select-option').forEach((item) => { item.hidden = false; }); }
+                    if (search) search.value = '';
+                    updateMenuVisibility();
                     portalSelectMenu(control);
                     optionsList.scrollTop = 0;
                     search?.focus();
@@ -521,8 +546,9 @@
                     menu.querySelector(`[data-value="${CSS.escape(select.value)}"]`)?.focus();
                 }
             });
-            select.addEventListener('change', syncSelected);
+            select.addEventListener('change', () => { syncSelected(); updateMenuVisibility(); });
             syncSelected();
+            updateMenuVisibility();
         });
 
         document.addEventListener('click', (event) => {

@@ -16,6 +16,8 @@
         'to' => $filters['to']->toDateString(),
         'search' => $filters['search'],
         'office_id' => $filters['office_id'],
+        'branch_office_id' => $filters['branch_office_id'],
+        'office_type' => $filters['office_type'],
         'status' => $filters['status'],
         'per_page' => $filters['per_page'],
     ];
@@ -55,7 +57,9 @@
         <form class="admin-report-filters" method="get" action="{{ route('admin.attendance') }}">
             <label class="admin-report-search"><span class="sr-only">Cari pegawai</span><input type="search" name="search" value="{{ $filters['search'] }}" placeholder="Cari nama, NIP, atau unit" autocomplete="off"></label>
             <x-date-range :from="$filters['from']->toDateString()" :to="$filters['to']->toDateString()" />
-            <label><span>Kantor</span><select name="office_id" aria-label="Filter kantor"><option value="">Semua kantor</option>@foreach($offices as $office)<option value="{{ $office->id }}" @selected($filters['office_id'] === (string) $office->id)>{{ $office->display_name }}</option>@endforeach</select></label>
+            <label><span>Cabang induk</span><select name="branch_office_id" data-report-branch aria-label="Filter cabang induk"><option value="">Semua cabang</option>@foreach($branchOffices as $branchOffice)<option value="{{ $branchOffice->id }}" @selected($filters['branch_office_id'] === (string) $branchOffice->id)>{{ $branchOffice->display_name }}</option>@endforeach</select></label>
+            <label><span>Jenis kantor</span><select name="office_type" data-report-type aria-label="Filter jenis kantor"><option value="">Semua jenis</option>@foreach(['Kantor pusat', 'Kantor wilayah', 'Kantor cabang', 'Kantor kas'] as $officeType)<option value="{{ $officeType }}" @selected($filters['office_type'] === $officeType)>{{ $officeType }}</option>@endforeach</select></label>
+            <label><span>Kantor</span><select name="office_id" data-report-office data-searchable aria-label="Filter kantor"><option value="">Semua kantor</option>@foreach($officeGroups as $group)<optgroup label="{{ $group['label'] }}">@foreach($group['offices'] as $office)<option value="{{ $office->id }}" data-branch-id="{{ $group['branch_id'] }}" data-office-type="{{ $office->office_type }}" @selected($filters['office_id'] === (string) $office->id)>{{ $group['branch_id'] !== '' && $loop->first ? 'Seluruh '.$office->display_name : $office->display_name }}</option>@endforeach</optgroup>@endforeach</select></label>
             <label><span>Status</span><select name="status" aria-label="Filter status">@foreach($statusLabels as $value => $label)<option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>@endforeach</select></label>
             <label><span>Tampilkan</span><select name="per_page" aria-label="Jumlah data per halaman">@foreach([25, 50, 100, 200] as $size)<option value="{{ $size }}" @selected($filters['per_page'] === $size)>{{ $size }} data</option>@endforeach</select></label>
             <button class="admin-filter-button" type="submit">Terapkan</button>
@@ -116,4 +120,5 @@
 
 @section('page-scripts')
 <script src="{{ asset('date-range.js') }}?v={{ filemtime(public_path('date-range.js')) }}"></script>
+<script src="{{ asset('attendance-report-filters.js') }}?v={{ filemtime(public_path('attendance-report-filters.js')) }}"></script>
 @endsection

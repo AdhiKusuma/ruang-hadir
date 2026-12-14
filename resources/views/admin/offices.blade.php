@@ -4,7 +4,7 @@
 <section class="admin-screen office-screen">
     <div class="admin-hero">
         <div>
-            <p class="admin-date">{{ $offices->total() }} kantor terdaftar · Pengaturan lokasi absensi</p>
+            <p class="admin-date">{{ $offices->count() }} kantor berkode · Pengaturan lokasi absensi</p>
             <h1>Kantor &amp; radius</h1>
         </div>
     </div>
@@ -47,13 +47,13 @@
                         </label>
                     </div>
                     <div class="form-grid">
-                        <label>Kode cabang
-                            <input name="branch_code" value="{{ old('branch_code', $editingOffice?->branch_code) }}" placeholder="Contoh: PUSAT">
+                        <label>Kode kantor
+                            <input name="office_code" value="{{ old('office_code', $editingOffice?->office_code) }}" placeholder="Contoh: 002001" inputmode="numeric" maxlength="6" @if($editingOffice) readonly @endif>
                         </label>
                         <label>Cabang induk
-                            <select name="branch_name" data-searchable aria-label="Cabang induk">
+                            <select name="branch_code" data-searchable aria-label="Cabang induk">
                                 <option value="">Tanpa cabang induk</option>
-                                @foreach($parentBranches as $branch)<option value="{{ $branch }}" @selected(old('branch_name', $editingOffice?->branch_name) === $branch)>{{ \App\Models\Office::displayName($branch) }}</option>@endforeach
+                                @foreach($parentBranches as $branch)<option value="{{ $branch->office_code }}" @selected(old('branch_code', $editingOffice?->branch_code) === $branch->office_code)>{{ $branch->display_name }} · {{ $branch->office_code }}</option>@endforeach
                             </select>
                         </label>
                     </div>
@@ -103,7 +103,7 @@
             <div class="admin-card-heading">
                 <div>
                     <span class="eyebrow">DAFTAR LOKASI</span>
-                    <h2>Kantor terdaftar</h2>
+                    <h2>Daftar kantor</h2>
                 </div>
                 <div class="office-list-actions">
                     @if($editingOffice)
@@ -111,61 +111,48 @@
                     @else
                         <button class="button button-primary" type="button" data-open-office>Tambah kantor</button>
                     @endif
-                    <span class="date-chip">{{ $offices->total() }} lokasi</span>
+                    <span class="date-chip">{{ $offices->count() }} lokasi berkode</span>
                 </div>
             </div>
             <form class="admin-office-search" method="get">
                 <input name="search" value="{{ request('search') }}" placeholder="Cari kantor atau cabang..." aria-label="Cari kantor atau cabang">
+                <select name="branch" aria-label="Filter cabang induk"><option value="">Semua cabang</option>@foreach($parentBranches as $branch)<option value="{{ $branch->office_code }}" @selected($directoryBranch === $branch->office_code)>{{ $branch->display_name }}</option>@endforeach</select>
+                <select name="type" aria-label="Filter jenis kantor"><option value="">Semua jenis</option>@foreach(['Kantor pusat', 'Kantor wilayah', 'Kantor cabang', 'Kantor kas'] as $type)<option value="{{ $type }}" @selected($directoryType === $type)>{{ $type }}</option>@endforeach</select>
                 <button class="button button-secondary" type="submit">Cari</button>
             </form>
-            <div class="admin-office-table-wrap">
-                <table class="admin-office-table">
-                    <thead>
-                        <tr><th>Kantor</th><th>Koordinat</th><th>Radius</th><th>Status</th><th>Aksi</th></tr>
-                    </thead>
-                    <tbody>
-                    @forelse($offices as $office)
-                        <tr>
-                            <td><strong>{{ $office->display_name }}</strong><small>{{ $office->branch_name ? \App\Models\Office::displayName($office->branch_name) : ($office->branch_code ?: 'Cabang belum diisi') }}</small></td>
-                            <td>
-                                @if($office->latitude !== null && $office->longitude !== null)
-                                    <div class="office-data-with-icon">
-                                        <span class="office-data-icon" aria-hidden="true">
-                                            <svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
-                                        </span>
-                                        <div>
-                                            <span class="office-coordinates">{{ number_format((float) $office->latitude, 7, '.', '') }}, {{ number_format((float) $office->longitude, 7, '.', '') }}</span>
-                                            <a class="location-link" href="https://www.google.com/maps/search/?api=1&amp;query={{ $office->latitude }},{{ $office->longitude }}" target="_blank" rel="noopener">Lihat peta</a>
-                                        </div>
-                                    </div>
-                                @else
-                                    <span class="muted">Belum diisi</span>
-                                @endif
-                            </td>
-                            <td>
-                                <div class="office-data-with-icon office-radius-value">
-                                    <span class="office-data-icon" aria-hidden="true">
-                                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
-                                    </span>
-                                    <span>{{ number_format($office->radius_m, 0, ',', '.') }} m</span>
-                                </div>
-                            </td>
-                            <td><span class="status {{ $office->active ? 'status-ok' : 'status-rejected' }}">{{ $office->active ? 'Aktif' : 'Nonaktif' }}</span></td>
-                            <td>
-                                <a class="button button-ghost office-edit-button" href="{{ route('admin.offices', ['edit' => $office->id, 'search' => request('search')]) }}" aria-label="Edit {{ $office->display_name }}" title="Edit kantor">
-                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L18.8 8.7a2.1 2.1 0 0 0-3-3L4 16.5Z"/><path d="m14.5 7.5 2 2"/></svg>
-                                </a>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr><td class="empty-state" colspan="5">Belum ada kantor yang terdaftar.</td></tr>
-                    @endforelse
-                    </tbody>
-                </table>
+            <div class="office-tree">
+                @forelse($officeGroups as $group)
+                    @php $parent = $group['parent']; @endphp
+                    <details class="office-tree-group" @if(request()->filled('search') || $directoryType || $directoryBranch) open @endif>
+                        <summary class="office-tree-heading">
+                            <span class="office-tree-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V7l8-4 8 4v14M2 21h20M9 21v-5h6v5M8 9h1m6 0h1M8 12h1m6 0h1"/></svg></span>
+                            <span class="office-tree-title"><strong>{{ $parent->display_name }}</strong><small>{{ $parent->office_code ?: 'Tanpa kode' }} · {{ $parent->office_type ?: 'Jenis belum diisi' }}@if($group['total_children']) · {{ $group['total_children'] }} kantor kas @endif</small></span>
+                            <span class="status {{ $parent->active ? 'status-ok' : 'status-rejected' }}">{{ $parent->active ? 'Aktif' : 'Nonaktif' }}</span>
+                            <span class="office-tree-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
+                        </summary>
+                        <div class="office-tree-children">
+                            <div class="office-tree-parent-meta">
+                                <span class="office-tree-meta-label">TITIK CABANG INDUK</span>
+                                <span class="office-tree-meta-location">
+                                    @if($parent->latitude !== null && $parent->longitude !== null)
+                                        {{ number_format((float) $parent->latitude, 7, '.', '') }}, {{ number_format((float) $parent->longitude, 7, '.', '') }}
+                                        <a href="https://www.google.com/maps/search/?api=1&amp;query={{ $parent->latitude }},{{ $parent->longitude }}" target="_blank" rel="noopener">Lihat peta</a>
+                                    @else
+                                        Koordinat belum diisi
+                                    @endif
+                                </span>
+                                <span>Radius {{ number_format($parent->radius_m, 0, ',', '.') }} m</span>
+                                <a class="office-tree-parent-edit" href="{{ route('admin.offices', ['edit' => $parent->id, 'search' => request('search'), 'type' => request('type'), 'branch' => request('branch')]) }}">Atur titik</a>
+                            </div>
+                            @foreach($group['children'] as $office)
+                                @include('admin.partials.office-tree-item', ['office' => $office])
+                            @endforeach
+                        </div>
+                    </details>
+                @empty
+                    <p class="empty-state">Tidak ada kantor yang cocok dengan filter.</p>
+                @endforelse
             </div>
-            @if($offices->hasPages())
-                <div class="pagination">{{ $offices->links() }}</div>
-            @endif
         </section>
     </div>
 </section>

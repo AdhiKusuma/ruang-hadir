@@ -24,8 +24,12 @@ class AttendanceExportService
         $book->getDefaultStyle()->getFont()->setName('Arial')->setSize(10);
         $names = LeaveType::pluck('name', 'code');
         $office = $filters['office_id'] ? Office::find($filters['office_id'])?->display_name : 'Semua kantor';
+        $branch = ($filters['branch_office_id'] ?? '') !== ''
+            ? Office::find($filters['branch_office_id'])?->display_name
+            : 'Semua cabang';
+        $type = $filters['office_type'] ?: 'Semua jenis';
         $statusLabels = ['' => 'Semua status', 'present' => 'Sudah masuk', 'complete' => 'Lengkap', 'late' => 'Terlambat', 'leave' => 'Izin / cuti / dinas', 'absent' => 'Belum absen', 'off' => 'Hari libur'];
-        $scope = 'Kantor: '.($office ?: 'Kantor terpilih').'; Status: '.($statusLabels[$filters['status']] ?? 'Semua status').'; Pencarian: '.($filters['search'] ?: 'Semua pegawai');
+        $scope = 'Cabang: '.($branch ?: 'Cabang terpilih').'; Jenis: '.$type.'; Kantor: '.($office ?: 'Kantor terpilih').'; Status: '.($statusLabels[$filters['status']] ?? 'Semua status').'; Pencarian: '.($filters['search'] ?: 'Semua pegawai');
         $summary = $book->getActiveSheet()->setTitle('Rekap pegawai');
         $detail = $book->createSheet()->setTitle('Detail harian');
         $summary->fromArray([['No.', 'ID pegawai', 'Nama pegawai', 'Kantor', 'Unit / jabatan', 'Hari kerja', 'Hadir', 'Terlambat', 'Izin / dinas', 'Belum absen', 'Hari libur', 'Terlambat (menit)']], null, 'A8');

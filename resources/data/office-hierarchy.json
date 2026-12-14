@@ -30,6 +30,12 @@
     "level": null
   },
   {
+    "code": "000005",
+    "branch_code": "000",
+    "name": "Kantor Imam Bonjol",
+    "level": "KP"
+  },
+  {
     "code": "001000",
     "branch_code": "001",
     "name": "Kc. Utama",
@@ -285,6 +291,12 @@
     "code": "010006",
     "branch_code": "010",
     "name": "KanKas Jatipuro",
+    "level": "KK"
+  },
+  {
+    "code": "010007",
+    "branch_code": "010",
+    "name": "Kankas Tawangmangu",
     "level": "KK"
   },
   {
