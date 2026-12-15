@@ -217,15 +217,17 @@
         @endphp
         <form class="employee-directory-filters" method="get" action="{{ route('admin.employees') }}">
             <input type="hidden" name="date" value="{{ $date->toDateString() }}">
-            <div class="employee-directory-main-filters">
+            <div class="employee-directory-main-filters {{ ($scopedDirectory ?? false) && $branchOptions->count() === 1 ? 'is-single-branch' : '' }}">
                 <label>Pencarian pegawai<input name="employee_search" type="search" value="{{ $employeeSearch }}" placeholder="Nama, ID, jabatan, atau cabang…" autocomplete="off"></label>
+                @if(!($scopedDirectory ?? false) || $branchOptions->count() > 1)
                 <label>Cabang<select name="branch" data-searchable aria-label="Cabang"><option value="">Semua cabang</option>@foreach($branchOptions as $branch)<option value="{{ $branch }}" @selected($directoryFilters['branch'] === $branch)>{{ \App\Models\Office::displayName($branch) }}</option>@endforeach</select></label>
+                @endif
+                <label>Kantor<select name="office_id" data-searchable aria-label="Kantor"><option value="">Semua kantor</option>@foreach($directoryOfficeGroups as $group)<optgroup label="{{ $group['label'] }}">@foreach($group['offices'] as $office)<option value="{{ $office->id }}" @selected($directoryFilters['office_id'] === (string) $office->id)>{{ $office->display_name }}</option>@endforeach</optgroup>@endforeach</select></label>
                 <label>Status pegawai<select name="active"><option value="all" @selected($directoryFilters['active'] === 'all')>Semua status</option><option value="1" @selected($directoryFilters['active'] === '1')>Aktif</option><option value="0" @selected($directoryFilters['active'] === '0')>Nonaktif</option></select></label>
             </div>
             <details class="employee-directory-advanced" @if(collect($directoryFilters)->except(['active', 'branch'])->filter()->isNotEmpty() || $employeeStatus !== '') open @endif>
                 <summary>Filter lanjutan</summary>
                 <div class="employee-directory-extra-filters">
-                    <label>Kantor penempatan<select name="office_id" data-searchable aria-label="Kantor penempatan"><option value="">Semua kantor</option>@foreach($directoryOffices as $office)<option value="{{ $office->id }}" @selected($directoryFilters['office_id'] === (string) $office->id)>{{ $office->display_name }}</option>@endforeach</select></label>
                     <label>Unit / jabatan<select name="department" data-searchable aria-label="Unit atau jabatan"><option value="">Semua jabatan</option>@foreach($departmentOptions as $department)<option value="{{ $department }}" @selected($directoryFilters['department'] === $department)>{{ $department }}</option>@endforeach</select></label>
                     <label>Titik absensi<select name="location_id" data-searchable aria-label="Titik absensi"><option value="">Semua titik</option>@foreach($assignmentOffices as $office)<option value="{{ $office->id }}" @selected($directoryFilters['location_id'] === (string) $office->id)>{{ $office->display_name }}</option>@endforeach</select></label>
                     <label>Pendaftaran wajah<select name="face"><option value="">Semua pendaftaran</option><option value="registered" @selected($directoryFilters['face'] === 'registered')>Sudah terdaftar</option><option value="unregistered" @selected($directoryFilters['face'] === 'unregistered')>Belum terdaftar</option></select></label>
@@ -457,8 +459,12 @@
                 <label>Kantor
                     <select name="approval_office">
                         <option value="">Semua kantor</option>
-                        @foreach(($approvalOfficeOptions ?? collect()) as $office)
-                            <option value="{{ $office->id }}" @selected(($approvalOffice ?? '') === (string) $office->id)>{{ $office->display_name }}</option>
+                        @foreach(($approvalOfficeGroups ?? collect()) as $group)
+                            <optgroup label="{{ $group['label'] }}">
+                                @foreach($group['offices'] as $office)
+                                    <option value="{{ $office->id }}" @selected(($approvalOffice ?? '') === (string) $office->id)>{{ $office->display_name }}</option>
+                                @endforeach
+                            </optgroup>
                         @endforeach
                     </select>
                 </label>

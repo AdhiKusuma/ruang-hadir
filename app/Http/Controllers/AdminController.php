@@ -15,6 +15,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\WorkSchedule;
 use App\Services\AdminReportService;
+use App\Services\AdminScopeService;
 use App\Services\AttendanceFactService;
 use App\Services\AttendanceService;
 use App\Services\OfficeResolver;
@@ -38,11 +39,13 @@ use Throwable;
 class AdminController extends Controller
 {
     private ?\App\Services\AttendanceReportOfficeFilter $attendanceOfficeFilter = null;
+    private array $approvalOfficeEmployeeIds = [];
 
     public function __construct(
         private readonly AttendanceService $attendance,
         private readonly AdminReportService $reports,
         private readonly AttendanceFactService $facts,
+        private readonly AdminScopeService $adminScope,
     ) {}
 
     public function dashboard(Request $request): View
@@ -62,14 +65,16 @@ class AdminController extends Controller
         $perPage = (int) $request->integer('per_page', 25);
         $perPage = in_array($perPage, [25, 50, 100, 200], true) ? $perPage : 25;
 
-        $employees = User::query()
+        $employeeQuery = User::query()
             ->with([
                 'assignedOffice:id,office_name,branch_name',
                 'allowedOffices:id,office_name,branch_name',
             ])
             ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id'])
             ->where('role', 'employee')
-            ->where('active', true)
+            ->where('active', true);
+        $this->adminScope->scopeEmployeeQuery($employeeQuery, $request->user());
+        $employees = $employeeQuery
             ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', '%'.$search.'%')
                     ->orWhere('employee_id', 'like', '%'.$search.'%')
@@ -92,6 +97,7 @@ class AdminController extends Controller
                 ->where('active', true)
                 ->whereNotNull('latitude')
                 ->whereNotNull('longitude')
+                ->when($request->user()->isScopedAdmin(), fn ($query) => $query->whereIn('id', $this->adminScope->officeIds($request->user())->all()))
                 ->orderBy('office_name')
                 ->get(['id', 'office_name', 'branch_name']),
         ]);
@@ -114,6 +120,7 @@ class AdminController extends Controller
         if (! $user) {
             return back()->withErrors(['employee_id' => 'Pegawai tidak ditemukan.']);
         }
+        $this->authorizeManagedUser($request, $user);
 
         $actions = $validated['action'] === 'BOTH'
             ? ['CHECK_IN', 'CHECK_OUT']
@@ -173,12 +180,19 @@ class AdminController extends Controller
             return back()->withErrors(['employee_id' => 'Pegawai tidak ditemukan.']);
         }
 
+        $this->authorizeManagedUser($request, $user);
+
         $submittedOfficeIds = collect($validated['office_ids'] ?? [])
             ->map(fn ($id) => (int) $id)
             ->filter()
             ->values();
         if ($submittedOfficeIds->isEmpty() && ! empty($validated['office_id'])) {
             $submittedOfficeIds = collect([(int) $validated['office_id']]);
+        }
+
+        if ($request->user()->isScopedAdmin()
+            && $submittedOfficeIds->diff($this->adminScope->officeIds($request->user()))->isNotEmpty()) {
+            return back()->withErrors(['office_ids' => 'Lokasi tujuan berada di luar cakupan admin Anda.']);
         }
 
         $offices = Office::query()
@@ -266,6 +280,9 @@ class AdminController extends Controller
             ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', '%'.$search.'%')->orWhere('employee_id', 'like', '%'.$search.'%');
             }));
+        if ($role !== 'admin') {
+            $this->adminScope->scopeEmployeeQuery($userQuery, $request->user());
+        }
         $faceQuery = clone $userQuery;
         if ($role === 'all') {
             $faceQuery->where('role', 'employee');
@@ -275,7 +292,10 @@ class AdminController extends Controller
             'unregistered' => (clone $faceQuery)->whereDoesntHave('faceProfile')->count(),
         ];
         $users = (clone $userQuery)
-            ->with(['faceProfile:id,user_id,enrolled_at,last_verified_at,verification_count,last_match_score'])
+            ->with([
+                'faceProfile:id,user_id,enrolled_at,last_verified_at,verification_count,last_match_score',
+                'adminOffices:id,office_name,office_code,office_type',
+            ])
             ->when($face === 'registered', fn ($query) => $query->whereHas('faceProfile'))
             ->when($face === 'unregistered', fn ($query) => $query->whereDoesntHave('faceProfile'))
             ->orderBy('name')
@@ -289,6 +309,10 @@ class AdminController extends Controller
             'role' => $role,
             'face' => $face,
             'faceCounts' => $faceCounts,
+            'adminScopeOffices' => app(\App\Services\OfficeDirectory::class)->offices()
+                ->filter(fn (Office $office) => $office->active)
+                ->sortBy('office_name')
+                ->values(),
         ]);
     }
 
@@ -301,14 +325,19 @@ class AdminController extends Controller
             'role' => ['required', Rule::in(['employee', 'admin'])],
             'name' => ['required', 'string', 'max:255'],
             'pin' => ['required', 'string', 'min:4', 'max:128', 'confirmed'],
+            'admin_scope' => ['nullable', Rule::in(['ALL', 'ASSIGNED'])],
+            'admin_office_ids' => ['required_if:admin_scope,ASSIGNED', 'array', 'min:1'],
+            'admin_office_ids.*' => ['integer', 'distinct', 'exists:offices,id'],
         ]);
-        User::create([
+        $user = User::create([
             'employee_id' => strtoupper(trim($validated['employee_id'])),
             'name' => trim($validated['name']),
             'role' => $validated['role'],
             'password' => Hash::make($validated['pin']),
             'active' => true,
+            'admin_scope' => $validated['role'] === 'admin' ? (($validated['admin_scope'] ?? null) ?: 'ALL') : 'ALL',
         ]);
+        $this->syncAdminScope($user, $validated);
 
         return back()->with('success', 'Akun '.($validated['role'] === 'admin' ? 'admin' : 'pegawai').' berhasil ditambahkan.');
     }
@@ -316,6 +345,7 @@ class AdminController extends Controller
     public function toggleUser(Request $request, User $user): RedirectResponse
     {
         abort_unless(in_array($user->role, ['admin', 'employee'], true), 404);
+        $this->authorizeManagedUser($request, $user);
         if ($user->is($request->user())) {
             return back()->withErrors(['user' => 'Akun yang sedang digunakan tidak dapat dinonaktifkan.']);
         }
@@ -332,15 +362,20 @@ class AdminController extends Controller
     public function updateUser(Request $request, User $user): RedirectResponse
     {
         abort_unless(in_array($user->role, ['admin', 'employee'], true), 404);
+        $this->authorizeManagedUser($request, $user);
         $request->merge(['employee_id' => strtoupper(trim($request->string('employee_id')->toString()))]);
         $validated = $request->validate([
             'employee_id' => ['required', 'string', 'max:80', Rule::unique('users', 'employee_id')->ignore($user->id)],
             'name' => ['required', 'string', 'max:255'],
+            'admin_scope' => ['nullable', Rule::in(['ALL', 'ASSIGNED'])],
+            'admin_office_ids' => ['required_if:admin_scope,ASSIGNED', 'array', 'min:1'],
+            'admin_office_ids.*' => ['integer', 'distinct', 'exists:offices,id'],
         ]);
         $user->forceFill([
             'employee_id' => strtoupper(trim($validated['employee_id'])),
             'name' => trim($validated['name']),
         ])->save();
+        $this->syncAdminScope($user, $validated);
 
         $label = $user->isAdmin() ? 'admin' : 'pegawai';
 
@@ -350,6 +385,7 @@ class AdminController extends Controller
     public function deleteFace(Request $request, User $user): RedirectResponse
     {
         abort_unless($user->role === 'employee', 404);
+        $this->authorizeManagedUser($request, $user);
         $request->validate(['confirm_delete_face' => ['required', 'accepted']]);
         $profile = $user->faceProfile;
         if (! $profile) {
@@ -367,6 +403,7 @@ class AdminController extends Controller
     public function deleteUser(Request $request, User $user): RedirectResponse
     {
         abort_unless(in_array($user->role, ['admin', 'employee'], true), 404);
+        $this->authorizeManagedUser($request, $user);
         if ($user->is($request->user())) {
             return back()->withErrors(['user' => 'Akun yang sedang digunakan tidak dapat dihapus.']);
         }
@@ -386,6 +423,7 @@ class AdminController extends Controller
     public function resetUserPassword(Request $request, User $user): RedirectResponse
     {
         abort_unless(in_array($user->role, ['admin', 'employee'], true), 404);
+        $this->authorizeManagedUser($request, $user);
         $validated = $request->validate(['pin' => ['required', 'string', 'min:4', 'max:128', 'confirmed']]);
         $user->forceFill(['password' => Hash::make($validated['pin'])])->save();
 
@@ -415,6 +453,34 @@ class AdminController extends Controller
             ],
             'applicationSettings' => $applicationSettings,
         ]);
+    }
+
+    private function syncAdminScope(User $user, array $validated): void
+    {
+        if (! $user->isAdmin()) {
+            $user->adminOffices()->detach();
+
+            return;
+        }
+
+        if (! array_key_exists('admin_scope', $validated)) {
+            return;
+        }
+
+        $scope = strtoupper((string) ($validated['admin_scope'] ?? 'ALL'));
+        $user->forceFill(['admin_scope' => $scope === 'ASSIGNED' ? 'ASSIGNED' : 'ALL'])->save();
+        $user->adminOffices()->sync($scope === 'ASSIGNED' ? collect($validated['admin_office_ids'] ?? [])->map(fn ($id) => (int) $id)->unique()->values()->all() : []);
+    }
+
+    private function authorizeManagedUser(Request $request, User $user): void
+    {
+        $admin = $request->user();
+        if ($user->isAdmin() && ! $admin->hasGlobalAdminAccess()) {
+            abort(403, 'Admin terbatas tidak dapat mengelola akun admin.');
+        }
+        if ($user->isEmployee() && ! $this->adminScope->allowsEmployee($admin, $user)) {
+            abort(403, 'Pegawai berada di luar cakupan admin Anda.');
+        }
     }
 
     public function updateSettings(Request $request): RedirectResponse
@@ -732,10 +798,11 @@ class AdminController extends Controller
         $requestTypeAliases = $type === 'claims'
             ? ['KLAIM', 'CLAIM', 'CLAIMS', 'REIMBURSEMENT']
             : ['LEMBUR', 'OVERTIME', 'OVERTIME_REQUEST'];
-        $requests = AttendanceRequest::query()
+        $requestsQuery = AttendanceRequest::query()
             ->whereIn('request_type', $requestTypeAliases)
             ->when($request->filled('status'), fn ($query) => $query->where('status', strtoupper($request->string('status')->toString())))
-            ->latest('submitted_at')
+            ->latest('submitted_at');
+        $requests = $this->adminScope->scopeRequestQuery($requestsQuery, $request->user())
             ->paginate(20)
             ->withQueryString();
 
@@ -765,7 +832,10 @@ class AdminController extends Controller
             ini_set('memory_limit', $limit);
         }
         $filters = $this->attendanceReportFilters($request);
-        $rows = $this->reports->attendanceReportRows($filters['from'], $filters['to']);
+        $rows = $this->adminScope->filterRows(
+            $this->reports->attendanceReportRows($filters['from'], $filters['to']),
+            $request->user(),
+        );
         $search = mb_strtolower($filters['search']);
 
         $selectedOffice = $filters['office_id'] !== '' ? Office::find($filters['office_id']) : null;
@@ -794,7 +864,9 @@ class AdminController extends Controller
             })
             ->values();
 
-        $pendingCount = AttendanceRequest::query()->where('status', 'PENDING')->count();
+        $pendingCount = $this->adminScope
+            ->scopeRequestQuery(AttendanceRequest::query()->where('status', 'PENDING'), $request->user())
+            ->count();
         $summary = [
             'rows' => $filteredRows->count(),
             'checked_in' => $filteredRows->filter(fn (array $row) => $row['check_in'] !== null)->count(),
@@ -804,6 +876,14 @@ class AdminController extends Controller
         ];
 
         $officeGroups = app(OfficeDirectory::class)->reportGroups();
+        if ($request->user()->isScopedAdmin()) {
+            $allowedOfficeIds = $this->adminScope->officeIds($request->user());
+            $officeGroups = $officeGroups->map(function (array $group) use ($allowedOfficeIds): array {
+                $group['offices'] = $group['offices']->whereIn('id', $allowedOfficeIds)->values();
+
+                return $group;
+            })->filter(fn (array $group) => $group['offices']->isNotEmpty())->values();
+        }
 
         return view('admin.attendance', [
             'rows' => $this->paginateCollection($filteredRows, $filters['per_page'], 'attendance_page'),
@@ -811,8 +891,13 @@ class AdminController extends Controller
             'pendingCount' => $pendingCount,
             'filters' => $filters,
             'officeGroups' => $officeGroups,
+            'scopedReport' => $request->user()->isScopedAdmin(),
+            'officeTypeOptions' => collect(['Kantor pusat', 'Kantor wilayah', 'Kantor cabang', 'Kantor kas'])
+                ->filter(fn (string $type) => $officeGroups->contains(fn (array $group) => $group['offices']->contains(fn (Office $office) => mb_strtolower((string) $office->office_type) === mb_strtolower($type))))
+                ->values(),
             'branchOffices' => $officeGroups->filter(fn (array $group) => $group['branch_id'] !== '')
-                ->map(fn (array $group) => $group['offices']->first())->values(),
+                ->map(fn (array $group) => $group['offices']->first(fn (Office $office) => mb_strtolower((string) $office->office_type) === 'kantor cabang'))
+                ->filter()->values(),
         ]);
     }
 
@@ -827,7 +912,10 @@ class AdminController extends Controller
         $filters = $this->attendanceReportFilters($request);
         $selectedOffice = $filters['office_id'] !== '' ? Office::find($filters['office_id']) : null;
         $selectedBranch = $filters['branch_office_id'] !== '' ? Office::find($filters['branch_office_id']) : null;
-        $rows = $this->reports->attendanceReportRows($filters['from'], $filters['to'])
+        $rows = $this->adminScope->filterRows(
+            $this->reports->attendanceReportRows($filters['from'], $filters['to']),
+            $request->user(),
+        )
             ->filter(function (array $row) use ($filters, $selectedOffice, $selectedBranch): bool {
                 $search = mb_strtolower($filters['search']);
                 $user = $row['user'];
@@ -871,7 +959,9 @@ class AdminController extends Controller
     private function renderDashboard(Request $request, string $activeAdminTab): View
     {
         $date = $this->requestDate($request, 'date') ?? Carbon::now(config('attendance.timezone'))->startOfDay();
-        $pendingCount = AttendanceRequest::query()->where('status', 'PENDING')->count();
+        $pendingCount = $this->adminScope
+            ->scopeRequestQuery(AttendanceRequest::query()->where('status', 'PENDING'), $request->user())
+            ->count();
 
         $baseData = [
             'date' => $date,
@@ -880,11 +970,14 @@ class AdminController extends Controller
         ];
 
         if ($activeAdminTab === 'summary') {
-            return view('admin.dashboard', $baseData + $this->summaryData($date));
+            return view('admin.dashboard', $baseData + $this->summaryData($date, $request->user()));
         }
 
         if ($activeAdminTab === 'employees') {
-            $allAttendanceRows = $this->reports->attendanceRows($date, true);
+            $allAttendanceRows = $this->adminScope->filterRows(
+                $this->reports->attendanceRows($date, true),
+                $request->user(),
+            );
             $directoryFilters = [
                 'branch' => trim($request->string('branch')->toString()),
                 'department' => trim($request->string('department')->toString()),
@@ -895,8 +988,24 @@ class AdminController extends Controller
             ];
             $assignmentOffices = Office::query()->where('active', true)
                 ->whereNotNull('latitude')->whereNotNull('longitude')->orderBy('office_name')->get();
-            $directoryOffices = Office::query()->orderBy('office_name')->get(['id', 'office_code', 'office_name', 'branch_name']);
+            $directoryOffices = Office::query()->orderBy('office_name')->get(['id', 'office_code', 'branch_code', 'office_type', 'office_name', 'branch_name', 'active']);
+            if ($request->user()->isScopedAdmin()) {
+                $allowedOfficeIds = $this->adminScope->officeIds($request->user());
+                $directoryOffices = app(OfficeDirectory::class)->offices()
+                    ->filter(fn (Office $office) => $office->active && $allowedOfficeIds->contains($office->id))->values();
+                $assignmentOffices = $assignmentOffices->whereIn('id', $allowedOfficeIds)->values();
+            }
+            $directoryOfficeGroups = app(OfficeDirectory::class)->reportGroups()
+                ->map(function (array $group) use ($directoryOffices): array {
+                    $group['offices'] = $group['offices']->whereIn('id', $directoryOffices->pluck('id'))->values();
+
+                    return $group;
+                })->filter(fn (array $group) => $group['offices']->isNotEmpty())->values();
             $selectedDirectoryOffice = $directoryOffices->firstWhere('id', $directoryFilters['office_id']);
+            $selectedDirectoryBranch = $directoryOffices->first(fn (Office $office) =>
+                mb_strtolower((string) $office->office_type) === 'kantor cabang'
+                && OfficeResolver::normalize($office->office_name) === OfficeResolver::normalize($directoryFilters['branch'])
+            );
             $resolvedLocations = [];
             $employeeLocationIds = [];
             $resolver = app(OfficeResolver::class);
@@ -908,6 +1017,7 @@ class AdminController extends Controller
             }
             $approvedLeaveQuery = AttendanceRequest::query()
                 ->approvedLeave()
+                ->when($request->user()->isScopedAdmin(), fn ($query) => $this->adminScope->scopeRequestQuery($query, $request->user()))
                 ->when(!$this->attendance->scheduleFor($date), fn ($query) => $query->whereRaw('1 = 0'))
                 ->overlapping($date->toDateString(), $date->toDateString());
             $approvedLeaveEmployeeIds = $approvedLeaveQuery
@@ -929,7 +1039,7 @@ class AdminController extends Controller
                 ->sort()
                 ->values();
             $filteredEmployeeRows = $allAttendanceRows
-                ->filter(function (array $row) use ($approvedLeaveEmployeeIds, $employeeOffice, $employeeSearch, $employeeStatus, $directoryFilters, $employeeLocationIds, $selectedDirectoryOffice): bool {
+                ->filter(function (array $row) use ($approvedLeaveEmployeeIds, $employeeOffice, $employeeSearch, $employeeStatus, $directoryFilters, $employeeLocationIds, $selectedDirectoryOffice, $selectedDirectoryBranch): bool {
                     $user = $row['user'];
                     $employeeId = (string) $user->employee_id;
                     $employeeName = mb_strtolower(trim((string) $user->name));
@@ -952,7 +1062,9 @@ class AdminController extends Controller
 
                     $locations = $employeeLocationIds[$user->id] ?? collect();
                     return $matchesSearch && $matchesOffice && $matchesStatus
-                        && ($directoryFilters['branch'] === '' || $user->branch === $directoryFilters['branch'])
+                        && ($directoryFilters['branch'] === '' || ($selectedDirectoryBranch
+                            ? $this->attendanceOfficeMatches($row, $selectedDirectoryBranch)
+                            : $user->branch === $directoryFilters['branch']))
                         && ($directoryFilters['department'] === '' || $user->department === $directoryFilters['department'])
                         && ($directoryFilters['active'] === 'all' || (bool) $user->active === ($directoryFilters['active'] === '1'))
                         && ($directoryFilters['face'] === '' || (bool) $user->faceProfile === ($directoryFilters['face'] === 'registered'))
@@ -967,10 +1079,14 @@ class AdminController extends Controller
                 'employeeRows' => $employeeRows,
                 'directoryFilters' => $directoryFilters,
                 'directoryOffices' => $directoryOffices,
-                'branchOptions' => $allAttendanceRows->pluck('user.branch')->filter()->unique()->sort()->values(),
+                'directoryOfficeGroups' => $directoryOfficeGroups,
+                'scopedDirectory' => $request->user()->isScopedAdmin(),
+                'branchOptions' => $directoryOfficeGroups
+                    ->filter(fn (array $group) => $group['branch_id'] !== '')
+                    ->map(fn (array $group) => $group['offices']->first(fn (Office $office) => mb_strtolower((string) $office->office_type) === 'kantor cabang')?->office_name)
+                    ->filter()->sort()->values(),
                 'employeeLocationIds' => $employeeLocationIds,
-                'departmentOptions' => User::query()->whereNotNull('department')->where('department', '!=', '')
-                    ->distinct()->orderBy('department')->pluck('department'),
+                'departmentOptions' => $allAttendanceRows->pluck('user.department')->filter()->unique()->sort()->values(),
                 'employeeTotal' => $filteredEmployeeRows->count(),
                 'employeeAllTotal' => $allAttendanceRows->count(),
                 'employeeUnitCount' => $allAttendanceRows
@@ -991,6 +1107,17 @@ class AdminController extends Controller
         }
 
         if ($activeAdminTab === 'approvals') {
+            $approvalAllowedOfficeIds = $request->user()->isScopedAdmin()
+                ? $this->adminScope->officeIds($request->user())
+                : null;
+            $approvalOfficeGroups = app(OfficeDirectory::class)->reportGroups()
+                ->map(function (array $group) use ($approvalAllowedOfficeIds): array {
+                    $group['offices'] = $group['offices']->filter(fn (Office $office) =>
+                        $approvalAllowedOfficeIds === null || $approvalAllowedOfficeIds->contains($office->id)
+                    )->values();
+
+                    return $group;
+                })->filter(fn (array $group) => $group['offices']->isNotEmpty())->values();
             $approvalRequests = $this->pendingRequests($request);
             $approvalSelectedId = (int) $request->integer('approval_selected');
             $approvalSelected = $approvalSelectedId > 0
@@ -1015,10 +1142,7 @@ class AdminController extends Controller
                 'approvalFrom' => trim($request->string('approval_from')->toString()),
                 'approvalTo' => trim($request->string('approval_to')->toString()),
                 'approvalStatusCounts' => $approvalStatusCounts,
-                'approvalOfficeOptions' => Office::query()
-                    ->where('active', true)
-                    ->orderBy('office_name')
-                    ->get(['id', 'office_name', 'branch_name']),
+                'approvalOfficeGroups' => $approvalOfficeGroups,
                 'approvalTypeOptions' => $this->approvalTypeOptions(),
             ]);
         }
@@ -1026,7 +1150,7 @@ class AdminController extends Controller
         abort(404);
     }
 
-    private function summaryData(Carbon $date): array
+    private function summaryData(Carbon $date, ?User $admin = null): array
     {
         try {
             $factSummary = $this->facts->summaryForDate($date);
@@ -1034,7 +1158,7 @@ class AdminController extends Controller
             report($error);
             $factSummary = null;
         }
-        if ($factSummary !== null) {
+        if ($factSummary !== null && (! $admin || $this->adminScope->isGlobal($admin))) {
             $schedule = $this->attendance->scheduleFor($date);
 
             return [
@@ -1073,7 +1197,10 @@ class AdminController extends Controller
             ];
         }
 
-        $allAttendanceRows = $this->reports->attendanceRows($date);
+        $allAttendanceRows = $this->adminScope->filterRows(
+            $this->reports->attendanceRows($date),
+            $admin ?: auth()->user(),
+        );
         $activeEmployees = $allAttendanceRows->count();
         $checkedIn = $allAttendanceRows->filter(fn (array $row) => $row['check_in'] !== null)->count();
         $checkedOut = $allAttendanceRows->filter(fn (array $row) => $row['check_out'] !== null)->count();
@@ -1081,6 +1208,7 @@ class AdminController extends Controller
         $onTimeToday = max(0, $checkedIn - $lateToday);
         $approvedLeaveEmployeeIds = AttendanceRequest::query()
             ->approvedLeave()
+            ->when($admin?->isScopedAdmin(), fn ($query) => $this->adminScope->scopeRequestQuery($query, $admin))
             ->when(!$this->attendance->scheduleFor($date), fn ($query) => $query->whereRaw('1 = 0'))
             ->overlapping($date->toDateString(), $date->toDateString())
             ->pluck('employee_id')
@@ -1155,11 +1283,13 @@ class AdminController extends Controller
                 ->with('office')
                 ->where('attendance_date', $date->toDateString())
                 ->where('action', 'CHECK_IN')
+                ->when($admin?->isScopedAdmin(), fn ($query) => $query->whereIn('office_id', $this->adminScope->officeIds($admin)->all()))
                 ->latest('logged_at')
                 ->limit(6)
                 ->get(),
             'approvalPreview' => AttendanceRequest::query()
                 ->where('status', 'PENDING')
+                ->when($admin?->isScopedAdmin(), fn ($query) => $this->adminScope->scopeRequestQuery($query, $admin))
                 ->latest('submitted_at')
                 ->limit(3)
                 ->get(),
@@ -1184,12 +1314,29 @@ class AdminController extends Controller
         $from = $this->requestDate($request, 'approval_from');
         $to = $this->requestDate($request, 'approval_to');
         $filterableTypes = $this->approvalTypeOptions()->pluck('value')->all();
+        $matchingEmployeeIds = null;
+        if ($officeId !== '') {
+            $matchingEmployeeIds = $this->approvalOfficeEmployeeIds[$officeId] ?? null;
+            if ($matchingEmployeeIds === null) {
+                $selectedApprovalOffice = ctype_digit($officeId) ? Office::find((int) $officeId) : null;
+                $matchingEmployeeIds = [];
+                if ($selectedApprovalOffice) {
+                    $officeFilter = app(\App\Services\AttendanceReportOfficeFilter::class);
+                    $matchingEmployeeIds = $this->adminScope
+                        ->scopeEmployeeQuery(User::query()->where('role', 'employee'), $request->user())
+                        ->get(['id', 'employee_id', 'branch', 'office_id'])
+                        ->filter(fn (User $user) => $officeFilter->matches(['user' => $user], $selectedApprovalOffice))
+                        ->pluck('employee_id')->all();
+                }
+                $this->approvalOfficeEmployeeIds[$officeId] = $matchingEmployeeIds;
+            }
+        }
 
         if ($from !== null && $to !== null && $from->gt($to)) {
             [$from, $to] = [$to, $from];
         }
 
-        return AttendanceRequest::query()
+        $query = AttendanceRequest::query()
             ->with(['user.assignedOffice'])
             ->when($includeStatus && $this->approvalStatus($request) !== 'ALL', fn ($query) => $query->where('status', $this->approvalStatus($request)))
             ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search) {
@@ -1199,13 +1346,12 @@ class AdminController extends Controller
                     ->orWhere('request_id', 'like', '%'.$search.'%')
                     ->orWhere('reason', 'like', '%'.$search.'%');
             }))
-            ->when($officeId !== '' && ctype_digit($officeId), fn ($query) => $query->whereHas('user', function ($userQuery) use ($officeId) {
-                $userQuery->where('office_id', (int) $officeId)
-                    ->orWhereHas('allowedOffices', fn ($officeQuery) => $officeQuery->whereKey((int) $officeId));
-            }))
+            ->when($officeId !== '', fn ($query) => $query->whereIn('employee_id', $matchingEmployeeIds ?? []))
             ->when(in_array($requestType, $filterableTypes, true), fn ($query) => $query->where('request_type', $requestType))
             ->when($from !== null, fn ($query) => $query->whereDate('attendance_date', '>=', $from->toDateString()))
             ->when($to !== null, fn ($query) => $query->whereDate('attendance_date', '<=', $to->toDateString()));
+
+        return $this->adminScope->scopeRequestQuery($query, request()->user());
     }
 
     private function approvalStatus(Request $request): string

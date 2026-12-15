@@ -80,6 +80,7 @@
                 <nav class="tabs" aria-label="Navigasi utama">
                     @if(auth()->user()->isAdmin())
                         @php
+                            $globalAdmin = auth()->user()->hasGlobalAdminAccess();
                             $attendanceNavActive = request()->routeIs('admin.dashboard', 'admin.attendance', 'admin.approvals');
                             $peopleNavActive = request()->routeIs('admin.employees', 'admin.offices*');
                             $adminNavActive = request()->routeIs('admin.imports.*', 'admin.audit-logs', 'admin.users*', 'admin.schedules', 'admin.holidays.*', 'admin.leave-types*', 'admin.documents*', 'admin.announcements.*', 'admin.claims', 'admin.overtime');
@@ -96,20 +97,20 @@
                             <button class="admin-nav-group-toggle" type="button" aria-expanded="false" aria-haspopup="menu">Pegawai &amp; lokasi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>
                             <div class="admin-nav-group-menu" role="menu">
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.employees') ? 'is-active' : '' }}" href="{{ route('admin.employees') }}" role="menuitem"><span>Pegawai</span><small>Daftar dan status kehadiran</small></a>
-                                <a class="admin-nav-group-link {{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}" role="menuitem"><span>Kantor &amp; radius</span><small>Kelola titik dan radius absensi</small></a>
+                                @if($globalAdmin)<a class="admin-nav-group-link {{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}" role="menuitem"><span>Kantor &amp; radius</span><small>Kelola titik dan radius absensi</small></a>@endif
                             </div>
                         </div>
                         <div class="admin-nav-group {{ $adminNavActive ? 'is-active' : '' }}" data-admin-nav-group>
                             <button class="admin-nav-group-toggle" type="button" aria-expanded="false" aria-haspopup="menu">Administrasi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>
                             <div class="admin-nav-group-menu" role="menu">
-                                <a class="admin-nav-group-link {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}" role="menuitem"><span>Import &amp; Export Data</span><small>Masukkan atau keluarkan data</small></a>
-                                <a class="admin-nav-group-link {{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}" role="menuitem"><span>Jadwal kerja</span><small>Atur jam kerja dan hari libur</small></a>
+                                @if($globalAdmin)<a class="admin-nav-group-link {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}" role="menuitem"><span>Import &amp; Export Data</span><small>Masukkan atau keluarkan data</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}" role="menuitem"><span>Jadwal kerja</span><small>Atur jam kerja dan hari libur</small></a>@endif
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.claims') ? 'is-active' : '' }}" href="{{ route('admin.claims') }}" role="menuitem"><span>Klaim</span><small>Tinjau reimbursement pegawai</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.overtime') ? 'is-active' : '' }}" href="{{ route('admin.overtime') }}" role="menuitem"><span>Lembur</span><small>Kelola pengajuan jam tambahan</small></a>
-                                <a class="admin-nav-group-link {{ request()->routeIs('admin.documents*', 'admin.announcements.*') ? 'is-active' : '' }}" href="{{ route('admin.documents') }}" role="menuitem"><span>Dokumen</span><small>Dokumen internal dan pengumuman</small></a>
+                                @if($globalAdmin)<a class="admin-nav-group-link {{ request()->routeIs('admin.documents*', 'admin.announcements.*') ? 'is-active' : '' }}" href="{{ route('admin.documents') }}" role="menuitem"><span>Dokumen</span><small>Dokumen internal dan pengumuman</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.leave-types*') ? 'is-active' : '' }}" href="{{ route('admin.leave-types') }}" role="menuitem"><span>Master pengajuan cuti</span><small>Atur jenis cuti pegawai</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.audit-logs') ? 'is-active' : '' }}" href="{{ route('admin.audit-logs') }}" role="menuitem"><span>Audit Logs</span><small>Jejak aktivitas admin</small></a>
-                                <a class="admin-nav-group-link {{ request()->routeIs('admin.users*') ? 'is-active' : '' }}" href="{{ route('admin.users') }}" role="menuitem"><span>Manajemen Pengguna</span><small>Kelola akun admin</small></a>
+                                <a class="admin-nav-group-link {{ request()->routeIs('admin.users*') ? 'is-active' : '' }}" href="{{ route('admin.users') }}" role="menuitem"><span>Manajemen Pengguna</span><small>Kelola akun admin</small></a>@endif
                             </div>
                         </div>
                     @else
@@ -224,18 +225,18 @@
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 19h15M9 16v-3M13 16V8M17 16v-6"/></svg>
                                 <span><b>Laporan kehadiran</b><small>Filter dan ekspor riwayat absensi</small></span>
                             </a>
-                            <a class="{{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}">
+                            @if($globalAdmin)<a class="{{ request()->routeIs('admin.offices*') ? 'is-active' : '' }}" href="{{ route('admin.offices') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
                                 <span><b>Kantor &amp; radius</b><small>Atur titik kantor dan radius absensi</small></span>
-                            </a>
-                            <a class="{{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}">
+                            </a>@endif
+                            @if($globalAdmin)<a class="{{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
                                 <span><b>Import &amp; Export Data</b><small>Kelola data absensi, pengajuan, dan kantor</small></span>
                             </a>
                             <a class="{{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
                                 <span><b>Jadwal kerja</b><small>Atur jam kerja dan hari libur</small></span>
-                            </a>
+                            </a>@endif
                             <a class="{{ request()->routeIs('admin.claims') ? 'is-active' : '' }}" href="{{ route('admin.claims') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m8 12 2.5 2.5L16 9"/></svg>
                                 <span><b>Klaim</b><small>Tinjau reimbursement pegawai</small></span>
@@ -244,7 +245,7 @@
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
                                 <span><b>Lembur</b><small>Kelola pengajuan jam tambahan</small></span>
                             </a>
-                            <a class="{{ request()->routeIs('admin.documents*', 'admin.announcements.*') ? 'is-active' : '' }}" href="{{ route('admin.documents') }}">
+                            @if($globalAdmin)<a class="{{ request()->routeIs('admin.documents*', 'admin.announcements.*') ? 'is-active' : '' }}" href="{{ route('admin.documents') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
                                 <span><b>Dokumen</b><small>Dokumen internal dan pengumuman</small></span>
                             </a>
@@ -259,7 +260,7 @@
                             <a class="{{ request()->routeIs('admin.users*') ? 'is-active' : '' }}" href="{{ route('admin.users') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a2.5 2.5 0 0 1 0 5M16 14a4.5 4.5 0 0 1 4.5 5"/></svg>
                                 <span><b>Manajemen Pengguna</b><small>Kelola akun admin</small></span>
-                            </a>
+                            </a>@endif
                     </div>
                 </div>
             @endif

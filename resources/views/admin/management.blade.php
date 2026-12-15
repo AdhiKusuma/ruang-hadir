@@ -32,7 +32,7 @@
         </article>
     @elseif($module === 'users')
         <div class="admin-management-grid admin-users-grid">
-            <article class="admin-card admin-management-card admin-users-card"><div class="admin-card-heading"><div><span class="eyebrow">DAFTAR AKUN</span><h2>Pengguna dashboard</h2></div><button class="admin-filter-button admin-users-add-button" style="color:#fff !important; opacity:1 !important" type="button" data-open-user-create><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Tambah akun</button></div><p class="admin-card-description">Kelola akun admin dan pegawai, lihat status akses, serta atur PIN dari satu daftar.</p>
+            <article class="admin-card admin-management-card admin-users-card"><div class="admin-card-heading"><div><span class="eyebrow">DAFTAR AKUN</span><h2>Pengguna dashboard</h2></div><button class="admin-filter-button admin-users-add-button" type="button" data-open-user-create><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Tambah akun</button></div><p class="admin-card-description">Kelola akun admin dan pegawai, lihat status akses, serta atur PIN dari satu daftar.</p>
                 @if($role !== 'admin')
                 <div class="admin-face-inline" aria-label="Status pendaftaran wajah">
                     <div class="admin-face-inline-heading"><div class="admin-face-inline-title"><span class="admin-face-inline-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4.5A3.5 3.5 0 0 1 12 3a3.5 3.5 0 0 1 4 1.5A3.5 3.5 0 0 1 19.5 8 3.5 3.5 0 0 1 21 12a3.5 3.5 0 0 1-1.5 4A3.5 3.5 0 0 1 16 19.5 3.5 3.5 0 0 1 12 21a3.5 3.5 0 0 1-4-1.5A3.5 3.5 0 0 1 4.5 16 3.5 3.5 0 0 1 3 12a3.5 3.5 0 0 1 1.5-4A3.5 3.5 0 0 1 8 4.5Z"></path><circle cx="12" cy="12" r="3"></circle></svg></span><span class="eyebrow">PENDAFTARAN WAJAH</span></div><span class="admin-face-status-total">{{ number_format(($faceCounts['registered'] ?? 0) + ($faceCounts['unregistered'] ?? 0), 0, ',', '.') }} pegawai</span></div>
@@ -44,7 +44,7 @@
                     </div>
                 </div>
                 @endif
-<div class="admin-user-filters" role="group" aria-label="Filter jenis akun"><a class="{{ $role === 'all' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'all', 'search' => $search ?: null]) }}">Semua</a><a class="{{ $role === 'admin' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'admin', 'search' => $search ?: null]) }}">Admin</a><a class="{{ $role === 'employee' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'employee', 'search' => $search ?: null]) }}">Pegawai</a></div><form class="admin-management-toolbar" method="get"><input type="hidden" name="role" value="{{ $role }}"><input type="search" name="search" value="{{ $search }}" placeholder="Cari nama atau ID pegawai..." aria-label="Cari pengguna"><button class="admin-filter-button" type="submit">Cari</button></form><div class="admin-management-table-wrap"><table class="admin-management-table admin-users-table"><thead><tr><th>Pengguna</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>@forelse($users as $user)<tr><td><strong>{{ $user->name }}</strong><small>{{ $user->employee_id }}</small></td><td><span class="admin-user-role {{ $user->isAdmin() ? 'is-admin' : 'is-employee' }}">{{ $user->isAdmin() ? 'Admin' : 'Pegawai' }}</span></td><td><span class="admin-report-status {{ $user->active ? 'admin-report-status-ok' : 'admin-report-status-none' }}">{{ $user->active ? 'Aktif' : 'Nonaktif' }}</span></td><td><div class="admin-management-actions"><form method="post" action="{{ route('admin.users.toggle', $user) }}">@csrf @method('PATCH')<button class="admin-icon-action" type="submit" title="{{ $user->active ? 'Nonaktifkan akun' : 'Aktifkan akun' }}" aria-label="{{ $user->active ? 'Nonaktifkan akun' : 'Aktifkan akun' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M7.2 5.8a8 8 0 1 0 9.6 0"></path></svg></button></form><button class="admin-icon-action" type="button" data-open-user-edit data-user-name="{{ $user->name }}" data-user-employee-id="{{ $user->employee_id }}" data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" data-update-url="{{ route('admin.users.update', $user) }}" title="Edit akun" aria-label="Edit akun {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-.7 4.7L8 20l11-11a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4"></path></svg></button><button class="admin-icon-action" type="button" data-open-user-pin data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" data-password-url="{{ route('admin.users.password', $user) }}" title="Reset PIN" aria-label="Reset PIN {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3M8 15h.01M12 15h.01M16 15h.01"></path></svg></button><button class="admin-icon-action danger" type="button" data-open-user-delete data-delete-url="{{ route('admin.users.delete', $user) }}" data-user-name="{{ $user->name }}" data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" title="Hapus akun" aria-label="Hapus akun {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3m-7 0 1 13h10L18 7M10 11v5M14 11v5"></path></svg></button></div></td></tr>@empty<tr><td colspan="4" class="admin-directory-empty">Belum ada pengguna pada filter ini.</td></tr>@endforelse</tbody></table></div>@if($users->hasPages())<div class="admin-management-pagination">{{ $users->links() }}</div>@endif</article>
+<div class="admin-user-filters" role="group" aria-label="Filter jenis akun"><a class="{{ $role === 'all' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'all', 'search' => $search ?: null]) }}">Semua</a><a class="{{ $role === 'admin' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'admin', 'search' => $search ?: null]) }}">Admin</a><a class="{{ $role === 'employee' ? 'is-active' : '' }}" href="{{ route('admin.users', ['role' => 'employee', 'search' => $search ?: null]) }}">Pegawai</a></div><form class="admin-management-toolbar" method="get"><input type="hidden" name="role" value="{{ $role }}"><input type="search" name="search" value="{{ $search }}" placeholder="Cari nama atau ID pegawai..." aria-label="Cari pengguna"><button class="admin-filter-button" type="submit">Cari</button></form><div class="admin-management-table-wrap"><table class="admin-management-table admin-users-table"><thead><tr><th>Pengguna</th><th>Peran</th><th>Cakupan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>@forelse($users as $user)<tr><td><strong>{{ $user->name }}</strong><small>{{ $user->employee_id }}</small></td><td><span class="admin-user-role {{ $user->isAdmin() ? 'is-admin' : 'is-employee' }}">{{ $user->isAdmin() ? 'Admin' : 'Pegawai' }}</span></td><td>{{ $user->isAdmin() ? ($user->hasGlobalAdminAccess() ? 'Semua data' : ($user->adminOffices->count() . ' kantor induk')) : '—' }}</td><td><span class="admin-report-status {{ $user->active ? 'admin-report-status-ok' : 'admin-report-status-none' }}">{{ $user->active ? 'Aktif' : 'Nonaktif' }}</span></td><td><div class="admin-management-actions"><form method="post" action="{{ route('admin.users.toggle', $user) }}">@csrf @method('PATCH')<button class="admin-icon-action" type="submit" title="{{ $user->active ? 'Nonaktifkan akun' : 'Aktifkan akun' }}" aria-label="{{ $user->active ? 'Nonaktifkan akun' : 'Aktifkan akun' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M7.2 5.8a8 8 0 1 0 9.6 0"></path></svg></button></form><button class="admin-icon-action" type="button" data-open-user-edit data-user-name="{{ $user->name }}" data-user-employee-id="{{ $user->employee_id }}" data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" data-user-scope="{{ $user->admin_scope ?: 'ALL' }}" data-user-office-ids='@json($user->adminOffices->pluck("id")->values())' data-update-url="{{ route('admin.users.update', $user) }}" title="Edit akun" aria-label="Edit akun {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-.7 4.7L8 20l11-11a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4"></path></svg></button><button class="admin-icon-action" type="button" data-open-user-pin data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" data-password-url="{{ route('admin.users.password', $user) }}" title="Reset PIN" aria-label="Reset PIN {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3M8 15h.01M12 15h.01M16 15h.01"></path></svg></button><button class="admin-icon-action danger" type="button" data-open-user-delete data-delete-url="{{ route('admin.users.delete', $user) }}" data-user-name="{{ $user->name }}" data-user-role="{{ $user->isAdmin() ? 'admin' : 'pegawai' }}" title="Hapus akun" aria-label="Hapus akun {{ $user->name }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3m-7 0 1 13h10L18 7M10 11v5M14 11v5"></path></svg></button></div></td></tr>@empty<tr><td colspan="5" class="admin-directory-empty">Belum ada pengguna pada filter ini.</td></tr>@endforelse</tbody></table></div>@if($users->hasPages())<div class="admin-management-pagination">{{ $users->links() }}</div>@endif</article>
         </div>
         <dialog class="admin-reset-dialog admin-user-dialog" id="admin-user-dialog" aria-labelledby="admin-user-dialog-title">
             <form class="admin-reset-form" method="post" action="{{ route('admin.users.store') }}" data-user-form data-store-url="{{ route('admin.users.store') }}">
@@ -55,6 +55,18 @@
                 </div>
                 <p class="admin-reset-description" data-user-dialog-description>Pilih jenis akun dan lengkapi data pengguna.</p>
                 <label data-user-role-field>Jenis akun<select name="role" required data-user-role-input><option value="employee">Pegawai</option><option value="admin">Admin</option></select><small data-user-role-hint>Pegawai dapat mencatat kehadiran dan mengajukan izin melalui portal.</small></label>
+                <div class="admin-user-scope-fields" data-user-scope-fields hidden>
+                    <label>Cakupan data admin<select name="admin_scope" data-user-scope-input><option value="ALL">Semua data</option><option value="ASSIGNED">Kantor yang dipilih</option></select><small>Jika dibatasi, kantor kas di bawah cabang induk yang dipilih ikut terlihat.</small></label>
+                    <fieldset class="admin-user-office-picker" data-user-offices-input>
+                        <legend>Kantor/cabang yang dikelola</legend>
+                        <input class="admin-user-office-search" type="search" placeholder="Cari kantor atau cabang..." aria-label="Cari kantor atau cabang" data-user-office-search>
+                        <div class="admin-user-office-list">
+                            @foreach($adminScopeOffices as $office)
+                                <label data-user-office-option data-office-name="{{ mb_strtolower($office->display_name.' '.$office->office_type.' '.$office->branch_name) }}" data-office-code="{{ $office->office_code }}" data-office-parent-code="{{ $office->branch_code }}" data-office-type="{{ mb_strtolower((string) $office->office_type) }}"><input type="checkbox" name="admin_office_ids[]" value="{{ $office->id }}" data-user-office-input><span><strong>{{ $office->display_name }}</strong><small>{{ $office->office_type ?: 'Kantor' }}{{ $office->branch_name ? ' · '.$office->branch_name : '' }}</small></span></label>
+                            @endforeach
+                        </div>
+                    </fieldset>
+                </div>
                 <div class="admin-user-profile-fields" data-user-profile-fields>
                     <label>Nama pengguna<input name="name" maxlength="255" placeholder="Nama lengkap" required data-user-name-input></label>
                     <label>ID pegawai<input name="employee_id" maxlength="80" placeholder="Contoh: ADMIN-002" required data-user-employee-input></label>
@@ -94,14 +106,57 @@
                 const description = dialog?.querySelector('[data-user-dialog-description]');
                 const roleField = dialog?.querySelector('[data-user-role-field]');
                 const roleInput = dialog?.querySelector('[data-user-role-input]');
+                const scopeWrapper = dialog?.querySelector('[data-user-scope-fields]');
+                const scopeInput = dialog?.querySelector('[data-user-scope-input]');
+                const officesWrapper = dialog?.querySelector('[data-user-offices-input]');
+                const officeInputs = [...(dialog?.querySelectorAll('[data-user-office-input]') || [])];
+                const officeOptions = [...(dialog?.querySelectorAll('[data-user-office-option]') || [])];
+                const officeSearch = dialog?.querySelector('[data-user-office-search]');
+                const syncSelectedOfficeStyles = () => officeOptions.forEach((option) => option.classList.toggle('is-selected', option.querySelector('input')?.checked));
+                const syncBranchChildren = (input) => {
+                    const option = input.closest('[data-user-office-option]');
+                    if (option?.dataset.officeType !== 'kantor cabang') return;
+                    const code = option.dataset.officeCode?.trim();
+                    if (!/^\d{6}$/.test(code || '')) return;
+                    officeOptions.forEach((child) => {
+                        if (child.dataset.officeType === 'kantor kas' && child.dataset.officeParentCode === code) {
+                            const childInput = child.querySelector('input');
+                            childInput.checked = input.checked;
+                        }
+                    });
+                };
+                officeInputs.forEach((input) => input.addEventListener('change', () => {
+                    syncBranchChildren(input);
+                    syncSelectedOfficeStyles();
+                }));
+                officeSearch?.addEventListener('input', () => {
+                    const search = officeSearch.value.trim().toLowerCase();
+                    officeOptions.forEach((option) => { option.hidden = search !== '' && !option.dataset.officeName.includes(search); });
+                });
+                officeSearch?.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter') event.preventDefault();
+                });
+                const syncScopeFields = (visible) => {
+                    const assigned = visible && scopeInput.value === 'ASSIGNED';
+                    scopeWrapper.hidden = !visible;
+                    scopeInput.disabled = !visible;
+                    officeInputs.forEach((input) => {
+                        input.disabled = !assigned;
+                        input.required = false;
+                    });
+                    officesWrapper.setAttribute('aria-disabled', assigned ? 'false' : 'true');
+                    scopeWrapper.setAttribute('aria-hidden', visible ? 'false' : 'true');
+                };
                 const syncCreateRole = () => {
                     const isAdmin = roleInput.value === 'admin';
                     title.textContent = isAdmin ? 'Tambah akun admin' : 'Tambah akun pegawai';
                     description.textContent = isAdmin ? 'Buat akun admin untuk mengelola Ruang Hadir.' : 'Buat akun pegawai untuk menggunakan portal kehadiran.';
                     dialog.querySelector('[data-user-role-hint]').textContent = isAdmin ? 'Admin dapat mengelola pegawai, persetujuan, laporan, dan pengaturan aplikasi.' : 'Pegawai dapat mencatat kehadiran dan mengajukan izin melalui portal.';
                     dialog.querySelector('[data-user-employee-input]').placeholder = isAdmin ? 'Contoh: ADMIN-002' : 'Contoh: 131-068';
+                    syncScopeFields(isAdmin);
                 };
                 roleInput?.addEventListener('change', syncCreateRole);
+                scopeInput?.addEventListener('change', () => syncScopeFields(roleInput.value === 'admin'));
                 const profileFields = [...(dialog?.querySelectorAll('[data-user-profile-fields] input') || [])];
                 const pinFields = [...(dialog?.querySelectorAll('[data-user-pin-fields] input') || [])];
                 const submit = dialog?.querySelector('[data-user-submit]');
@@ -125,6 +180,8 @@
                 const openUserDialog = (mode, trigger) => {
                     if (!dialog || !form) return;
                     form.reset();
+                    officeOptions.forEach((option) => { option.hidden = false; });
+                    syncSelectedOfficeStyles();
                     roleField.hidden = mode !== 'create';
                     roleInput.disabled = mode !== 'create';
                     form.action = mode === 'create' ? form.dataset.storeUrl : (trigger?.dataset.updateUrl || trigger?.dataset.passwordUrl || form.dataset.storeUrl);
@@ -144,16 +201,24 @@
                     setFields(profileFields, mode !== 'pin');
                     setFields(pinFields, mode !== 'edit');
                     const roleLabel = trigger?.dataset.userRole === 'pegawai' ? 'pegawai' : 'admin';
+                    roleInput.value = roleLabel === 'pegawai' ? 'employee' : 'admin';
                     if (mode === 'edit') {
                         title.textContent = `Edit akun ${roleLabel}`;
                         description.textContent = `Perbarui nama atau ID pegawai akun ${roleLabel}.`;
                         submit.textContent = 'Simpan perubahan';
                         dialog.querySelector('[data-user-name-input]').value = trigger.dataset.userName || '';
                         dialog.querySelector('[data-user-employee-input]').value = trigger.dataset.userEmployeeId || '';
+                        scopeInput.value = trigger.dataset.userScope || 'ALL';
+                        const selectedOfficeIds = JSON.parse(trigger.dataset.userOfficeIds || '[]').map(String);
+                        officeInputs.forEach((input) => { input.checked = selectedOfficeIds.includes(input.value); });
+                        officeInputs.filter((input) => input.checked).forEach(syncBranchChildren);
+                        syncSelectedOfficeStyles();
+                        syncScopeFields(roleLabel === 'admin');
                     } else if (mode === 'pin') {
                         title.textContent = `Reset PIN ${roleLabel}`;
                         description.textContent = `Buat PIN baru untuk akun ${roleLabel} yang dipilih.`;
                         submit.textContent = 'Simpan PIN baru';
+                        syncScopeFields(false);
                     } else {
                         syncCreateRole();
                         submit.textContent = 'Tambah akun';

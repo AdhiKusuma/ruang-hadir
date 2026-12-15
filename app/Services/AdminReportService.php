@@ -102,6 +102,7 @@ class AdminReportService
         $users = User::query()
             ->with([
                 'assignedOffice:id,office_name,branch_name',
+                'allowedOffices:id,office_name,branch_name',
             ])
             ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id'])
             ->where('role', 'employee')

@@ -25,6 +25,7 @@ class User extends Authenticatable
         'branch',
         'office_id',
         'role',
+        'admin_scope',
         'password',
         'legacy_pin_hash',
         'active',
@@ -64,6 +65,16 @@ class User extends Authenticatable
         return $this->role === 'employee';
     }
 
+    public function hasGlobalAdminAccess(): bool
+    {
+        return $this->isAdmin() && strtoupper((string) ($this->admin_scope ?: 'ALL')) === 'ALL';
+    }
+
+    public function isScopedAdmin(): bool
+    {
+        return $this->isAdmin() && ! $this->hasGlobalAdminAccess();
+    }
+
     public function attendanceRequests()
     {
         return $this->hasMany(AttendanceRequest::class, 'employee_id', 'employee_id');
@@ -77,6 +88,11 @@ class User extends Authenticatable
     public function allowedOffices()
     {
         return $this->belongsToMany(Office::class, 'employee_office_accesses');
+    }
+
+    public function adminOffices()
+    {
+        return $this->belongsToMany(Office::class, 'admin_office_accesses');
     }
 
     public function passkeys()

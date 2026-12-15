@@ -8,6 +8,7 @@ use App\Models\Notification;
 use App\Models\User;
 use App\Services\AttendanceFactService;
 use App\Services\AttendanceService;
+use App\Services\AdminScopeService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -20,10 +21,12 @@ class AttendanceRequestController extends Controller
     public function __construct(
         private readonly AttendanceService $attendance,
         private readonly AttendanceFactService $facts,
+        private readonly AdminScopeService $adminScope,
     ) {}
 
     public function approve(Request $request, AttendanceRequest $attendanceRequest): RedirectResponse
     {
+        $this->authorizeRequest($request, $attendanceRequest);
         abort_unless($attendanceRequest->status === 'PENDING', 409, 'Pengajuan sudah diproses.');
 
         try {
@@ -77,6 +80,7 @@ class AttendanceRequestController extends Controller
 
     public function reject(Request $request, AttendanceRequest $attendanceRequest): RedirectResponse
     {
+        $this->authorizeRequest($request, $attendanceRequest);
         abort_unless($attendanceRequest->status === 'PENDING', 409, 'Pengajuan sudah diproses.');
         $validated = $request->validate(['admin_note' => ['required', 'string', 'max:500']]);
         $attendanceRequest->update([
@@ -93,6 +97,7 @@ class AttendanceRequestController extends Controller
 
     public function downloadAttachment(Request $request, AttendanceRequest $attendanceRequest)
     {
+        $this->authorizeRequest($request, $attendanceRequest);
         abort_unless(filled($attendanceRequest->attachment_path), 404);
         $attachment = trim($attendanceRequest->attachment_path);
         if (filter_var($attachment, FILTER_VALIDATE_URL) && in_array(strtolower((string) parse_url($attachment, PHP_URL_SCHEME)), ['https', 'http'], true)) {
@@ -186,7 +191,7 @@ class AttendanceRequestController extends Controller
             [$from, $to] = [$to, $from];
         }
 
-        return AttendanceRequest::query()
+        $query = AttendanceRequest::query()
             ->where('status', 'PENDING')
             ->when($search !== '', fn ($query) => $query->where(function ($q) use ($search) {
                 $q->where('employee_name', 'like', '%'.$search.'%')
@@ -202,6 +207,14 @@ class AttendanceRequestController extends Controller
             ->when(in_array($requestType, array_unique($filterableTypes), true), fn ($query) => $query->where('request_type', $requestType))
             ->when($from !== null, fn ($query) => $query->whereDate('attendance_date', '>=', $from->toDateString()))
             ->when($to !== null, fn ($query) => $query->whereDate('attendance_date', '<=', $to->toDateString()));
+
+        return $this->adminScope->scopeRequestQuery($query, $request->user());
+    }
+
+    private function authorizeRequest(Request $request, AttendanceRequest $attendanceRequest): void
+    {
+        $employee = $attendanceRequest->user()->first();
+        abort_unless($this->adminScope->allowsEmployee($request->user(), $employee), 403, 'Pengajuan berada di luar cakupan admin Anda.');
     }
 
     private function approvalDate(Request $request, string $key): ?Carbon
