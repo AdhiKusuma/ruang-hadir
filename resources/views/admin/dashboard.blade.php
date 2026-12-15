@@ -282,7 +282,7 @@
                         <td><span class="employee-location-count">{{ $allowedOfficeIds->count() }} lokasi</span><small>{{ $user->allowedOffices->isNotEmpty() ? 'Penempatan khusus' : 'Mengikuti kantor cabang' }}</small></td>
                         <td><span class="admin-directory-status {{ $user->active ? 'admin-directory-status-ok' : 'admin-directory-status-none' }}">{{ $user->active ? 'Aktif' : 'Nonaktif' }}</span><small>{{ $faceProfile ? 'Wajah terdaftar' : 'Wajah belum terdaftar' }}</small></td>
                         <td><div class="admin-employee-actions" data-delete-face-url="{{ route('admin.employees.face.delete', $user) }}">
-                            <button class="admin-employee-action-button is-icon" type="button" data-open-employee-assignment data-employee-id="{{ $employeeId }}" data-employee-name="{{ $employeeName }}" data-department="{{ $user->department ?: '' }}" data-office-ids="{{ $allowedOfficeIds->implode(',') }}" aria-label="Atur lokasi {{ $employeeName }}" title="Atur lokasi">
+                            <button class="admin-employee-action-button is-icon" type="button" data-open-employee-assignment data-employee-id="{{ $employeeId }}" data-employee-name="{{ $employeeName }}" data-department="{{ $user->department ?: '' }}" data-office-ids="{{ $allowedOfficeIds->implode(',') }}" data-primary-office-id="{{ $user->office_id }}" aria-label="Atur lokasi {{ $employeeName }}" title="Atur lokasi">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
                             </button>
                             <button class="admin-employee-action-button is-icon" type="button" data-open-face-profile data-employee-id="{{ $employeeId }}" data-employee-name="{{ $employeeName }}" data-face-status="{{ $faceProfile ? 'registered' : 'unregistered' }}" data-face-enrolled-at="{{ $faceProfile?->enrolled_at?->format('d/m/Y H.i') ?: '' }}" data-face-last-verified="{{ $faceProfile?->last_verified_at?->format('d/m/Y H.i') ?: '' }}" data-face-score="{{ $faceProfile?->last_match_score !== null ? number_format((float) $faceProfile->last_match_score, 1, '.', '') . '%' : '' }}" data-face-count="{{ (int) ($faceProfile?->verification_count ?? 0) }}" data-face-model="{{ $faceProfile?->model_version ?: '—' }}" aria-label="Lihat data pengenalan wajah {{ $employeeName }}" title="Data pengenalan wajah">
@@ -380,7 +380,7 @@
             <div><span class="eyebrow">LOKASI PEGAWAI</span><h2 id="admin-employee-assignment-title">Edit lokasi pegawai</h2></div>
             <button class="admin-reset-close" type="button" data-close-employee-assignment aria-label="Tutup">×</button>
         </div>
-        <p class="admin-reset-description">Centang lokasi yang diizinkan untuk absensi pegawai. Perubahan berlaku untuk absensi berikutnya.</p>
+        <p class="admin-reset-description">Pilih kantor utama yang tampil di dashboard dan lokasi yang boleh dipakai untuk absen. Perubahan berlaku untuk absensi berikutnya.</p>
         <div class="admin-reset-employee"><strong id="admin-employee-assignment-name">—</strong><small id="admin-employee-assignment-id">—</small></div>
         <div class="admin-reset-fields admin-assignment-fields">
             <div class="admin-location-field"><span class="admin-location-field-label">Lokasi yang diizinkan</span>
@@ -401,6 +401,10 @@
                     </div>
                 </div>
             </div>
+            <label>Kantor utama
+                <select name="primary_office_id" data-employee-location-primary aria-label="Kantor utama"><option value="">Pilih kantor utama</option></select>
+                <small>Kantor utama tidak membatasi titik absensi lain yang dipilih.</small>
+            </label>
             <label>Unit / jabatan
                 <select name="department" id="admin-employee-assignment-department" data-searchable aria-label="Unit atau jabatan">
                     <option value="">Pilih unit / jabatan</option>
@@ -803,6 +807,15 @@
     const assignmentSearch = assignmentPicker?.querySelector('[data-employee-location-search]');
     const assignmentOptions = assignmentPicker ? [...assignmentPicker.querySelectorAll('[data-employee-location-option]')] : [];
     const assignmentCheckboxes = assignmentPicker ? [...assignmentPicker.querySelectorAll('[data-employee-location-checkbox]')] : [];
+    const assignmentPrimary = document.querySelector('[data-employee-location-primary]');
+    const updateEmployeePrimary = (preferredId = assignmentPrimary?.value || '') => {
+        if (!assignmentPrimary) return;
+        const selected = assignmentCheckboxes.filter((checkbox) => checkbox.checked);
+        assignmentPrimary.replaceChildren(new Option('Pilih kantor utama', ''), ...selected.map((checkbox) => new Option(checkbox.dataset.label, checkbox.value)));
+        assignmentPrimary.value = selected.some((checkbox) => checkbox.value === preferredId) ? preferredId : (selected.length === 1 ? selected[0].value : '');
+        assignmentPrimary.disabled = selected.length === 0;
+        assignmentPrimary.required = selected.length > 0;
+    };
     const closeAssignmentDialog = () => assignmentDialog?.close();
     const closeEmployeeLocationMenu = () => { if (assignmentMenu) assignmentMenu.hidden = true; assignmentToggle?.setAttribute('aria-expanded', 'false'); };
     const updateEmployeeLocationSummary = () => {
@@ -815,8 +828,8 @@
     };
     assignmentToggle?.addEventListener('click', () => { assignmentMenu.hidden = !assignmentMenu.hidden; assignmentToggle.setAttribute('aria-expanded', String(!assignmentMenu.hidden)); if (!assignmentMenu.hidden) assignmentSearch?.focus(); });
     assignmentSearch?.addEventListener('input', filterEmployeeLocations);
-    assignmentCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', updateEmployeeLocationSummary));
-    assignmentPicker?.querySelector('[data-employee-location-reset]')?.addEventListener('click', () => { assignmentCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateEmployeeLocationSummary(); });
+    assignmentCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', () => { updateEmployeeLocationSummary(); updateEmployeePrimary(); }));
+    assignmentPicker?.querySelector('[data-employee-location-reset]')?.addEventListener('click', () => { assignmentCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateEmployeeLocationSummary(); updateEmployeePrimary(); });
     assignmentMenu?.addEventListener('click', (event) => event.stopPropagation());
     document.addEventListener('click', (event) => { if (assignmentPicker && !assignmentPicker.contains(event.target)) closeEmployeeLocationMenu(); });
     document.querySelectorAll('[data-open-employee-assignment]').forEach((button) => {
@@ -830,6 +843,7 @@
             }
             const selectedIds = new Set((button.dataset.officeIds || '').split(',').filter(Boolean));
             assignmentCheckboxes.forEach((checkbox) => { checkbox.checked = selectedIds.has(checkbox.value); });
+            updateEmployeePrimary(button.dataset.primaryOfficeId || '');
             if (assignmentSearch) assignmentSearch.value = '';
             filterEmployeeLocations();
             updateEmployeeLocationSummary();

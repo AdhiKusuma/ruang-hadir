@@ -165,6 +165,7 @@ class AdminController extends Controller
         $validated = $request->validate([
             'employee_id' => ['required', 'string', 'max:80'],
             'office_id' => ['nullable', 'integer', 'exists:offices,id'],
+            'primary_office_id' => ['nullable', 'integer', 'exists:offices,id'],
             'office_ids' => ['nullable', 'array'],
             'office_ids.*' => ['integer', 'distinct', 'exists:offices,id'],
             'department' => ['nullable', 'string', 'max:255'],
@@ -206,7 +207,20 @@ class AdminController extends Controller
             return back()->withErrors(['office_ids' => 'Satu atau beberapa lokasi absensi tidak aktif atau tidak ditemukan.']);
         }
 
-        $primaryOffice = $offices->first();
+        $primaryOfficeId = (int) ($validated['primary_office_id'] ?? 0);
+        if ($primaryOfficeId && ! $submittedOfficeIds->contains($primaryOfficeId)) {
+            return back()->withErrors(['primary_office_id' => 'Kantor utama harus termasuk lokasi absensi yang dipilih.']);
+        }
+        $primaryOffice = $offices->firstWhere('id', $primaryOfficeId);
+        if (! $primaryOffice && $offices->isNotEmpty()) {
+            $primaryOffice = $offices->firstWhere('id', $user->office_id);
+        }
+        if (! $primaryOffice && $offices->count() === 1) {
+            $primaryOffice = $offices->first();
+        }
+        if (! $primaryOffice && $offices->count() > 1) {
+            return back()->withErrors(['primary_office_id' => 'Pilih satu kantor utama dari lokasi yang diizinkan.']);
+        }
         DB::transaction(function () use ($user, $offices, $validated, $primaryOffice): void {
             $user->forceFill([
                 'office_id' => $primaryOffice?->id,

@@ -1471,6 +1471,7 @@ class AttendanceScheduleTest extends TestCase
             ->post(route('admin.assignments.office'), [
                 'employee_id' => $employee->employee_id,
                 'office_ids' => $offices->pluck('id')->all(),
+                'primary_office_id' => $offices->first()->id,
                 'department' => 'AO Kredit',
             ])
             ->assertRedirect(route('admin.assignments'));

@@ -89,7 +89,7 @@
                             @endif
                         </td>
                         <td>
-                            <button class="admin-employee-action-button" type="button" data-open-assignment data-employee-id="{{ $employee->employee_id }}" data-employee-name="{{ $employeeName }}" data-department="{{ $employee->department ?: '' }}" data-office-ids="{{ $allowedOfficeIds->implode(',') }}">
+                            <button class="admin-employee-action-button" type="button" data-open-assignment data-employee-id="{{ $employee->employee_id }}" data-employee-name="{{ $employeeName }}" data-department="{{ $employee->department ?: '' }}" data-office-ids="{{ $allowedOfficeIds->implode(',') }}" data-primary-office-id="{{ $employee->office_id }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
                                 <span>Atur lokasi</span>
                             </button>
@@ -112,7 +112,7 @@
             <div><span class="eyebrow">PENEMPATAN PEGAWAI</span><h2 id="admin-assignment-title">Atur kantor pegawai</h2></div>
             <button class="admin-reset-close" type="button" data-close-assignment aria-label="Tutup">×</button>
         </div>
-        <p class="admin-reset-description">Centang lokasi yang diizinkan untuk absensi pegawai. Riwayat absensi yang sudah tersimpan tidak berubah.</p>
+        <p class="admin-reset-description">Pilih kantor utama yang tampil di dashboard dan lokasi yang boleh dipakai untuk absen. Riwayat lama tidak berubah.</p>
         <div class="admin-reset-employee">
             <span>Pegawai</span>
             <strong id="admin-assignment-employee-name">—</strong>
@@ -139,6 +139,10 @@
                     </div>
                 </div>
             </div>
+            <label>Kantor utama
+                <select name="primary_office_id" data-location-primary aria-label="Kantor utama"><option value="">Pilih kantor utama</option></select>
+                <small>Kantor utama tidak membatasi titik absensi lain yang dipilih.</small>
+            </label>
             <label>Unit / jabatan
                 <input type="text" name="department" id="admin-assignment-department" maxlength="255" placeholder="Contoh: AO Kredit">
             </label>
@@ -211,6 +215,15 @@
     const locationSearch = locationPicker?.querySelector('[data-location-search]');
     const locationOptions = locationPicker ? [...locationPicker.querySelectorAll('[data-location-option]')] : [];
     const locationCheckboxes = locationPicker ? [...locationPicker.querySelectorAll('[data-location-checkbox]')] : [];
+    const primaryOffice = document.querySelector('[data-location-primary]');
+    const updatePrimaryOffice = (preferredId = primaryOffice?.value || '') => {
+        if (!primaryOffice) return;
+        const selected = locationCheckboxes.filter((checkbox) => checkbox.checked);
+        primaryOffice.replaceChildren(new Option('Pilih kantor utama', ''), ...selected.map((checkbox) => new Option(checkbox.dataset.label, checkbox.value)));
+        primaryOffice.value = selected.some((checkbox) => checkbox.value === preferredId) ? preferredId : (selected.length === 1 ? selected[0].value : '');
+        primaryOffice.disabled = selected.length === 0;
+        primaryOffice.required = selected.length > 0;
+    };
     const closeLocationMenu = () => { if (locationMenu) locationMenu.hidden = true; locationToggle?.setAttribute('aria-expanded', 'false'); };
     const updateLocationSummary = () => {
         const selected = locationCheckboxes.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.dataset.label);
@@ -222,8 +235,8 @@
     };
     locationToggle?.addEventListener('click', () => { locationMenu.hidden = !locationMenu.hidden; locationToggle.setAttribute('aria-expanded', String(!locationMenu.hidden)); if (!locationMenu.hidden) locationSearch?.focus(); });
     locationSearch?.addEventListener('input', filterLocationOptions);
-    locationCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', updateLocationSummary));
-    locationPicker?.querySelector('[data-location-reset]')?.addEventListener('click', () => { locationCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateLocationSummary(); });
+    locationCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', () => { updateLocationSummary(); updatePrimaryOffice(); }));
+    locationPicker?.querySelector('[data-location-reset]')?.addEventListener('click', () => { locationCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateLocationSummary(); updatePrimaryOffice(); });
     locationMenu?.addEventListener('click', (event) => event.stopPropagation());
     document.addEventListener('click', (event) => { if (locationPicker && !locationPicker.contains(event.target)) closeLocationMenu(); });
 
@@ -242,6 +255,7 @@
             if (departmentInput) departmentInput.value = button.dataset.department || '';
             const currentOfficeIds = new Set((button.dataset.officeIds || '').split(',').filter(Boolean));
             locationCheckboxes.forEach((checkbox) => { checkbox.checked = currentOfficeIds.has(checkbox.value); });
+            updatePrimaryOffice(button.dataset.primaryOfficeId || '');
             if (locationSearch) locationSearch.value = '';
             filterLocationOptions();
             updateLocationSummary();
