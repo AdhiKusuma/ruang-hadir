@@ -5,11 +5,54 @@ namespace Tests\Feature;
 use App\Models\AttendanceRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class EditPendingRequestTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_request_attachments_accept_four_megabytes_and_reject_more_than_five(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create(['role' => 'employee']);
+        $this->actingAs($user);
+
+        $this->post(route('employee.requests.general'), [
+            'request_type' => 'KLAIM', 'start_date' => '2026-12-15',
+            'reason' => 'Bukti biaya',
+            'attachment' => UploadedFile::fake()->create('bukti.pdf', 4096, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+
+        $general = AttendanceRequest::where('request_type', 'KLAIM')->firstOrFail();
+        Storage::disk('local')->assertExists($general->attachment_path);
+
+        $this->post(route('employee.requests.correction'), [
+            'attendance_date' => '2026-12-15', 'correction_action' => 'CHECK_IN',
+            'correction_time_in' => '07:45', 'reason' => 'Koreksi jam masuk',
+            'attachment' => UploadedFile::fake()->create('bukti.pdf', 4096, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+
+        $correction = AttendanceRequest::where('request_type', 'ATTENDANCE_ERROR')->firstOrFail();
+        Storage::disk('local')->assertExists($correction->attachment_path);
+
+        $this->patch(route('employee.requests.update', $correction), [
+            'start_date' => '2026-12-15', 'correction_action' => 'CHECK_IN',
+            'correction_time_in' => '07:45', 'reason' => 'Bukti diperbarui',
+            'attachment' => UploadedFile::fake()->create('bukti.pdf', 4096, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+
+        $correction->refresh();
+        Storage::disk('local')->assertExists($correction->attachment_path);
+
+        $this->post(route('employee.requests.general'), [
+            'request_type' => 'KLAIM', 'start_date' => '2026-12-15',
+            'reason' => 'Bukti terlalu besar',
+            'attachment' => UploadedFile::fake()->create('bukti.pdf', 5121, 'application/pdf'),
+        ])->assertSessionHasErrors('attachment');
+        $this->assertDatabaseCount('attendance_requests', 2);
+    }
 
     public function test_owner_can_edit_pending_correction_without_creating_another_request(): void
     {

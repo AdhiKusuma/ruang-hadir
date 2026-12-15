@@ -276,7 +276,7 @@ class EmployeeController extends Controller
             'correction_time_in' => ['nullable', 'date_format:H:i'],
             'correction_time_out' => ['nullable', 'date_format:H:i'],
             'reason' => ['required', 'string', 'max:2000'],
-            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:1024'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.config('attendance.request_attachment_max_kb')],
         ]);
 
         $path = $request->file('attachment')?->store('attendance-requests');
@@ -317,7 +317,7 @@ class EmployeeController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['exclude_if:request_type,KLAIM', 'required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'max:2000'],
-            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:1024'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.config('attendance.request_attachment_max_kb')],
         ]);
 
         $start = Carbon::parse($validated['start_date'], config('attendance.timezone'));
@@ -369,7 +369,7 @@ class EmployeeController extends Controller
             'correction_action' => [$isCorrection ? 'required' : 'nullable', Rule::in(['CHECK_IN', 'CHECK_OUT', 'BOTH'])],
             'correction_time_in' => [$isCorrection && in_array($request->input('correction_action'), ['CHECK_IN', 'BOTH']) ? 'required' : 'nullable', 'date_format:H:i'],
             'correction_time_out' => [$isCorrection && in_array($request->input('correction_action'), ['CHECK_OUT', 'BOTH']) ? 'required' : 'nullable', 'date_format:H:i'],
-            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:1024'],
+            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.config('attendance.request_attachment_max_kb')],
         ]);
         $start = Carbon::parse($validated['start_date'], config('attendance.timezone'));
         $end = $isCorrection || $isClaim ? $start->copy() : Carbon::parse($validated['end_date'], config('attendance.timezone'));
