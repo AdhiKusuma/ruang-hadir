@@ -5258,6 +5258,7 @@ html[data-theme="dark"] .guest-body .login-footer { border-color: var(--line-sof
     box-shadow: 0 18px 45px rgba(0, 0, 0, .15);
 }
 .report-range-popover[hidden] { display: none; }
+.report-range-popover.is-portal { position: fixed; z-index: 2000; max-width: calc(100vw - 24px); }
 .report-range-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 .report-range-heading strong { font-size: 15px; font-weight: 600; }
 .report-range-heading button {
@@ -5686,7 +5687,7 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
 @media (max-width: 480px) {
     .approval-filter-grid { grid-template-columns: minmax(0, 1fr); }
     .approval-filter-search { grid-column: auto; }
-    .approval-filter-grid .report-range-popover { position: fixed; top: 50%; left: 16px; width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; transform: translateY(-50%); }
+    .approval-filter-grid .report-range-popover.is-portal { max-height: calc(100dvh - 24px); overflow-y: auto; }
     .approval-filter-grid .report-range-footer { flex-wrap: wrap; }
     .approval-status-tabs { width: 100%; }
     .approval-status-tabs a { flex: 1 0 auto; }

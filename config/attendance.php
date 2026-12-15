@@ -24,7 +24,9 @@ return [
     'import_max_xlsx_kb' => (int) env('ATTENDANCE_IMPORT_MAX_XLSX_KB', 5120),
     'import_max_csv_kb' => (int) env('ATTENDANCE_IMPORT_MAX_CSV_KB', 10240),
     'report_memory_limit' => env('ATTENDANCE_REPORT_MEMORY_LIMIT', '512M'),
-    'export_memory_limit' => env('ATTENDANCE_EXPORT_MEMORY_LIMIT', '256M'),
+    // XLSX exports keep the workbook in memory while PhpSpreadsheet writes it.
+    // 512M keeps multi-week reports fast without a slow SQLite cell cache.
+    'export_memory_limit' => env('ATTENDANCE_EXPORT_MEMORY_LIMIT', '512M'),
     'export_timeout' => (int) env('ATTENDANCE_EXPORT_TIMEOUT', 180),
     // Similarity percentage returned by the server-side YuNet + SFace matcher.
     'face_match_threshold' => (float) env('ATTENDANCE_FACE_MATCH_THRESHOLD', 50),

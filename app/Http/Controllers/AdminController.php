@@ -853,10 +853,6 @@ class AdminController extends Controller
             ->values();
 
         return response()->streamDownload(function () use ($rows, $filters): void {
-            $previousCache = \PhpOffice\PhpSpreadsheet\Settings::getCache();
-            if (in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
-                \PhpOffice\PhpSpreadsheet\Settings::setCache(new \App\Services\SpreadsheetCellCache());
-            }
             $book = null;
             try {
                 $book = app(\App\Services\AttendanceExportService::class)->build($rows, $filters);
@@ -865,7 +861,6 @@ class AdminController extends Controller
                 $writer->save('php://output');
             } finally {
                 $book?->disconnectWorksheets();
-                \PhpOffice\PhpSpreadsheet\Settings::setCache($previousCache);
             }
         }, 'ruang-hadir-laporan-kehadiran-'.$filters['from']->toDateString().'-'.$filters['to']->toDateString().'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

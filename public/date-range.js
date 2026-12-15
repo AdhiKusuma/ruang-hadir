@@ -17,6 +17,9 @@
         let dragEnd = null;
         let dragged = false;
         let suppressClick = false;
+        const isApprovalRange = Boolean(root.closest('.approval-filter-grid'));
+        const popoverMarker = isApprovalRange ? document.createComment('date-range-popover') : null;
+        if (popoverMarker) popover.parentNode.insertBefore(popoverMarker, popover);
         const paint = (start = from.value, end = choosingEnd ? from.value : to.value) => {
             const low = start <= end ? start : end;
             const high = start <= end ? end : start;
@@ -109,14 +112,56 @@
             updateSummary(); paint(); close();
         });
         document.addEventListener('pointercancel', () => { dragStart = null; dragEnd = null; dragged = false; paint(); });
-        const close = () => { popover.hidden = true; toggle.setAttribute('aria-expanded', 'false'); choosingEnd = false; paint(); };
+        const placeApprovalPopover = () => {
+            if (!isApprovalRange || popover.hidden) return;
+            const triggerRect = toggle.getBoundingClientRect();
+            const gutter = 12;
+            const width = Math.min(340, window.innerWidth - (gutter * 2));
+            const height = Math.min(popover.scrollHeight, window.innerHeight - (gutter * 2));
+            const left = Math.min(Math.max(gutter, triggerRect.left), window.innerWidth - width - gutter);
+            const below = triggerRect.bottom + 8;
+            const above = triggerRect.top - height - 8;
+            const top = below + height <= window.innerHeight - gutter || above < gutter ? below : above;
+            popover.style.width = `${width}px`;
+            popover.style.left = `${left}px`;
+            popover.style.top = `${Math.max(gutter, top)}px`;
+        };
+        const openApprovalPopover = () => {
+            if (!isApprovalRange) return;
+            document.body.appendChild(popover);
+            popover.classList.add('is-portal');
+        };
+        const restoreApprovalPopover = () => {
+            if (!isApprovalRange || !popoverMarker?.parentNode) return;
+            popoverMarker.parentNode.insertBefore(popover, popoverMarker.nextSibling);
+            popover.classList.remove('is-portal');
+            popover.removeAttribute('style');
+        };
+        const close = () => {
+            popover.hidden = true;
+            toggle.setAttribute('aria-expanded', 'false');
+            choosingEnd = false;
+            paint();
+            restoreApprovalPopover();
+        };
         root.closest('form')?.addEventListener('submit', close);
-        toggle.addEventListener('click', () => { popover.hidden = !popover.hidden; toggle.setAttribute('aria-expanded', String(!popover.hidden)); if (!popover.hidden) render(); });
+        toggle.addEventListener('click', () => {
+            const opening = popover.hidden;
+            if (opening) openApprovalPopover();
+            popover.hidden = !opening;
+            toggle.setAttribute('aria-expanded', String(opening));
+            if (opening) {
+                render();
+                placeApprovalPopover();
+            } else close();
+        });
         root.querySelector('[data-range-prev]').addEventListener('click', () => { visible = new Date(visible.getFullYear(), visible.getMonth() - 1, 1, 12); render(); });
         root.querySelector('[data-range-next]').addEventListener('click', () => { visible = new Date(visible.getFullYear(), visible.getMonth() + 1, 1, 12); render(); });
         root.querySelector('[data-range-close]').addEventListener('click', close);
-        document.addEventListener('pointerdown', (event) => { if (!root.contains(event.target)) close(); });
+        document.addEventListener('pointerdown', (event) => { if (!root.contains(event.target) && !popover.contains(event.target)) close(); });
         document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !popover.hidden) { close(); toggle.focus(); } });
+        window.addEventListener('resize', placeApprovalPopover);
+        window.addEventListener('scroll', placeApprovalPopover, true);
         updateSummary();
     });
 })();
