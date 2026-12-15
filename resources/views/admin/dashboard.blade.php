@@ -470,12 +470,7 @@
                         @endforeach
                     </select>
                 </label>
-                <label>Dari tanggal
-                    <input type="date" name="approval_from" value="{{ $approvalFrom ?? '' }}">
-                </label>
-                <label>Sampai tanggal
-                    <input type="date" name="approval_to" value="{{ $approvalTo ?? '' }}">
-                </label>
+                <x-date-range :from="$approvalFrom ?? ''" :to="$approvalTo ?? ''" from-name="approval_from" to-name="approval_to" :clearable="true" />
             </div>
             <input type="hidden" name="approval_status" value="{{ $approvalStatus ?? 'PENDING' }}">
             <div class="approval-filter-footer">
@@ -615,6 +610,9 @@
     </div>
 </dialog>
 
+@if(($activeAdminTab ?? 'summary') === 'approvals')
+<script src="{{ asset('date-range.js') }}?v={{ filemtime(public_path('date-range.js')) }}"></script>
+@endif
 <script>
 (() => {
     const employeeFilterForm = document.querySelector('.employee-directory-filters');

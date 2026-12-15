@@ -1,9 +1,9 @@
-@props(['from' => '', 'to' => '', 'label' => 'Tanggal', 'clearable' => false, 'completeMessage' => 'Rentang dipilih · klik Terapkan untuk memfilter'])
+@props(['from' => '', 'to' => '', 'label' => 'Tanggal', 'fromName' => 'from', 'toName' => 'to', 'clearable' => false, 'completeMessage' => 'Rentang dipilih · klik Terapkan untuk memfilter'])
 
 <div class="report-range" data-report-range data-today="{{ now(config('attendance.timezone'))->toDateString() }}" data-complete-message="{{ $completeMessage }}">
     <span class="report-range-label">{{ $label }}</span>
-    <input type="hidden" name="from" value="{{ $from }}" data-range-from>
-    <input type="hidden" name="to" value="{{ $to }}" data-range-to>
+    <input type="hidden" name="{{ $fromName }}" value="{{ $from }}" data-range-from>
+    <input type="hidden" name="{{ $toName }}" value="{{ $to }}" data-range-to>
     <button class="report-range-trigger" type="button" data-range-toggle aria-expanded="false" aria-haspopup="dialog" aria-label="Pilih rentang tanggal">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></svg>
         <span data-range-summary>{{ $from && $to ? implode('/', array_reverse(explode('-', $from))).' – '.implode('/', array_reverse(explode('-', $to))) : 'Semua tanggal' }}</span>

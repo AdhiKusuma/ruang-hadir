@@ -3136,7 +3136,7 @@ summary { cursor: pointer; font-weight: 700; }
 }
 .approval-filter-grid {
     display: grid;
-    grid-template-columns: minmax(280px, 1.6fr) repeat(4, minmax(130px, 1fr));
+    grid-template-columns: minmax(220px, 1.4fr) minmax(150px, 1fr) minmax(150px, 1fr) minmax(240px, 1.3fr);
     gap: 12px;
     align-items: end;
 }
@@ -3148,6 +3148,8 @@ summary { cursor: pointer; font-weight: 700; }
     font-size: 12px;
     font-weight: 500;
 }
+.approval-filter-grid .report-range { min-width: 0; }
+.approval-filter-grid .report-range-trigger { width: 100%; min-height: 42px; }
 .approval-filter-grid input,
 .approval-filter-grid select {
     width: 100%;
@@ -5684,6 +5686,8 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
 @media (max-width: 480px) {
     .approval-filter-grid { grid-template-columns: minmax(0, 1fr); }
     .approval-filter-search { grid-column: auto; }
+    .approval-filter-grid .report-range-popover { position: fixed; top: 50%; left: 16px; width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; transform: translateY(-50%); }
+    .approval-filter-grid .report-range-footer { flex-wrap: wrap; }
     .approval-status-tabs { width: 100%; }
     .approval-status-tabs a { flex: 1 0 auto; }
     .approval-request-copy small { white-space: normal; }

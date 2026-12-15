@@ -759,6 +759,11 @@ class AdminController extends Controller
 
     public function attendance(Request $request): View
     {
+        $limit = (string) config('attendance.report_memory_limit', '512M');
+        $currentLimit = ini_parse_quantity(ini_get('memory_limit'));
+        if ($currentLimit > 0 && $currentLimit < ini_parse_quantity($limit)) {
+            ini_set('memory_limit', $limit);
+        }
         $filters = $this->attendanceReportFilters($request);
         $rows = $this->reports->attendanceReportRows($filters['from'], $filters['to']);
         $search = mb_strtolower($filters['search']);
