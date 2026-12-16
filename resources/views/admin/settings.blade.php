@@ -68,7 +68,7 @@
         <div class="admin-settings-attendance-content">
         <p class="admin-card-description">Pengaturan ini dipakai saat pegawai melakukan absensi berikutnya. Jam masuk dan pulang diatur di <a href="{{ route('admin.schedules') }}">Jadwal kerja</a>.</p>
         <div class="admin-settings-rules">
-            @foreach(['geofence_enabled' => ['Aktifkan radius kantor', 'Pegawai hanya dapat absen sesuai titik dan radius kantor.'], 'face_recognition_enabled' => ['Aktifkan verifikasi wajah', 'Saat nonaktif, kamera tidak diperlukan. Data wajah yang terdaftar tetap tersimpan.']] as $key => $rule)
+            @foreach(['geofence_enabled' => ['Aktifkan radius kantor', 'Pegawai hanya dapat absen sesuai titik dan radius kantor.'], 'face_recognition_enabled' => ['Aktifkan verifikasi wajah', 'Saat nonaktif, kamera tidak diperlukan. Data wajah yang terdaftar tetap tersimpan.'], 'attendance_confirmation_enabled' => ['Konfirmasi sebelum absen', 'Saat nonaktif, absensi langsung dikirim setelah pemeriksaan lokasi dan wajah selesai. Lokasi bermasalah tetap ditampilkan untuk diperbaiki.']] as $key => $rule)
                 <fieldset class="admin-settings-rule">
                     <legend>{{ $rule[0] }}</legend>
                     <div class="admin-settings-rule-body">

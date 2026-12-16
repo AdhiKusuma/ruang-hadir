@@ -115,6 +115,7 @@ class EmployeeController extends Controller
             'faceEnrolled' => $request->user()->isAdmin() || ! $this->faces->enabled() || $this->faces->isEnrolled($request->user()),
             'faceRequired' => ! $request->user()->isAdmin() && $this->faces->enabled(),
             'faceMatchThreshold' => $this->faces->threshold(),
+            'attendanceConfirmationEnabled' => \App\Models\Setting::get('attendance_confirmation_enabled', 'true') !== 'false',
             'officeName' => $assignedOffice?->office_name ?: ($request->user()->branch ?: 'Kantor belum dipetakan'),
             'history' => Attendance::query()
                 ->visibleTo($request->user())

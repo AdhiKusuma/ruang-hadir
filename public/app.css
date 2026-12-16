@@ -5793,6 +5793,35 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
     .admin-import-result-grid > div:nth-child(odd) { padding-left: 0; }
 }
 
+/* Keep attendance actions visible even on short screens. */
+.employee-screen dialog.attendance-confirm-sheet { width: min(540px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: hidden; border-radius: 20px; }
+.employee-screen .sheet .attendance-confirm-form { max-height: calc(100dvh - 24px); padding: 0; gap: 0; overflow: hidden; }
+.employee-screen .attendance-confirm-form > .sh { flex: 0 0 auto; gap: 12px; padding: 18px 20px 12px; }
+.employee-screen .attendance-confirm-form .eyebrow { font-size: 10px; }
+.employee-screen .attendance-confirm-form h2 { margin-top: 4px; font-size: 20px; }
+.employee-screen .attendance-confirm-body { display: grid; flex: 1 1 auto; min-height: 0; gap: 10px; padding: 0 20px 12px; overflow-y: auto; overscroll-behavior: contain; }
+.employee-screen .attendance-confirm-form .attendance-location-status { min-height: 0; padding: 10px 12px; font-size: 12px; line-height: 1.5; }
+.employee-screen .attendance-confirm-form .attendance-map { height: clamp(100px, 23dvh, 180px); }
+.employee-screen .attendance-confirm-form .attendance-map-static-base { height: calc(100% - 32px); inset: 0 0 32px; }
+.employee-screen .attendance-confirm-form .attendance-map-offline { bottom: 32px; }
+.employee-screen .attendance-confirm-form .attendance-map-legend { height: 32px; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 6px 10px; font-size: 10px; }
+.employee-screen .attendance-confirm-form .attendance-location-grid { gap: 0; border: 1px solid var(--line-soft); border-radius: 12px; overflow: hidden; }
+.employee-screen .attendance-confirm-form .attendance-location-grid > div { min-height: 0; padding: 9px 12px; border: 0; border-radius: 0; background: var(--surface); }
+.employee-screen .attendance-confirm-form .attendance-location-grid .attendance-office-summary { grid-column: 1 / -1; border-bottom: 1px solid var(--line-soft); }
+.employee-screen .attendance-confirm-form .attendance-location-grid span { font-size: 11px; }
+.employee-screen .attendance-confirm-form .attendance-location-grid b { margin-top: 3px; font-size: 13px; }
+.employee-screen .attendance-gps-details { color: var(--muted); font-size: 11px; line-height: 1.6; }
+.employee-screen .attendance-gps-details summary { width: fit-content; padding: 4px 0; cursor: pointer; }
+.employee-screen .attendance-gps-details b, .employee-screen .attendance-gps-details > span { display: block; overflow-wrap: anywhere; font-weight: 400; }
+.employee-screen .attendance-confirm-form .attendance-confirm-actions { flex: 0 0 auto; gap: 10px; padding: 12px 20px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line-soft); background: var(--surface); }
+.employee-screen .attendance-confirm-actions .primary,
+.employee-screen .attendance-confirm-actions .attendance-cancel { min-height: 44px; height: auto; margin: 0; padding: 11px 8px; border-radius: 11px; font-size: 14px; line-height: 1.4; }
+@media (max-height: 600px) {
+    .employee-screen .attendance-confirm-form > .sh { padding-block: 12px 8px; }
+    .employee-screen .attendance-confirm-body { gap: 8px; }
+    .employee-screen .attendance-confirm-form .attendance-map { height: clamp(80px, 19dvh, 120px); }
+}
+
 /* Application settings */
 .admin-settings-form { grid-template-columns: minmax(0, 1fr); gap: 20px; max-width: 1180px; margin-inline: auto; }
 .admin-settings-form .admin-management-card { display: grid; grid-template-columns: minmax(200px, .7fr) minmax(0, 1.7fr); align-items: start; gap: 36px; min-width: 0; padding: 28px; border: 1px solid var(--line); border-radius: 16px; box-shadow: none; }

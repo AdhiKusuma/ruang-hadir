@@ -289,7 +289,7 @@
                 <div><span class="eyebrow">KONFIRMASI ABSENSI</span><h2 id="attendance-confirm-title">Periksa posisi Anda</h2></div>
                 <button class="icon-btn" type="button" data-cancel-attendance-confirm aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </div>
-            <p class="muted">Pastikan posisi Anda sesuai dengan kantor yang terdaftar sebelum absensi dikirim.</p>
+            <div class="attendance-confirm-body">
             <div class="attendance-location-status" id="attendance-location-status" role="status" aria-live="polite"><i></i><span id="attendance-location-status-label">Memeriksa posisi…</span></div>
             <div class="attendance-map-shell">
                 <img class="attendance-map-static-base" id="attendance-map-static-base" alt="" aria-hidden="true" hidden>
@@ -298,10 +298,14 @@
                 <div class="attendance-map-legend"><span><i class="is-user"></i>Posisi Anda</span><span><i class="is-office"></i>Kantor</span><span><i class="is-radius"></i>Radius kantor</span></div>
             </div>
             <div class="attendance-location-grid">
-                <div><span>Posisi absensi</span><b id="attendance-position-value">—</b><span id="attendance-accuracy-value">Akurasi GPS —</span></div>
-                <div><span>Kantor</span><b id="attendance-office-value">—</b></div>
+                <div class="attendance-office-summary"><span>Kantor</span><b id="attendance-office-value">—</b></div>
                 <div><span>Jarak dari kantor</span><b id="attendance-distance-value">—</b></div>
                 <div><span>Radius kantor</span><b id="attendance-radius-value">—</b></div>
+            </div>
+            <details class="attendance-gps-details">
+                <summary>Detail koordinat &amp; akurasi GPS</summary>
+                <b id="attendance-position-value">—</b><span id="attendance-accuracy-value">Akurasi GPS —</span>
+            </details>
             </div>
             <div class="attendance-confirm-actions">
                 <button class="attendance-cancel" type="button" data-cancel-attendance-confirm>Batal</button>
@@ -400,6 +404,7 @@
     let toastTimer;
     let faceEnrolled = @json($faceEnrolled);
     const faceRequired = @json($faceRequired);
+    const attendanceConfirmationEnabled = @json($attendanceConfirmationEnabled ?? true);
     let faceMode = 'enroll';
     let faceStream = null;
     let cameraAttempt = 0;
@@ -693,6 +698,13 @@
         setTimeout(fitAttendanceMap, 800);
     };
     const renderAttendanceConfirmation = () => {
+        if (!attendanceConfirmationEnabled
+            && ['within', 'disabled'].includes(pendingLocationStatus?.status)
+            && (!faceRequired || Boolean(pendingFaceCapture))) {
+            attendanceConfirmSheet?.close();
+            confirmAttendance();
+            return;
+        }
         if (!attendanceConfirmSheet || typeof attendanceConfirmSheet.showModal !== 'function') throw new Error('Konfirmasi absensi tidak dapat dibuka. Muat ulang halaman, lalu coba lagi.');
         const position = pendingAttendancePosition;
         const status = pendingLocationStatus || {};

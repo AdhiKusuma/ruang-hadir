@@ -458,6 +458,7 @@ class AdminController extends Controller
         return view('admin.management', [
             'module' => 'settings',
             'settings' => [
+                'attendance_confirmation_enabled' => Setting::get('attendance_confirmation_enabled', 'true') !== 'false',
                 'geofence_enabled' => $this->attendance->geofenceEnabled(),
                 'face_recognition_enabled' => Setting::get('face_recognition_enabled', 'true') !== 'false',
                 'face_match_threshold' => (float) (Setting::get('face_match_threshold') ?: config('attendance.face_match_threshold')),
@@ -514,6 +515,7 @@ class AdminController extends Controller
             'face_match_threshold' => ['required', 'numeric', 'min:50', 'max:100'],
             'token_days' => ['required', 'integer', 'between:1,3650'],
             'login_confirmation_enabled' => ['nullable', 'boolean'],
+            'attendance_confirmation_enabled' => ['nullable', 'boolean'],
             'support_contacts' => ['nullable', 'array', 'list', 'max:10'],
             'support_contacts.*' => ['required', 'array:name,phone'],
             'support_contacts.*.name' => ['required', 'string', 'max:80'],
@@ -524,6 +526,9 @@ class AdminController extends Controller
             'support_contacts.*.phone.distinct' => 'Nomor WhatsApp sudah digunakan di daftar ini.',
         ]);
         DB::transaction(function () use ($request, $validated): void {
+            if ($request->has('attendance_confirmation_enabled')) {
+                Setting::updateOrCreate(['key' => 'attendance_confirmation_enabled'], ['value' => $request->boolean('attendance_confirmation_enabled') ? 'true' : 'false']);
+            }
             if ($request->has('login_confirmation_enabled')) {
                 Setting::updateOrCreate(['key' => 'login_confirmation_enabled'], ['value' => $request->boolean('login_confirmation_enabled') ? 'true' : 'false']);
             }
