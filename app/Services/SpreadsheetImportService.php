@@ -786,6 +786,11 @@ class SpreadsheetImportService
 
     private function validateOfficeReference(array $data): void
     {
+        $officeId = $data['office_id'] ?? null;
+        if ($this->hasValue($officeId)) {
+            $this->integerValue($officeId, 'ID kantor', 1, PHP_INT_MAX, true);
+        }
+
         $officeCode = trim((string) ($data['office_code'] ?? ''));
         $officeByCode = $officeCode !== ''
             ? Office::query()->where('office_code', $officeCode)->first()
@@ -798,29 +803,26 @@ class SpreadsheetImportService
         if ($officeByCode && $officeName !== '' && $officeByCode->office_name !== $officeName) {
             throw new \RuntimeException('Kode kantor dan Nama kantor merujuk ke kantor yang berbeda.');
         }
-
-        $officeId = $data['office_id'] ?? null;
-        if ($this->hasValue($officeId)) {
-            $this->integerValue($officeId, 'ID kantor', 1, PHP_INT_MAX, true);
-            $office = Office::query()->find((int) $officeId);
-            if (! $office && ! $officeByCode && $officeName === '') {
-                throw new \RuntimeException('ID kantor tidak ditemukan di tabel offices.');
-            }
-
-            // Numeric office IDs are local foreign keys and can differ between
-            // source and target databases. A stable office_code takes
-            // precedence when present. Keep the old strict check for legacy
-            // files that only contain office_id + office_name.
-            if (! $officeByCode && $officeName !== '' && ! $office) {
-                $office = Office::query()->where('office_name', $officeName)->first();
-            }
-            if (! $officeByCode && $officeName !== '' && $office && $office->office_name !== $officeName) {
-                throw new \RuntimeException('ID kantor dan Nama kantor merujuk ke kantor yang berbeda.');
-            }
+        if ($officeByCode) {
+            return;
         }
 
-        if ($officeName !== '' && ! $officeByCode && ! Office::query()->where('office_name', $officeName)->exists()) {
-            throw new \RuntimeException('Nama kantor tidak ditemukan di tabel offices: '.$officeName.'.');
+        if ($officeName !== '') {
+            // An exported numeric ID belongs to the source database. Resolve
+            // legacy offices without a code by their name in the target DB.
+            $matches = Office::query()->where('office_name', $officeName)->limit(2)->get();
+            if ($matches->isEmpty()) {
+                throw new \RuntimeException('Nama kantor tidak ditemukan di tabel offices: '.$officeName.'.');
+            }
+            if ($matches->count() > 1) {
+                throw new \RuntimeException('Nama kantor tidak unik: '.$officeName.'. Isi Kode kantor agar impor tepat.');
+            }
+
+            return;
+        }
+
+        if ($this->hasValue($officeId) && ! Office::query()->whereKey((int) $officeId)->exists()) {
+            throw new \RuntimeException('ID kantor tidak ditemukan di tabel offices.');
         }
     }
 
@@ -1103,17 +1105,17 @@ class SpreadsheetImportService
             return Office::query()->where('office_code', $officeCode)->first();
         }
 
-        $officeId = $data['office_id'] ?? null;
-        if ($this->hasValue($officeId)) {
-            $office = Office::query()->find((int) $officeId);
-            if ($office) {
-                return $office;
-            }
+        $officeName = trim((string) ($data['office_name'] ?? ''));
+        if ($officeName !== '') {
+            return Office::query()->where('office_name', $officeName)->first();
         }
 
-        $officeName = trim((string) ($data['office_name'] ?? ''));
+        $officeId = $data['office_id'] ?? null;
+        if ($this->hasValue($officeId)) {
+            return Office::query()->find((int) $officeId);
+        }
 
-        return $officeName !== '' ? Office::query()->where('office_name', $officeName)->first() : null;
+        return null;
     }
 
     private function importAttendanceRequest(array &$data): string

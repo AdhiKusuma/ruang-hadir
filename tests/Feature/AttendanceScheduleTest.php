@@ -1211,6 +1211,51 @@ class AttendanceScheduleTest extends TestCase
         ]);
     }
 
+    public function test_attendance_import_resolves_legacy_office_by_name_when_source_id_differs(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $otherOffice = Office::create(['office_name' => 'Kantor Pusat', 'active' => true]);
+        $legacyOffice = Office::create(['office_name' => 'Kantor Cabang Utama', 'active' => true]);
+        $csv = implode("\n", [
+            'attendance_date;logged_at;employee_id;employee_name;action;office_id;office_name',
+            '2026-12-16;2026-12-16 07:40:00;EMP-LEGACY-OFFICE;Pegawai Lama;CHECK_IN;'.$otherOffice->id.';Kantor Cabang Utama',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance',
+                'file' => UploadedFile::fake()->createWithContent('attendance-legacy-office.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', fn ($batch): bool => $batch->rows_inserted === 1 && $batch->error_count === 0);
+
+        $this->assertDatabaseHas('attendances', [
+            'employee_id' => 'EMP-LEGACY-OFFICE',
+            'office_id' => $legacyOffice->id,
+        ]);
+    }
+
+    public function test_attendance_import_rejects_ambiguous_legacy_office_name(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        Office::create(['office_name' => 'KanKas Karanganyar', 'active' => true]);
+        Office::create(['office_name' => 'KanKas Karanganyar', 'active' => true]);
+        $csv = implode("\n", [
+            'attendance_date;logged_at;employee_id;employee_name;action;office_name',
+            '2026-12-16;2026-12-16 07:40:00;EMP-AMBIGUOUS-OFFICE;Pegawai;CHECK_IN;KanKas Karanganyar',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance',
+                'file' => UploadedFile::fake()->createWithContent('attendance-ambiguous-office.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', fn ($batch): bool => $batch->rows_inserted === 0 && $batch->error_count === 1);
+
+        $this->assertDatabaseMissing('attendances', ['employee_id' => 'EMP-AMBIGUOUS-OFFICE']);
+    }
+
     public function test_attendance_xlsx_import_processes_rows_in_chunks(): void
     {
         $admin = User::factory()->create([
