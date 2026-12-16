@@ -5,7 +5,7 @@
     $copy = [
         'audit-logs' => ['Audit Logs', 'Telusuri aktivitas dan perubahan yang dilakukan dari dashboard admin.'],
         'users' => ['Manajemen Pengguna', 'Kelola akun admin dan pegawai yang dapat mengakses aplikasi.'],
-        'settings' => ['Pengaturan', 'Kelola radius, jam kerja default, dan ambang verifikasi wajah.'],
+        'settings' => ['Pengaturan', 'Kelola radius, verifikasi wajah, masa sesi, dan kontak bantuan.'],
         'schedules' => ['Jadwal kerja', 'Atur jam kerja mingguan dan kalender hari libur.'],
         'leave-types' => ['Master pengajuan cuti', 'Kelola jenis cuti yang tersedia untuk pegawai.'],
         'documents' => ['Dokumen & pengumuman', 'Bagikan informasi internal dan berkas kepada pegawai.'],

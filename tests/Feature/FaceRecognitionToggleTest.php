@@ -28,13 +28,8 @@ class FaceRecognitionToggleTest extends TestCase
         ]);
         $settings = [
             'geofence_enabled' => '1',
-            'default_clock_in' => '07:45',
-            'default_clock_out' => '16:00',
             'face_match_threshold' => '50',
             'token_days' => '60',
-            'theme_colors' => ['#202022'],
-            'sidebar_colors' => ['#FFFFFF'],
-            'login_colors' => ['#F5F5F7'],
             'support_contacts' => [],
         ];
 

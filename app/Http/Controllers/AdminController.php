@@ -450,10 +450,8 @@ class AdminController extends Controller
     public function settings(): View
     {
         $applicationSettings = [
+            'login_confirmation_enabled' => Setting::get('login_confirmation_enabled', 'true') !== 'false',
             'token_days' => (int) (Setting::get('token_days') ?: 60),
-            'theme_colors' => $this->jsonSetting('theme_colors', ['#202022']),
-            'sidebar_colors' => $this->jsonSetting('sidebar_colors', ['#FFFFFF']),
-            'login_colors' => $this->jsonSetting('login_colors', ['#F5F5F7', '#FFFFFF', '#EEF4F7']),
             'support_contacts' => $this->jsonSetting('support_contacts', []),
         ];
 
@@ -462,8 +460,6 @@ class AdminController extends Controller
             'settings' => [
                 'geofence_enabled' => $this->attendance->geofenceEnabled(),
                 'face_recognition_enabled' => Setting::get('face_recognition_enabled', 'true') !== 'false',
-                'default_clock_in' => Setting::get('default_clock_in') ?: config('attendance.default_clock_in'),
-                'default_clock_out' => Setting::get('default_clock_out') ?: config('attendance.default_clock_out'),
                 'face_match_threshold' => (float) (Setting::get('face_match_threshold') ?: config('attendance.face_match_threshold')),
             ],
             'applicationSettings' => $applicationSettings,
@@ -515,16 +511,9 @@ class AdminController extends Controller
         $validated = $request->validate([
             'geofence_enabled' => ['nullable', 'boolean'],
             'face_recognition_enabled' => ['nullable', 'boolean'],
-            'default_clock_in' => ['required', 'date_format:H:i'],
-            'default_clock_out' => ['required', 'date_format:H:i'],
             'face_match_threshold' => ['required', 'numeric', 'min:50', 'max:100'],
             'token_days' => ['required', 'integer', 'between:1,3650'],
-            'theme_colors' => ['required', 'array', 'list', 'min:1', 'max:3'],
-            'theme_colors.*' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
-            'sidebar_colors' => ['required', 'array', 'list', 'min:1', 'max:3'],
-            'sidebar_colors.*' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
-            'login_colors' => ['required', 'array', 'list', 'min:1', 'max:3'],
-            'login_colors.*' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'login_confirmation_enabled' => ['nullable', 'boolean'],
             'support_contacts' => ['nullable', 'array', 'list', 'max:10'],
             'support_contacts.*' => ['required', 'array:name,phone'],
             'support_contacts.*.name' => ['required', 'string', 'max:80'],
@@ -534,35 +523,16 @@ class AdminController extends Controller
             'support_contacts.*.phone.regex' => 'Masukkan nomor WhatsApp yang valid, misalnya 0812… atau +62812…',
             'support_contacts.*.phone.distinct' => 'Nomor WhatsApp sudah digunakan di daftar ini.',
         ]);
-        $previousClockIn = Setting::get('default_clock_in') ?: config('attendance.default_clock_in');
-        $previousClockOut = Setting::get('default_clock_out') ?: config('attendance.default_clock_out');
-
-        DB::transaction(function () use ($request, $validated, $previousClockIn, $previousClockOut): void {
+        DB::transaction(function () use ($request, $validated): void {
+            if ($request->has('login_confirmation_enabled')) {
+                Setting::updateOrCreate(['key' => 'login_confirmation_enabled'], ['value' => $request->boolean('login_confirmation_enabled') ? 'true' : 'false']);
+            }
             Setting::updateOrCreate(['key' => 'geofence_enabled'], ['value' => $request->boolean('geofence_enabled') ? 'true' : 'false']);
             Setting::updateOrCreate(['key' => 'face_recognition_enabled'], ['value' => $request->boolean('face_recognition_enabled') ? 'true' : 'false']);
-            Setting::updateOrCreate(['key' => 'default_clock_in'], ['value' => $validated['default_clock_in']]);
-            Setting::updateOrCreate(['key' => 'default_clock_out'], ['value' => $validated['default_clock_out']]);
             Setting::updateOrCreate(['key' => 'face_match_threshold'], ['value' => (string) $validated['face_match_threshold']]);
             Setting::updateOrCreate(['key' => 'token_days'], ['value' => (string) $validated['token_days']]);
-            foreach (['theme_colors', 'sidebar_colors', 'login_colors', 'support_contacts'] as $key) {
-                Setting::updateOrCreate(['key' => $key], ['value' => json_encode($validated[$key] ?? [], JSON_THROW_ON_ERROR)]);
-            }
-
-            // Keep the settings fields functional without overwriting custom
-            // per-day hours such as Saturday's shorter schedule. Only rows
-            // that still followed the previous defaults are updated.
-            WorkSchedule::query()
-                ->where('clock_in', $previousClockIn)
-                ->where('clock_out', $previousClockOut)
-                ->update([
-                    'clock_in' => $validated['default_clock_in'],
-                    'clock_out' => $validated['default_clock_out'],
-                ]);
+            Setting::updateOrCreate(['key' => 'support_contacts'], ['value' => json_encode($validated['support_contacts'] ?? [], JSON_THROW_ON_ERROR)]);
         });
-
-        foreach (range(1, 7) as $weekday) {
-            Cache::forget('attendance:schedule:'.$weekday);
-        }
 
         return back()->with('success', 'Pengaturan aplikasi berhasil disimpan.');
     }

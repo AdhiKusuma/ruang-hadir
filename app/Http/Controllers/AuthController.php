@@ -68,6 +68,10 @@ class AuthController extends Controller
         $greeting = $hour < 11 ? 'Selamat pagi.' : ($hour < 15 ? 'Selamat siang.' : ($hour < 18 ? 'Selamat sore.' : 'Selamat malam.'));
         $twoFactorPending = Auth::user()->isAdmin() && request()->session()->get('admin_2fa_pending') === true;
 
+        if (! $twoFactorPending && Setting::get('login_confirmation_enabled', 'true') === 'false') {
+            return redirect()->route(Auth::user()->isAdmin() ? 'admin.dashboard' : 'employee.dashboard');
+        }
+
         return view('auth.confirmation', [
             'greeting' => $greeting,
             'sessionTime' => $now->format('H.i'),
@@ -100,7 +104,7 @@ class AuthController extends Controller
         $request->session()->forget(['admin_2fa_pending', 'admin_2fa_code']);
         $request->session()->regenerate();
 
-        return redirect()->route('login.confirmation');
+        return redirect()->route($this->postLoginRoute($request));
     }
 
     public function resendConfirmationCode(Request $request): RedirectResponse
@@ -174,7 +178,7 @@ class AuthController extends Controller
         $request->session()->put('login_started_at', now()->timestamp);
         $this->beginAdminTwoFactor($request);
 
-        return redirect()->route('login.confirmation');
+        return redirect()->route($this->postLoginRoute($request));
     }
 
     public function passkeyLoginOptions(Request $request, PasskeyService $passkeys): JsonResponse
@@ -201,7 +205,7 @@ class AuthController extends Controller
 
         return response()->json([
             'success' => true,
-            'redirect' => route('login.confirmation'),
+            'redirect' => route($this->postLoginRoute($request)),
         ]);
     }
 
@@ -261,6 +265,16 @@ class AuthController extends Controller
             ->where('active', true)
             ->whereRaw('LOWER(employee_id) = ?', [mb_strtolower($employeeId, 'UTF-8')])
             ->first($columns);
+    }
+
+    private function postLoginRoute(Request $request): string
+    {
+        if ($request->session()->get('admin_2fa_pending') === true
+            || Setting::get('login_confirmation_enabled', 'true') !== 'false') {
+            return 'login.confirmation';
+        }
+
+        return Auth::user()->isAdmin() ? 'admin.dashboard' : 'employee.dashboard';
     }
 
     private function beginAdminTwoFactor(Request $request): void

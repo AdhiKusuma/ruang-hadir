@@ -68,18 +68,20 @@
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span>Wajah <b id="face-registration-label">{{ !$faceRequired ? 'tidak diperlukan' : ($faceEnrolled ? 'terdaftar' : 'belum terdaftar') }}</b></span></div>
                         </div>
                     </div>
-                    <div class="hold-zone">
-                        @if($canCheckIn && $canCheckOut)
-                            <div class="hold-actions" role="group" aria-label="Pilih jenis absensi">
-                                <button type="button" class="hold-action is-selected" data-hold-action="CHECK_IN" aria-pressed="true">Masuk</button>
-                                <button type="button" class="hold-action" data-hold-action="CHECK_OUT" aria-pressed="false">Pulang</button>
-                            </div>
-                        @endif
-                        <button class="hold {{ $phase }}" id="hold" type="button" aria-label="Tekan dan tahan untuk mencatat absensi" aria-disabled="{{ $phase === 'done' ? 'true' : 'false' }}" {{ $phase === 'done' ? 'disabled' : '' }}>
-                            <svg class="ring" viewBox="0 0 176 176" aria-hidden="true"><circle class="t" cx="88" cy="88" r="82" fill="none" stroke-width="6"/><circle class="p" id="hold-progress" cx="88" cy="88" r="82" fill="none" stroke-width="6" stroke-dasharray="515.2" stroke-dashoffset="515.2"/></svg>
-                            <span class="face" id="hold-face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 3v5M17 3v5M4 10h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></svg><span id="hold-label">{{ $phase === 'done' ? 'Selesai' : ($phase === 'out' ? 'Tahan untuk pulang' : 'Tahan untuk masuk') }}</span></span>
-                        </button>
-                        <p class="hold-hint">Tekan dan tahan 1 detik</p>
+                    <div class="attendance-actions-zone">
+                        <div class="attendance-actions" role="group" aria-label="Catat kehadiran">
+                            @foreach(['CHECK_IN' => 'Masuk', 'CHECK_OUT' => 'Pulang'] as $action => $actionName)
+                                @php
+                                    $actionAvailable = $action === 'CHECK_IN' ? $canCheckIn : $canCheckOut;
+                                @endphp
+                                <button type="button" class="attendance-action {{ $action === 'CHECK_IN' ? 'attendance-action-in' : 'attendance-action-out' }}" data-attendance-action="{{ $action }}" @disabled(!$actionAvailable)>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 4h5v16h-5M3 12h12"/><path d="{{ $action === 'CHECK_IN' ? 'm10 7 5 5-5 5' : 'm8 7-5 5 5 5' }}"/></svg>
+                                    <span>{{ $actionName }}</span>
+                                    <small>{{ $actionAvailable ? ($action === 'CHECK_IN' ? 'Mulai bekerja' : 'Selesai bekerja') : 'Sudah tercatat' }}</small>
+                                </button>
+                            @endforeach
+                        </div>
+                        <p class="attendance-action-status" id="attendance-action-status" role="status">{{ $phase === 'done' ? 'Absensi hari ini sudah lengkap' : 'Ketuk tombol untuk mencatat kehadiran' }}</p>
                     </div>
                 </div>
                 <div class="todayrow"><div><span>Masuk</span><b class="{{ $state['check_in'] ? '' : 'dim' }}">{{ $state['check_in']?->logged_at?->format('H:i') ?: '--.--' }}</b></div><div><span>Pulang</span><b class="{{ $state['check_out'] ? '' : 'dim' }}">{{ $state['check_out']?->logged_at?->format('H:i') ?: '--.--' }}</b></div><div><span>Durasi kerja</span><b class="{{ $state['check_in'] && $state['check_out'] ? '' : 'dim' }}">{{ $durationLabel }}</b></div></div>
@@ -364,12 +366,11 @@
     }));
     editForm?.elements.correction_action.addEventListener('change', syncEditTimes);
     document.querySelector('[data-close-edit-request]')?.addEventListener('click', () => editSheet.close());
-    const hold = document.querySelector('#hold');
+    let hold = null;
     const geofenceChip = document.querySelector('#geofence-chip');
-    const progress = document.querySelector('#hold-progress');
-    const label = document.querySelector('#hold-label');
+    const label = document.querySelector('#attendance-action-status');
     const toast = document.querySelector('#toast');
-    const actionButtons = [...document.querySelectorAll('[data-hold-action]')];
+    const actionButtons = [...document.querySelectorAll('[data-attendance-action]')];
     const available = { CHECK_IN: @json($canCheckIn), CHECK_OUT: @json($canCheckOut) };
     const faceSheet = document.querySelector('#face-sheet');
     const faceVideo = document.querySelector('#face-video');
@@ -394,14 +395,8 @@
     const attendanceMapElement = document.querySelector('#attendance-map');
     const attendanceMapStaticBase = document.querySelector('#attendance-map-static-base');
     const attendanceMapOffline = document.querySelector('#attendance-map-offline');
-    const circumference = 2 * Math.PI * 82;
-    const holdDuration = 1000;
     let selectedAction = @json($defaultAction ?? 'CHECK_IN');
-    let pressing = false;
     let submitted = false;
-    let pointerId = null;
-    let startedAt = 0;
-    let animationFrame = 0;
     let toastTimer;
     let faceEnrolled = @json($faceEnrolled);
     const faceRequired = @json($faceRequired);
@@ -887,27 +882,16 @@
                 renderGeofence('unmapped', 'Status lokasi belum tersedia');
         }
     };
-    const renderHold = (value) => { if (progress) progress.style.strokeDashoffset = String(circumference * (1 - value)); };
-    const actionLabel = (action) => action === 'CHECK_OUT' ? 'Tahan untuk pulang' : 'Tahan untuk masuk';
+    const actionLabel = () => 'Ketuk tombol untuk mencatat kehadiran';
     const setAction = (action) => {
-        if (!available[action] || pressing || submitted) return;
+        if (!available[action] || submitted) return;
         selectedAction = action;
-        hold?.classList.toggle('out', action === 'CHECK_OUT');
-        hold?.classList.toggle('in', action === 'CHECK_IN');
+        hold = actionButtons.find((button) => button.dataset.attendanceAction === action);
         if (label) label.textContent = actionLabel(action);
-        actionButtons.forEach((button) => {
-            const active = button.dataset.holdAction === action;
-            button.classList.toggle('is-selected', active);
-            button.setAttribute('aria-pressed', String(active));
-        });
     };
     const resetHold = () => {
         if (submitted) return;
-        cancelAnimationFrame(animationFrame);
-        pressing = false;
-        pointerId = null;
-        hold?.classList.remove('pressing');
-        renderHold(0);
+        actionButtons.forEach((button) => { button.disabled = !available[button.dataset.attendanceAction]; });
     };
     const failHold = (message) => {
         submitted = false;
@@ -925,12 +909,9 @@
             return;
         }
         submitted = true;
-        pressing = false;
-        cancelAnimationFrame(animationFrame);
-        hold.classList.remove('pressing');
         hold.classList.add('checking');
         hold.setAttribute('aria-busy', 'true');
-        hold.disabled = true;
+        actionButtons.forEach((button) => { button.disabled = true; });
         if (label) label.textContent = 'Memeriksa lokasi…';
         try {
             const position = await getAttendancePosition();
@@ -954,36 +935,6 @@
             failHold(error.message || 'Status lokasi belum tersedia.');
         }
     };
-    const animateHold = (now) => {
-        if (!pressing) return;
-        const value = Math.min((now - startedAt) / holdDuration, 1);
-        renderHold(value);
-        if (value >= 1) completeHold();
-        else animationFrame = requestAnimationFrame(animateHold);
-    };
-    const startHold = (event) => {
-        if (!hold || !available[selectedAction] || submitted || pressing) return;
-        event?.preventDefault();
-        if (event?.pointerId !== undefined) {
-            pointerId = event.pointerId;
-            hold.setPointerCapture?.(event.pointerId);
-        }
-        pressing = true;
-        startedAt = performance.now();
-        hold.classList.add('pressing');
-        renderHold(0);
-        animationFrame = requestAnimationFrame(animateHold);
-    };
-    const endHold = (event) => {
-        if (pointerId !== null && event?.pointerId !== undefined && event.pointerId !== pointerId) return;
-        if (pressing) resetHold();
-    };
-    hold?.addEventListener('pointerdown', startHold);
-    hold?.addEventListener('pointerup', endHold);
-    hold?.addEventListener('pointercancel', endHold);
-    hold?.addEventListener('lostpointercapture', endHold);
-    hold?.addEventListener('keydown', (event) => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) startHold(event); });
-    hold?.addEventListener('keyup', (event) => { if (event.key === 'Enter' || event.key === ' ') endHold(event); });
     faceAction?.addEventListener('click', () => faceMode === 'enroll' && pendingFaceCapture ? enrollFace() : scanFace());
     attendanceConfirmButton?.addEventListener('click', confirmAttendance);
     document.querySelectorAll('[data-cancel-attendance-confirm]').forEach((button) => button.addEventListener('click', () => closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.')));
@@ -1017,9 +968,12 @@
     attendanceConfirmSheet?.addEventListener('cancel', (event) => { event.preventDefault(); closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.'); });
     attendanceConfirmSheet?.addEventListener('click', (event) => { if (event.target === attendanceConfirmSheet) closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.'); });
     checkGeofence();
-    actionButtons.forEach((button) => button.addEventListener('click', () => setAction(button.dataset.holdAction)));
+    actionButtons.forEach((button) => button.addEventListener('click', () => {
+        if (submitted || !available[button.dataset.attendanceAction]) return;
+        setAction(button.dataset.attendanceAction);
+        completeHold();
+    }));
     setAction(selectedAction);
-    renderHold(@json($phase === 'done' ? 1 : 0));
     if (faceRequired && !faceEnrolled) setTimeout(() => openFaceSheet('enroll'), 250);
     const clock = document.querySelector('#live-clock'); const tick = () => { if (clock) clock.textContent = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).format(new Date()); }; tick(); setInterval(tick, 30000);
     const panels = ['home', 'history', 'requests']; const goTab = (tab) => { const active = panels.includes(tab) ? tab : 'home'; panels.forEach((name) => document.querySelector('#' + name)?.classList.toggle('active', name === active)); document.querySelectorAll('[data-tab]').forEach((link) => { const selected = link.dataset.tab === active; link.classList.toggle('active', selected); link.classList.toggle('is-active', selected); }); if (location.hash !== '#' + active) history.replaceState(null, '', '#' + active); window.scrollTo({ top: 0, behavior: 'smooth' }); }; document.querySelectorAll('[data-tab]').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); goTab(link.dataset.tab); })); window.addEventListener('hashchange', () => goTab(location.hash.slice(1))); goTab(location.hash.slice(1) || 'home');

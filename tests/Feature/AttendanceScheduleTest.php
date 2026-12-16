@@ -9,6 +9,7 @@ use App\Models\FaceProfile;
 use App\Models\Holiday;
 use App\Models\LeaveType;
 use App\Models\Office;
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\WorkSchedule;
 use App\Services\AdminReportService;
@@ -505,7 +506,7 @@ class AttendanceScheduleTest extends TestCase
             ->assertSeeText('Hari libur');
     }
 
-    public function test_admin_settings_update_default_hours_without_overwriting_custom_days(): void
+    public function test_admin_settings_update_preserves_work_schedules_and_existing_colors(): void
     {
         $admin = User::factory()->create([
             'employee_id' => 'ADMIN-SETTINGS',
@@ -521,24 +522,29 @@ class AttendanceScheduleTest extends TestCase
             'clock_out' => '12:00',
             'active' => true,
         ]);
+        Setting::updateOrCreate(['key' => 'theme_colors'], ['value' => '["#334455"]']);
+
+        $this->actingAs($admin)->get(route('admin.settings'))
+            ->assertOk()
+            ->assertDontSee('Tema aplikasi web')
+            ->assertDontSee('Warna menu admin')
+            ->assertDontSee('Latar halaman login')
+            ->assertDontSee('Jam masuk default')
+            ->assertDontSee('Jam pulang default');
 
         $this->actingAs($admin)
             ->put(route('admin.settings.update'), [
                 'geofence_enabled' => '1',
-                'default_clock_in' => '08:00',
-                'default_clock_out' => '17:00',
                 'face_match_threshold' => '50',
                 'token_days' => '60',
-                'theme_colors' => ['#202022'],
-                'sidebar_colors' => ['#FFFFFF'],
-                'login_colors' => ['#F5F5F7'],
                 'support_contacts' => [],
             ])
             ->assertRedirect();
 
-        $this->assertSame('08:00', substr((string) WorkSchedule::query()->where('weekday', 1)->value('clock_in'), 0, 5));
-        $this->assertSame('17:00', substr((string) WorkSchedule::query()->where('weekday', 1)->value('clock_out'), 0, 5));
+        $this->assertSame('07:45', substr((string) WorkSchedule::query()->where('weekday', 1)->value('clock_in'), 0, 5));
+        $this->assertSame('16:00', substr((string) WorkSchedule::query()->where('weekday', 1)->value('clock_out'), 0, 5));
         $this->assertSame('12:00', substr((string) WorkSchedule::query()->where('weekday', 6)->value('clock_out'), 0, 5));
+        $this->assertSame('["#334455"]', Setting::get('theme_colors'));
     }
 
     public function test_legacy_attendance_without_status_still_appears_in_late_filter(): void
