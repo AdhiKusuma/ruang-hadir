@@ -111,6 +111,7 @@
         </div>
         <p class="admin-card-description">Pengaturan ini dipakai saat pegawai melakukan absensi berikutnya.</p>
         <label class="admin-setting-toggle"><input type="checkbox" name="geofence_enabled" value="1" @checked($settings['geofence_enabled'])><span><b>Aktifkan radius kantor</b><small>Pegawai hanya dapat absen sesuai titik dan radius kantor.</small></span></label>
+        <label class="admin-setting-toggle"><input type="checkbox" name="face_recognition_enabled" value="1" @checked($settings['face_recognition_enabled'])><span><b>Aktifkan verifikasi wajah</b><small>Jika dimatikan, absensi tidak meminta kamera. Data wajah yang sudah terdaftar tetap tersimpan.</small></span></label>
         <div class="admin-management-fields">
             <label>Jam masuk default<input class="admin-time-input" type="text" inputmode="numeric" pattern="[0-9]{2}:[0-9]{2}" maxlength="5" name="default_clock_in" value="{{ $settings['default_clock_in'] }}" placeholder="07:45" required></label>
             <label>Jam pulang default<input class="admin-time-input" type="text" inputmode="numeric" pattern="[0-9]{2}:[0-9]{2}" maxlength="5" name="default_clock_out" value="{{ $settings['default_clock_out'] }}" placeholder="16:00" required></label>

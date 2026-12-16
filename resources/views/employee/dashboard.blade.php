@@ -404,6 +404,7 @@
     let animationFrame = 0;
     let toastTimer;
     let faceEnrolled = @json($faceEnrolled);
+    const faceRequired = @json($faceRequired);
     let faceMode = 'enroll';
     let faceStream = null;
     let cameraAttempt = 0;
@@ -717,7 +718,7 @@
         if (attendanceOfficeValue) attendanceOfficeValue.textContent = displayOfficeName(status.office_name) || @json(\App\Models\Office::displayName($officeName));
         if (attendanceDistanceValue) attendanceDistanceValue.textContent = Number.isFinite(Number(status.distance_m)) ? `${Math.round(Number(status.distance_m))} m` : '—';
         if (attendanceRadiusValue) attendanceRadiusValue.textContent = Number.isFinite(Number(status.radius_m)) ? `${Math.round(Number(status.radius_m))} m` : (status.status === 'disabled' ? 'Nonaktif' : '—');
-        const canConfirm = ['within', 'disabled'].includes(statusClass) && Boolean(pendingFaceCapture);
+        const canConfirm = ['within', 'disabled'].includes(statusClass) && (!faceRequired || Boolean(pendingFaceCapture));
         if (attendanceConfirmButton) {
             attendanceConfirmButton.disabled = locationRetryInProgress || (!canConfirm && statusClass !== 'outside');
             attendanceConfirmButton.textContent = locationRetryInProgress ? 'Memperbarui lokasi…'
@@ -742,9 +743,13 @@
                 pendingLocationStatus = status;
                 renderGeofence(status.status, status.label);
                 if (['within', 'disabled'].includes(status.status)) {
-                    attendanceConfirmSheet?.close();
-                    if (label) label.textContent = 'Verifikasi wajah';
-                    await openFaceSheet('verify', position);
+                    if (faceRequired) {
+                        attendanceConfirmSheet?.close();
+                        if (label) label.textContent = 'Verifikasi wajah';
+                        await openFaceSheet('verify', position);
+                    } else {
+                        renderAttendanceConfirmation();
+                    }
                 } else {
                     renderAttendanceConfirmation();
                 }
@@ -758,8 +763,8 @@
             }
             return;
         }
-        if (!pendingFaceCapture || !pendingLocationStatus || !['within', 'disabled'].includes(pendingLocationStatus.status) || faceSubmitInProgress) return;
-        faceCaptureInput.value = pendingFaceCapture;
+        if ((faceRequired && !pendingFaceCapture) || !pendingLocationStatus || !['within', 'disabled'].includes(pendingLocationStatus.status) || faceSubmitInProgress) return;
+        faceCaptureInput.value = faceRequired ? pendingFaceCapture : '';
         faceSubmitInProgress = true;
         attendanceConfirmButton && (attendanceConfirmButton.disabled = true);
         attendanceConfirmButton && (attendanceConfirmButton.innerHTML = '<span class="button-spinner" aria-hidden="true"></span> Mengirim');
@@ -915,7 +920,7 @@
     };
     const completeHold = async () => {
         if (!hold || submitted || !available[selectedAction]) return;
-        if (!faceEnrolled) {
+        if (faceRequired && !faceEnrolled) {
             openFaceSheet('enroll');
             return;
         }
@@ -939,8 +944,12 @@
                 return;
             }
             hold.classList.remove('checking');
-            if (label) label.textContent = 'Verifikasi wajah';
-            await openFaceSheet('verify', position);
+            if (faceRequired) {
+                if (label) label.textContent = 'Verifikasi wajah';
+                await openFaceSheet('verify', position);
+            } else {
+                renderAttendanceConfirmation();
+            }
         } catch (error) {
             failHold(error.message || 'Status lokasi belum tersedia.');
         }
@@ -1011,7 +1020,7 @@
     actionButtons.forEach((button) => button.addEventListener('click', () => setAction(button.dataset.holdAction)));
     setAction(selectedAction);
     renderHold(@json($phase === 'done' ? 1 : 0));
-    if (!faceEnrolled) setTimeout(() => openFaceSheet('enroll'), 250);
+    if (faceRequired && !faceEnrolled) setTimeout(() => openFaceSheet('enroll'), 250);
     const clock = document.querySelector('#live-clock'); const tick = () => { if (clock) clock.textContent = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).format(new Date()); }; tick(); setInterval(tick, 30000);
     const panels = ['home', 'history', 'requests']; const goTab = (tab) => { const active = panels.includes(tab) ? tab : 'home'; panels.forEach((name) => document.querySelector('#' + name)?.classList.toggle('active', name === active)); document.querySelectorAll('[data-tab]').forEach((link) => { const selected = link.dataset.tab === active; link.classList.toggle('active', selected); link.classList.toggle('is-active', selected); }); if (location.hash !== '#' + active) history.replaceState(null, '', '#' + active); window.scrollTo({ top: 0, behavior: 'smooth' }); }; document.querySelectorAll('[data-tab]').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); goTab(link.dataset.tab); })); window.addEventListener('hashchange', () => goTab(location.hash.slice(1))); goTab(location.hash.slice(1) || 'home');
     const historyRows = [...document.querySelectorAll('[data-history-row]')]; const historyCount = document.querySelector('[data-history-count]'); const historyFilters = [...document.querySelectorAll('[data-history-filter]')]; const historyFilterEmpty = document.querySelector('[data-history-filter-empty]'); const filterHistory = (filter) => { let visible = 0; historyRows.forEach((row) => { const show = filter === 'all' || row.dataset.historyCategory === filter; row.hidden = !show; if (show) visible += 1; }); if (historyCount) historyCount.textContent = `${visible} catatan`; if (historyFilterEmpty) historyFilterEmpty.hidden = visible > 0; historyFilters.forEach((button) => { const selected = button.dataset.historyFilter === filter; button.classList.toggle('is-active', selected); button.setAttribute('aria-selected', String(selected)); }); }; historyFilters.forEach((button) => button.addEventListener('click', () => filterHistory(button.dataset.historyFilter))); filterHistory('all');

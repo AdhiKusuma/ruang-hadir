@@ -19,6 +19,11 @@ class FaceRecognitionService
 
     public function __construct(private readonly FacePhotoMatcher $matcher) {}
 
+    public function enabled(): bool
+    {
+        return Setting::get('face_recognition_enabled', 'true') !== 'false';
+    }
+
     public function threshold(): float
     {
         // Setting::get() is backed by a 1-hour cache; avoids a DB round-trip per absensi.
@@ -39,6 +44,9 @@ class FaceRecognitionService
 
     public function enroll(User $user, string $capture, bool $consent): FaceProfile
     {
+        if (! $this->enabled()) {
+            throw new RuntimeException('Verifikasi wajah sedang dinonaktifkan.');
+        }
         if ($user->isAdmin()) {
             throw new RuntimeException('Pendaftaran wajah hanya tersedia untuk akun pegawai.');
         }
@@ -100,6 +108,9 @@ class FaceRecognitionService
      */
     public function verify(User $user, string $capture, bool $recordVerification = true): array
     {
+        if (! $this->enabled()) {
+            throw new RuntimeException('Verifikasi wajah sedang dinonaktifkan.');
+        }
         $profile = $user->faceProfile;
         if (! $profile || ! $this->hasReferencePhoto($profile)) {
             throw new RuntimeException('Wajah belum terdaftar. Daftarkan wajah terlebih dahulu sebelum absen.');

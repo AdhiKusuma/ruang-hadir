@@ -83,7 +83,7 @@
                             $globalAdmin = auth()->user()->hasGlobalAdminAccess();
                             $attendanceNavActive = request()->routeIs('admin.dashboard', 'admin.attendance', 'admin.approvals');
                             $peopleNavActive = request()->routeIs('admin.employees', 'admin.offices*');
-                            $adminNavActive = request()->routeIs('admin.imports.*', 'admin.audit-logs', 'admin.users*', 'admin.schedules', 'admin.holidays.*', 'admin.leave-types*', 'admin.documents*', 'admin.announcements.*', 'admin.claims', 'admin.overtime');
+                            $adminNavActive = request()->routeIs('admin.imports.*', 'admin.audit-logs', 'admin.users*', 'admin.settings*', 'admin.schedules', 'admin.holidays.*', 'admin.leave-types*', 'admin.documents*', 'admin.announcements.*', 'admin.claims', 'admin.overtime');
                         @endphp
                         <div class="admin-nav-group {{ $attendanceNavActive ? 'is-active' : '' }}" data-admin-nav-group>
                             <button class="admin-nav-group-toggle" type="button" aria-expanded="false" aria-haspopup="menu">Kehadiran <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg></button>
@@ -105,6 +105,7 @@
                             <div class="admin-nav-group-menu" role="menu">
                                 @if($globalAdmin)<a class="admin-nav-group-link {{ request()->routeIs('admin.imports.*') ? 'is-active' : '' }}" href="{{ route('admin.imports.create') }}" role="menuitem"><span>Import &amp; Export Data</span><small>Masukkan atau keluarkan data</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}" role="menuitem"><span>Jadwal kerja</span><small>Atur jam kerja dan hari libur</small></a>@endif
+                                @if($globalAdmin)<a class="admin-nav-group-link {{ request()->routeIs('admin.settings*') ? 'is-active' : '' }}" href="{{ route('admin.settings') }}" role="menuitem"><span>Pengaturan aplikasi</span><small>Radius, wajah, dan tampilan</small></a>@endif
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.claims') ? 'is-active' : '' }}" href="{{ route('admin.claims') }}" role="menuitem"><span>Klaim</span><small>Tinjau reimbursement pegawai</small></a>
                                 <a class="admin-nav-group-link {{ request()->routeIs('admin.overtime') ? 'is-active' : '' }}" href="{{ route('admin.overtime') }}" role="menuitem"><span>Lembur</span><small>Kelola pengajuan jam tambahan</small></a>
                                 @if($globalAdmin)<a class="admin-nav-group-link {{ request()->routeIs('admin.documents*', 'admin.announcements.*') ? 'is-active' : '' }}" href="{{ route('admin.documents') }}" role="menuitem"><span>Dokumen</span><small>Dokumen internal dan pengumuman</small></a>
@@ -236,6 +237,10 @@
                             <a class="{{ request()->routeIs('admin.schedules', 'admin.holidays.*') ? 'is-active' : '' }}" href="{{ route('admin.schedules') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
                                 <span><b>Jadwal kerja</b><small>Atur jam kerja dan hari libur</small></span>
+                            </a>
+                            <a class="{{ request()->routeIs('admin.settings*') ? 'is-active' : '' }}" href="{{ route('admin.settings') }}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+                                <span><b>Pengaturan aplikasi</b><small>Radius, wajah, dan tampilan</small></span>
                             </a>@endif
                             <a class="{{ request()->routeIs('admin.claims') ? 'is-active' : '' }}" href="{{ route('admin.claims') }}">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m8 12 2.5 2.5L16 9"/></svg>

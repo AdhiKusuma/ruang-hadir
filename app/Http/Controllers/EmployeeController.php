@@ -112,8 +112,8 @@ class EmployeeController extends Controller
             'geofenceEnabled' => $this->attendance->geofenceEnabled(),
             'radius' => $assignedOffice?->radius_m ?: config('attendance.default_radius_m'),
             // Admin accounts do not use the employee attendance flow and do not need face enrollment.
-            'faceEnrolled' => $request->user()->isAdmin() || $this->faces->isEnrolled($request->user()),
-            'faceRequired' => ! $request->user()->isAdmin(),
+            'faceEnrolled' => $request->user()->isAdmin() || ! $this->faces->enabled() || $this->faces->isEnrolled($request->user()),
+            'faceRequired' => ! $request->user()->isAdmin() && $this->faces->enabled(),
             'faceMatchThreshold' => $this->faces->threshold(),
             'officeName' => $assignedOffice?->office_name ?: ($request->user()->branch ?: 'Kantor belum dipetakan'),
             'history' => Attendance::query()
@@ -203,6 +203,7 @@ class EmployeeController extends Controller
     public function faceStatus(Request $request): JsonResponse
     {
         return response()->json([
+            'enabled' => $this->faces->enabled(),
             'enrolled' => $this->faces->isEnrolled($request->user()),
             'threshold' => $this->faces->threshold(),
             'model_version' => FaceRecognitionService::MODEL_VERSION,

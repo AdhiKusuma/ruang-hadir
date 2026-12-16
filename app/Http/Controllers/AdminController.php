@@ -461,6 +461,7 @@ class AdminController extends Controller
             'module' => 'settings',
             'settings' => [
                 'geofence_enabled' => $this->attendance->geofenceEnabled(),
+                'face_recognition_enabled' => Setting::get('face_recognition_enabled', 'true') !== 'false',
                 'default_clock_in' => Setting::get('default_clock_in') ?: config('attendance.default_clock_in'),
                 'default_clock_out' => Setting::get('default_clock_out') ?: config('attendance.default_clock_out'),
                 'face_match_threshold' => (float) (Setting::get('face_match_threshold') ?: config('attendance.face_match_threshold')),
@@ -513,6 +514,7 @@ class AdminController extends Controller
 
         $validated = $request->validate([
             'geofence_enabled' => ['nullable', 'boolean'],
+            'face_recognition_enabled' => ['nullable', 'boolean'],
             'default_clock_in' => ['required', 'date_format:H:i'],
             'default_clock_out' => ['required', 'date_format:H:i'],
             'face_match_threshold' => ['required', 'numeric', 'min:50', 'max:100'],
@@ -537,6 +539,7 @@ class AdminController extends Controller
 
         DB::transaction(function () use ($request, $validated, $previousClockIn, $previousClockOut): void {
             Setting::updateOrCreate(['key' => 'geofence_enabled'], ['value' => $request->boolean('geofence_enabled') ? 'true' : 'false']);
+            Setting::updateOrCreate(['key' => 'face_recognition_enabled'], ['value' => $request->boolean('face_recognition_enabled') ? 'true' : 'false']);
             Setting::updateOrCreate(['key' => 'default_clock_in'], ['value' => $validated['default_clock_in']]);
             Setting::updateOrCreate(['key' => 'default_clock_out'], ['value' => $validated['default_clock_out']]);
             Setting::updateOrCreate(['key' => 'face_match_threshold'], ['value' => (string) $validated['face_match_threshold']]);

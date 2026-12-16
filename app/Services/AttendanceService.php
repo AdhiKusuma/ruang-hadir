@@ -151,7 +151,7 @@ class AttendanceService
             $this->logGeofence($user, $action, $latitude, $longitude, $accuracy, $office, $distance, $radius, $status, $userAgent);
         }
 
-        $faceVerification = $user->isAdmin()
+        $faceVerification = $user->isAdmin() || ! $this->faces->enabled()
             ? ['score' => null, 'model_version' => null]
             : $this->faces->verify($user, $faceCapture);
 
