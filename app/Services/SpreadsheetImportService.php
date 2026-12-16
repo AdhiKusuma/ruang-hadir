@@ -89,6 +89,7 @@ class SpreadsheetImportService
                             throw new \RuntimeException('Jumlah baris melebihi batas import yang diizinkan ('.$maxRows.' baris).');
                         }
 
+                        $data = [];
                         try {
                             $data = $this->rowData($headers, array_values($row));
                             $this->validateImportRow($data, $dataset);
@@ -118,7 +119,8 @@ class SpreadsheetImportService
                             $stats[$result === 'inserted' ? 'rows_inserted' : ($result === 'updated' ? 'rows_updated' : 'rows_skipped')]++;
                         } catch (\Throwable $error) {
                             $stats['error_count']++;
-                            $stats['errors'][] = 'Baris '.((int) $absoluteRowNumber).': '.$error->getMessage();
+                            $stats['errors'][] = 'Baris '.((int) $absoluteRowNumber).': '
+                                .$this->importRowIdentity($data, $dataset).$error->getMessage();
                         }
                     }
                 }
@@ -165,6 +167,27 @@ class SpreadsheetImportService
         ]);
 
         return $batch->fresh();
+    }
+
+    private function importRowIdentity(array $data, string $dataset): string
+    {
+        $parts = [];
+        if ($dataset === 'attendance_requests' && $this->hasValue($data['request_id'] ?? null)) {
+            $parts[] = 'ID pengajuan '.trim((string) $data['request_id']);
+        }
+        if (in_array($dataset, ['attendance', 'attendance_requests', 'geofence_logs'], true)) {
+            if ($this->hasValue($data['employee_id'] ?? null)) {
+                $parts[] = 'ID pegawai '.trim((string) $data['employee_id']);
+            }
+            if ($this->hasValue($data['employee_name'] ?? null)) {
+                $parts[] = trim((string) $data['employee_name']);
+            }
+            if ($dataset === 'attendance' && $this->hasValue($data['action'] ?? null)) {
+                $parts[] = trim((string) $data['action']);
+            }
+        }
+
+        return $parts === [] ? '' : implode(' · ', $parts).' — ';
     }
 
     /**
@@ -804,7 +827,7 @@ class SpreadsheetImportService
 
         $officeName = trim((string) ($data['office_name'] ?? ''));
         if ($officeByCode && $officeName !== '' && $officeByCode->office_name !== $officeName) {
-            throw new \RuntimeException('Kode kantor dan Nama kantor merujuk ke kantor yang berbeda.');
+            throw new \RuntimeException('Kode kantor '.$officeCode.' menunjuk "'.$officeByCode->office_name.'" di sistem, tetapi Nama kantor pada file adalah "'.$officeName.'". Perbaiki salah satu kolom kantor.');
         }
         if ($officeByCode) {
             return;

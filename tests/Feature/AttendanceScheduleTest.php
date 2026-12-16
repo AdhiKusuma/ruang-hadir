@@ -7,6 +7,7 @@ use App\Models\AttendanceDailyFact;
 use App\Models\AttendanceRequest;
 use App\Models\FaceProfile;
 use App\Models\Holiday;
+use App\Models\ImportBatch;
 use App\Models\LeaveType;
 use App\Models\Office;
 use App\Models\Setting;
@@ -1255,6 +1256,53 @@ class AttendanceScheduleTest extends TestCase
             ->assertSessionHas('import_batch', fn ($batch): bool => $batch->rows_inserted === 0 && $batch->error_count === 1);
 
         $this->assertDatabaseMissing('attendances', ['employee_id' => 'EMP-AMBIGUOUS-OFFICE']);
+    }
+
+    public function test_attendance_import_error_identifies_employee_and_conflicting_office_values(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        Office::create(['office_code' => 'TEST-ERROR-01', 'office_name' => 'Kantor Benar', 'active' => true]);
+        $csv = implode("\n", [
+            'attendance_date;logged_at;employee_id;employee_name;action;office_code;office_name',
+            '2026-12-16;2026-12-16 07:40:00;121-059;Pegawai Contoh;CHECK_IN;TEST-ERROR-01;Kantor Salah',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.imports.store'), [
+                'dataset' => 'attendance',
+                'file' => UploadedFile::fake()->createWithContent('attendance-conflicting-office.csv', $csv),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('import_batch', fn ($batch): bool => $batch->error_count === 1
+                && str_contains($batch->errors[0], 'Baris 2: ID pegawai 121-059')
+                && str_contains($batch->errors[0], 'Kantor Benar')
+                && str_contains($batch->errors[0], 'Kantor Salah'));
+
+        $this->get(route('admin.imports.create'))
+            ->assertOk()
+            ->assertSee('ID pegawai 121-059')
+            ->assertSee('Kantor Benar')
+            ->assertSee('Kantor Salah');
+    }
+
+    public function test_import_history_explains_legacy_office_id_conflict(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        ImportBatch::create([
+            'filename' => 'attendance.csv',
+            'dataset' => 'attendance',
+            'imported_by' => $admin->id,
+            'rows_read' => 1,
+            'error_count' => 1,
+            'errors' => ['Baris 594: ID kantor dan Nama kantor merujuk ke kantor yang berbeda.'],
+            'started_at' => now(),
+            'finished_at' => now(),
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.imports.create'))
+            ->assertOk()
+            ->assertSee('Baris 594')
+            ->assertSee('ID kantor dari file bisa berbeda dengan ID di server.');
     }
 
     public function test_attendance_xlsx_import_processes_rows_in_chunks(): void
