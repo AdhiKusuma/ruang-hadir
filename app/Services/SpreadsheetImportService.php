@@ -12,6 +12,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -26,6 +27,7 @@ class SpreadsheetImportService
     /** @var array<string, string> */
     private array $pinHashCache = [];
     private bool $allowLowGpsAccuracy = false;
+    private ?Collection $officeReferenceCandidates = null;
 
     public function __construct(
         private readonly AttendanceService $attendance,
@@ -35,6 +37,7 @@ class SpreadsheetImportService
     public function import(string $path, string $filename, string $dataset, User $actor, ?string $sheetName = null, bool $allowLowGpsAccuracy = false): ImportBatch
     {
         $this->allowLowGpsAccuracy = $dataset === 'attendance' && $allowLowGpsAccuracy;
+        $this->officeReferenceCandidates = null;
         // Satu workbook biasanya memakai PIN awal yang sama untuk banyak akun.
         // Cache hanya selama satu proses import agar tidak mengulang bcrypt.
         $this->pinHashCache = [];
@@ -808,15 +811,7 @@ class SpreadsheetImportService
         }
 
         if ($officeName !== '') {
-            // An exported numeric ID belongs to the source database. Resolve
-            // legacy offices without a code by their name in the target DB.
-            $matches = Office::query()->where('office_name', $officeName)->limit(2)->get();
-            if ($matches->isEmpty()) {
-                throw new \RuntimeException('Nama kantor tidak ditemukan di tabel offices: '.$officeName.'.');
-            }
-            if ($matches->count() > 1) {
-                throw new \RuntimeException('Nama kantor tidak unik: '.$officeName.'. Isi Kode kantor agar impor tepat.');
-            }
+            $this->resolveOfficeByName($officeName);
 
             return;
         }
@@ -1107,7 +1102,7 @@ class SpreadsheetImportService
 
         $officeName = trim((string) ($data['office_name'] ?? ''));
         if ($officeName !== '') {
-            return Office::query()->where('office_name', $officeName)->first();
+            return $this->resolveOfficeByName($officeName);
         }
 
         $officeId = $data['office_id'] ?? null;
@@ -1116,6 +1111,29 @@ class SpreadsheetImportService
         }
 
         return null;
+    }
+
+    private function resolveOfficeByName(string $name): Office
+    {
+        // Numeric office IDs are local to the exporting database. Legacy
+        // names such as "Kantor Cabang Utama" also need to match the coded
+        // master office "Kc. Utama" in the target database.
+        $normalizedName = mb_strtolower(Office::displayName($name));
+        $this->officeReferenceCandidates ??= Office::query()->get();
+        $matches = $this->officeReferenceCandidates->filter(
+            static fn (Office $office): bool => mb_strtolower(Office::displayName($office->office_name)) === $normalizedName,
+        );
+        $coded = $matches->filter(static fn (Office $office): bool => trim((string) $office->office_code) !== '');
+        $preferred = $coded->isNotEmpty() ? $coded : $matches;
+
+        if ($preferred->isEmpty()) {
+            throw new \RuntimeException('Nama kantor tidak ditemukan di tabel offices: '.$name.'.');
+        }
+        if ($preferred->count() > 1) {
+            throw new \RuntimeException('Nama kantor tidak unik: '.$name.'. Isi Kode kantor agar impor tepat.');
+        }
+
+        return $preferred->first();
     }
 
     private function importAttendanceRequest(array &$data): string

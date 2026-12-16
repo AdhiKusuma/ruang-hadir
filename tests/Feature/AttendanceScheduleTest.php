@@ -1214,8 +1214,9 @@ class AttendanceScheduleTest extends TestCase
     public function test_attendance_import_resolves_legacy_office_by_name_when_source_id_differs(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
-        $otherOffice = Office::create(['office_name' => 'Kantor Pusat', 'active' => true]);
-        $legacyOffice = Office::create(['office_name' => 'Kantor Cabang Utama', 'active' => true]);
+        $otherOffice = Office::create(['office_name' => 'Kantor Lain', 'active' => true]);
+        Office::create(['office_name' => 'Kantor Cabang Utama', 'active' => true]);
+        $codedOffice = Office::query()->where('office_code', '001000')->firstOrFail();
         $csv = implode("\n", [
             'attendance_date;logged_at;employee_id;employee_name;action;office_id;office_name',
             '2026-12-16;2026-12-16 07:40:00;EMP-LEGACY-OFFICE;Pegawai Lama;CHECK_IN;'.$otherOffice->id.';Kantor Cabang Utama',
@@ -1231,18 +1232,18 @@ class AttendanceScheduleTest extends TestCase
 
         $this->assertDatabaseHas('attendances', [
             'employee_id' => 'EMP-LEGACY-OFFICE',
-            'office_id' => $legacyOffice->id,
+            'office_id' => $codedOffice->id,
         ]);
     }
 
     public function test_attendance_import_rejects_ambiguous_legacy_office_name(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
-        Office::create(['office_name' => 'KanKas Karanganyar', 'active' => true]);
-        Office::create(['office_name' => 'KanKas Karanganyar', 'active' => true]);
+        Office::create(['office_name' => 'Kantor Uji Ganda', 'active' => true]);
+        Office::create(['office_name' => 'Kantor Uji Ganda', 'active' => true]);
         $csv = implode("\n", [
             'attendance_date;logged_at;employee_id;employee_name;action;office_name',
-            '2026-12-16;2026-12-16 07:40:00;EMP-AMBIGUOUS-OFFICE;Pegawai;CHECK_IN;KanKas Karanganyar',
+            '2026-12-16;2026-12-16 07:40:00;EMP-AMBIGUOUS-OFFICE;Pegawai;CHECK_IN;Kantor Uji Ganda',
         ]);
 
         $this->actingAs($admin)
