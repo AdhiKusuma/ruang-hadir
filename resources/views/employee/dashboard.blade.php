@@ -243,9 +243,10 @@
                                 <span class="request-admin-note">Alasan admin: {{ $request->admin_note }}</span>
                             @endif
                         </div>
+                        <div class="request-row-actions">
                         <span class="request-status request-status-{{ strtolower((string) $request->status) }}">{{ $status }}</span>
                         @if($request->status === 'PENDING')
-                            <button type="button" class="btn-sm request-edit-button" data-edit-request="{{ json_encode([
+                            <button type="button" class="request-edit-button" aria-label="Edit pengajuan {{ $type }} tanggal {{ $dateText }}" data-edit-request="{{ json_encode([
                                 'url' => route('employee.requests.update', $request),
                                 'type' => $request->request_type,
                                 'start_date' => ($request->start_date ?? $request->attendance_date)?->toDateString(),
@@ -254,8 +255,9 @@
                                 'correction_action' => $request->correction_action,
                                 'correction_time_in' => substr((string) $request->correction_time_in, 0, 5),
                                 'correction_time_out' => substr((string) $request->correction_time_out, 0, 5),
-                            ]) }}">Edit</button>
+                            ]) }}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m16 4 4 4M4 20l4-1L20 7a2.83 2.83 0 0 0-4-4L4 15z"/></svg><span>Edit</span></button>
                         @endif
+                        </div>
                     </div>
                 @empty
                     <p class="request-empty">Belum ada pengajuan.</p>

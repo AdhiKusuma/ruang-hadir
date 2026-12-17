@@ -1555,14 +1555,14 @@ summary { cursor: pointer; font-weight: 700; }
 .employee-screen .request-list { display: flex; flex-direction: column; }
 .employee-screen .request-row { display: flex; align-items: center; gap: 16px; min-height: 0; padding: 18px 0; border-bottom: 1px solid #ededf0; }
 .employee-screen .request-row:last-child { border-bottom: 0; }
-.employee-screen .request-edit-button { flex: 0 0 auto; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line); color: var(--ink); background: var(--surface-soft); }
+.employee-screen .request-row-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 14px; }
+.employee-screen .request-edit-button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: transparent; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; transition: background .15s, border-color .15s; }
+.employee-screen .request-edit-button svg { width: 15px; height: 15px; }
+.employee-screen .request-edit-button:hover { border-color: var(--muted); background: var(--surface-soft); }
+.employee-screen .request-edit-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 #edit-request-sheet [hidden] { display: none !important; }
 #edit-request-sheet [data-edit-correction] { display: grid; gap: 14px; }
 #edit-request-sheet input, #edit-request-sheet select, #edit-request-sheet textarea { color: var(--ink); background-color: var(--surface); border-color: var(--line); min-height: 44px; }
-@media (max-width: 620px) {
-    .employee-screen .request-row:has(.request-edit-button) { flex-wrap: wrap; }
-    .employee-screen .request-row:has(.request-edit-button) .request-copy { flex-basis: calc(100% - 58px); }
-}
 .employee-screen .request-icon { display: inline-flex; width: 42px; height: 42px; flex: 0 0 42px; align-items: center; justify-content: center; border-radius: 12px; color: var(--muted); background: var(--surface); }
 .employee-screen .request-icon svg { width: 18px; height: 18px; }
 .employee-screen .request-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
@@ -1687,11 +1687,13 @@ summary { cursor: pointer; font-weight: 700; }
     .employee-screen .history-table th:last-child,
     .employee-screen .history-table td:last-child { padding-right: 14px; }
     .employee-screen .request-heading .btn-sm { align-self: stretch; justify-content: center; }
-    .employee-screen .request-row { align-items: flex-start; gap: 12px; }
+    .employee-screen .request-row { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: start; gap: 12px; }
+    .employee-screen .request-row-actions { grid-column: 2; justify-content: space-between; gap: 12px; }
+    .employee-screen .request-edit-button { min-height: 44px; }
     .employee-screen .request-icon { width: 46px; height: 46px; flex-basis: 46px; border-radius: 14px; }
     .employee-screen .request-copy b { font-size: 15px; }
     .employee-screen .request-copy span { font-size: 13px; }
-    .employee-screen .request-status { margin-left: 58px; }
+    .employee-screen .request-status { margin-left: 0; }
 }
 
 /* Reference login flow */
