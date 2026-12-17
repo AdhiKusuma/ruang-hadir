@@ -49,8 +49,17 @@ class OfficeResolver
         }
 
         $normalizedBranch = self::normalize($branch);
+        // Older employee imports use "Kota Salatiga" while the coded master
+        // lists the same branch as "Kc. Salatiga".
+        if ($normalizedBranch === 'kc kota salatiga') {
+            $normalizedBranch = 'kc salatiga';
+        }
 
-        return $offices->filter(function (Office $office) use ($normalizedBranch, $branch) {
+        // Uncoded legacy points remain in the database for historical rows,
+        // but new attendance must use active offices from the coded master.
+        $offices = $offices->filter(fn (Office $office) => trim((string) $office->office_code) !== '')->values();
+
+        $matched = $offices->filter(function (Office $office) use ($normalizedBranch, $branch) {
             $normalizedName = self::normalize($office->office_name);
             $normalizedOfficeBranch = self::normalize($office->branch_name);
 
@@ -69,6 +78,19 @@ class OfficeResolver
             return str_contains($normalizedBranch, $normalizedName)
                 || str_contains($normalizedName, $normalizedBranch);
         })->values();
+
+        if ($matched->isNotEmpty()) {
+            return $matched;
+        }
+
+        // "Gondang Rejo" and "Gondangrejo" (and similar legacy spacing)
+        // refer to the same named cash office in the master directory.
+        $compactBranch = str_replace(' ', '', $normalizedBranch);
+
+        return $offices->filter(fn (Office $office) =>
+            str_replace(' ', '', self::normalize($office->office_name)) === $compactBranch
+            || str_replace(' ', '', self::normalize($office->branch_name)) === $compactBranch
+        )->values();
     }
 
     public function nearest(User $user, float $latitude, float $longitude): ?array

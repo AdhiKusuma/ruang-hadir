@@ -31,6 +31,36 @@ class AttendanceScheduleTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_branch_fallback_uses_active_coded_office_and_legacy_name_aliases(): void
+    {
+        $legacy = Office::create([
+            'office_name' => 'Kankas Gondang Rejo',
+            'latitude' => -7.4678144,
+            'longitude' => 110.8066918,
+            'active' => true,
+        ]);
+        $coded = Office::query()->where('office_code', '010003')->firstOrFail();
+        $employee = User::factory()->create([
+            'role' => 'employee',
+            'branch' => 'Kantor Kas Gondang Rejo',
+            'office_id' => null,
+        ]);
+
+        $allowed = app(OfficeResolver::class)->allowedFor($employee);
+        $this->assertSame([$coded->id], $allowed->pluck('id')->all());
+        $this->assertNotContains($legacy->id, $allowed->pluck('id')->all());
+
+        $employee->update(['branch' => 'Kantor Cabang Kota Salatiga']);
+        $this->assertSame(
+            [Office::query()->where('office_code', '006000')->firstOrFail()->id],
+            app(OfficeResolver::class)->allowedFor($employee)->pluck('id')->all(),
+        );
+
+        Office::query()->where('office_code', '023002')->update(['active' => false]);
+        $employee->update(['branch' => 'Kantor Kas Tanjung']);
+        $this->assertTrue(app(OfficeResolver::class)->allowedFor($employee)->isEmpty());
+    }
+
     public function test_attendance_office_filter_resolves_legacy_unit_labels_and_office_aliases(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
@@ -1595,8 +1625,8 @@ class AttendanceScheduleTest extends TestCase
         Office::query()->update(['active' => false]);
         $admin = User::factory()->create(['role' => 'admin']);
         $employee = User::factory()->create(['role' => 'employee', 'active' => true, 'branch' => 'Kantor Pusat']);
-        $central = Office::create(['office_name' => 'Kantor Pusat', 'branch_code' => 'PUSAT', 'active' => true, 'latitude' => -6.9, 'longitude' => 110.4]);
-        $second = Office::create(['office_name' => 'Kc. Utama', 'branch_code' => 'PUSAT', 'branch_name' => 'Kantor Pusat', 'active' => true, 'latitude' => -6.91, 'longitude' => 110.41]);
+        $central = Office::create(['office_code' => 'TEST-CENTRAL', 'office_name' => 'Kantor Pusat', 'branch_code' => 'PUSAT', 'active' => true, 'latitude' => -6.9, 'longitude' => 110.4]);
+        $second = Office::create(['office_code' => 'TEST-UTAMA', 'office_name' => 'Kc. Utama', 'branch_code' => 'PUSAT', 'branch_name' => 'Kantor Pusat', 'active' => true, 'latitude' => -6.91, 'longitude' => 110.41]);
         $other = Office::create(['office_name' => 'Kantor Tegal', 'active' => true, 'latitude' => -6.92, 'longitude' => 110.42]);
 
         $this->actingAs($admin)->get(route('admin.employees'))
