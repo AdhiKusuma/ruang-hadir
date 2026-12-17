@@ -56,7 +56,21 @@ class AttendanceScheduleTest extends TestCase
         );
 
         $employee->allowedOffices()->sync([$cashOffice->id]);
-        $this->assertSame([$cashOffice->id], $resolver->allowedFor($employee->fresh())->pluck('id')->all());
+        $this->assertEqualsCanonicalizing(
+            [$cashOffice->id, $parent->id],
+            $resolver->allowedFor($employee->fresh())->pluck('id')->all(),
+        );
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->get(route('admin.employees', ['employee_search' => $employee->employee_id]))
+            ->assertOk()
+            ->assertViewHas('employeeLocationIds', function ($ids) use ($employee, $cashOffice, $parent): bool {
+                $this->assertEqualsCanonicalizing(
+                    [$cashOffice->id, $parent->id],
+                    $ids[$employee->id]->all(),
+                );
+
+                return true;
+            });
 
         $employee->allowedOffices()->detach();
         $parent->update(['active' => false]);

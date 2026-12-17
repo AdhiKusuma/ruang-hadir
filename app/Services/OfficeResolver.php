@@ -18,7 +18,7 @@ class OfficeResolver
             ->get();
 
         // A per-employee list overrides the default office/branch mapping.
-        // An empty list preserves the existing branch fallback behavior.
+        // Its cash offices also include their active parent branches.
         $explicitEmployeeOfficeIds = $user->relationLoaded('allowedOffices')
             ? $user->allowedOffices->pluck('id')->intersect($offices->pluck('id'))
             : $user->allowedOffices()
@@ -28,7 +28,7 @@ class OfficeResolver
                 ->pluck('offices.id');
 
         if ($explicitEmployeeOfficeIds->isNotEmpty()) {
-            return $offices->whereIn('id', $explicitEmployeeOfficeIds)->values();
+            return $this->withCashOfficeParents($offices->whereIn('id', $explicitEmployeeOfficeIds), $offices, true);
         }
 
         if ($user->office_id !== null) {
@@ -116,7 +116,7 @@ class OfficeResolver
         return $this->withCashOfficeParents($matched, $offices);
     }
 
-    private function withCashOfficeParents(Collection $locations, Collection $offices): Collection
+    private function withCashOfficeParents(Collection $locations, Collection $offices, bool $explicit = false): Collection
     {
         $cashOffices = $locations
             ->filter(fn (Office $office) => mb_strtolower((string) $office->office_type) === 'kantor kas'
@@ -136,7 +136,7 @@ class OfficeResolver
 
         // Some old branch labels match cash offices in several parent branches.
         // Do not grant access to multiple parent branches when the placement is ambiguous.
-        if ($parents->count() > 1) {
+        if (! $explicit && $parents->count() > 1) {
             return $locations->values();
         }
 

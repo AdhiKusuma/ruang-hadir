@@ -380,7 +380,7 @@
             <div><span class="eyebrow">LOKASI PEGAWAI</span><h2 id="admin-employee-assignment-title">Edit lokasi pegawai</h2></div>
             <button class="admin-reset-close" type="button" data-close-employee-assignment aria-label="Tutup">×</button>
         </div>
-        <p class="admin-reset-description">Pilih kantor utama yang tampil di dashboard dan lokasi yang boleh dipakai untuk absen. Perubahan berlaku untuk absensi berikutnya.</p>
+        <p class="admin-reset-description">Pilih kantor utama yang tampil di dashboard dan lokasi yang boleh dipakai untuk absen. KC induk yang aktif otomatis ikut saat KanKas dipilih. Perubahan berlaku untuk absensi berikutnya.</p>
         <div class="admin-reset-employee"><strong id="admin-employee-assignment-name">—</strong><small id="admin-employee-assignment-id">—</small></div>
         <div class="admin-reset-fields admin-assignment-fields">
             <div class="admin-location-field"><span class="admin-location-field-label">Lokasi yang diizinkan</span>
@@ -392,7 +392,7 @@
                         <div class="admin-location-options" role="group" aria-label="Daftar lokasi absensi">
                             @foreach(($assignmentOffices ?? collect()) as $office)
                                 <label class="admin-location-option" data-employee-location-option data-legacy-office="{{ $office->office_code ? 'false' : 'true' }}" data-label="{{ strtolower($office->office_name . ' ' . ($office->branch_name ?: '')) }}" @if(!$office->office_code) hidden @endif>
-                                    <input type="checkbox" name="office_ids[]" value="{{ $office->id }}" data-employee-location-checkbox data-label="{{ $office->office_name }}">
+                                    <input type="checkbox" name="office_ids[]" value="{{ $office->id }}" data-employee-location-checkbox data-label="{{ $office->office_name }}" data-office-code="{{ $office->office_code }}" data-branch-code="{{ $office->branch_code }}" data-office-type="{{ mb_strtolower((string) $office->office_type) }}">
                                     <span class="admin-location-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span>
                                     <span><b>{{ $office->display_name }}</b><small>{{ $office->office_code ? ($office->branch_name ? \App\Models\Office::displayName($office->branch_name) : 'Lokasi kantor aktif') : 'Lokasi lama yang masih dipilih' }}</small></span>
                                 </label>
@@ -768,11 +768,19 @@
     const assignmentOptions = assignmentPicker ? [...assignmentPicker.querySelectorAll('[data-employee-location-option]')] : [];
     const assignmentCheckboxes = assignmentPicker ? [...assignmentPicker.querySelectorAll('[data-employee-location-checkbox]')] : [];
     const assignmentPrimary = document.querySelector('[data-employee-location-primary]');
+    const includeEmployeeParentOffices = () => {
+        assignmentCheckboxes.forEach((checkbox) => {
+            if (!checkbox.checked || checkbox.dataset.officeType !== 'kantor kas' || !checkbox.dataset.officeCode) return;
+            const parent = assignmentCheckboxes.find((candidate) => candidate.dataset.officeType === 'kantor cabang' && candidate.dataset.officeCode === checkbox.dataset.branchCode);
+            if (parent) parent.checked = true;
+        });
+    };
     const updateEmployeePrimary = (preferredId = assignmentPrimary?.value || '') => {
         if (!assignmentPrimary) return;
         const selected = assignmentCheckboxes.filter((checkbox) => checkbox.checked);
+        const selectedCashOffices = selected.filter((checkbox) => checkbox.dataset.officeType === 'kantor kas');
         assignmentPrimary.replaceChildren(new Option('Pilih kantor utama', ''), ...selected.map((checkbox) => new Option(checkbox.dataset.label, checkbox.value)));
-        assignmentPrimary.value = selected.some((checkbox) => checkbox.value === preferredId) ? preferredId : (selected.length === 1 ? selected[0].value : '');
+        assignmentPrimary.value = selected.some((checkbox) => checkbox.value === preferredId) ? preferredId : (selected.length === 1 ? selected[0].value : (selectedCashOffices.length === 1 ? selectedCashOffices[0].value : ''));
         assignmentPrimary.disabled = selected.length === 0;
         assignmentPrimary.required = selected.length > 0;
     };
@@ -786,12 +794,12 @@
         const query = (assignmentSearch?.value || '').trim().toLowerCase();
         assignmentOptions.forEach((option) => {
             const selected = option.querySelector('[data-employee-location-checkbox]')?.checked;
-            option.hidden = (option.dataset.legacyOffice === 'true' && !selected) || (Boolean(query) && !option.dataset.label.includes(query));
+            option.hidden = (option.dataset.legacyOffice === 'true' && !selected) || (Boolean(query) && !selected && !option.dataset.label.includes(query));
         });
     };
     assignmentToggle?.addEventListener('click', () => { assignmentMenu.hidden = !assignmentMenu.hidden; assignmentToggle.setAttribute('aria-expanded', String(!assignmentMenu.hidden)); if (!assignmentMenu.hidden) assignmentSearch?.focus(); });
     assignmentSearch?.addEventListener('input', filterEmployeeLocations);
-    assignmentCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', () => { updateEmployeeLocationSummary(); updateEmployeePrimary(); filterEmployeeLocations(); }));
+    assignmentCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', () => { includeEmployeeParentOffices(); updateEmployeeLocationSummary(); updateEmployeePrimary(); filterEmployeeLocations(); }));
     assignmentPicker?.querySelector('[data-employee-location-reset]')?.addEventListener('click', () => { assignmentCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateEmployeeLocationSummary(); updateEmployeePrimary(); filterEmployeeLocations(); });
     assignmentMenu?.addEventListener('click', (event) => event.stopPropagation());
     document.addEventListener('click', (event) => { if (assignmentPicker && !assignmentPicker.contains(event.target)) closeEmployeeLocationMenu(); });
@@ -806,6 +814,7 @@
             }
             const selectedIds = new Set((button.dataset.officeIds || '').split(',').filter(Boolean));
             assignmentCheckboxes.forEach((checkbox) => { checkbox.checked = selectedIds.has(checkbox.value); });
+            includeEmployeeParentOffices();
             updateEmployeePrimary(button.dataset.primaryOfficeId || '');
             if (assignmentSearch) assignmentSearch.value = '';
             filterEmployeeLocations();
