@@ -29,7 +29,9 @@
                     <button class="admin-office-combobox-toggle" type="button" data-office-combobox-toggle aria-label="Buka daftar kantor" aria-expanded="false">⌄</button>
                     <div class="admin-office-options" id="assignment-office-options" data-office-combobox-menu role="listbox" hidden>
                     @foreach($offices as $office)
+                        @if($office->office_code)
                             <button type="button" class="admin-office-option" data-office-option role="option" data-value="{{ $office->office_name }}">{{ $office->display_name }}</button>
+                        @endif
                     @endforeach
                     </div>
                 </div>
@@ -129,10 +131,10 @@
                         <button type="button" class="admin-location-reset" data-location-reset>Ikuti kantor sesuai cabang pegawai</button>
                         <div class="admin-location-options" role="group" aria-label="Daftar lokasi absensi">
                             @foreach($offices as $office)
-                                <label class="admin-location-option" data-location-option data-label="{{ strtolower($office->office_name . ' ' . ($office->branch_name ?: '')) }}">
+                                <label class="admin-location-option" data-location-option data-legacy-office="{{ $office->office_code ? 'false' : 'true' }}" data-label="{{ strtolower($office->office_name . ' ' . ($office->branch_name ?: '')) }}" @if(!$office->office_code) hidden @endif>
                                     <input type="checkbox" name="office_ids[]" value="{{ $office->id }}" data-location-checkbox data-label="{{ $office->office_name }}">
                                     <span class="admin-location-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span>
-                                    <span><b>{{ $office->display_name }}</b><small>{{ $office->branch_name ? \App\Models\Office::displayName($office->branch_name) : 'Lokasi kantor aktif' }}</small></span>
+                                    <span><b>{{ $office->display_name }}</b><small>{{ $office->office_code ? ($office->branch_name ? \App\Models\Office::displayName($office->branch_name) : 'Lokasi kantor aktif') : 'Lokasi lama yang masih dipilih' }}</small></span>
                                 </label>
                             @endforeach
                         </div>
@@ -231,12 +233,15 @@
     };
     const filterLocationOptions = () => {
         const query = (locationSearch?.value || '').trim().toLowerCase();
-        locationOptions.forEach((option) => { option.hidden = Boolean(query) && !option.dataset.label.includes(query); });
+        locationOptions.forEach((option) => {
+            const selected = option.querySelector('[data-location-checkbox]')?.checked;
+            option.hidden = (option.dataset.legacyOffice === 'true' && !selected) || (Boolean(query) && !option.dataset.label.includes(query));
+        });
     };
     locationToggle?.addEventListener('click', () => { locationMenu.hidden = !locationMenu.hidden; locationToggle.setAttribute('aria-expanded', String(!locationMenu.hidden)); if (!locationMenu.hidden) locationSearch?.focus(); });
     locationSearch?.addEventListener('input', filterLocationOptions);
-    locationCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', () => { updateLocationSummary(); updatePrimaryOffice(); }));
-    locationPicker?.querySelector('[data-location-reset]')?.addEventListener('click', () => { locationCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateLocationSummary(); updatePrimaryOffice(); });
+    locationCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', () => { updateLocationSummary(); updatePrimaryOffice(); filterLocationOptions(); }));
+    locationPicker?.querySelector('[data-location-reset]')?.addEventListener('click', () => { locationCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateLocationSummary(); updatePrimaryOffice(); filterLocationOptions(); });
     locationMenu?.addEventListener('click', (event) => event.stopPropagation());
     document.addEventListener('click', (event) => { if (locationPicker && !locationPicker.contains(event.target)) closeLocationMenu(); });
 

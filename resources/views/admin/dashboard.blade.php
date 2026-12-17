@@ -391,10 +391,10 @@
                         <button type="button" class="admin-location-reset" data-employee-location-reset>Ikuti kantor sesuai cabang pegawai</button>
                         <div class="admin-location-options" role="group" aria-label="Daftar lokasi absensi">
                             @foreach(($assignmentOffices ?? collect()) as $office)
-                                <label class="admin-location-option" data-employee-location-option data-label="{{ strtolower($office->office_name . ' ' . ($office->branch_name ?: '')) }}">
+                                <label class="admin-location-option" data-employee-location-option data-legacy-office="{{ $office->office_code ? 'false' : 'true' }}" data-label="{{ strtolower($office->office_name . ' ' . ($office->branch_name ?: '')) }}" @if(!$office->office_code) hidden @endif>
                                     <input type="checkbox" name="office_ids[]" value="{{ $office->id }}" data-employee-location-checkbox data-label="{{ $office->office_name }}">
                                     <span class="admin-location-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span>
-                                    <span><b>{{ $office->display_name }}</b><small>{{ $office->branch_name ? \App\Models\Office::displayName($office->branch_name) : 'Lokasi kantor aktif' }}</small></span>
+                                    <span><b>{{ $office->display_name }}</b><small>{{ $office->office_code ? ($office->branch_name ? \App\Models\Office::displayName($office->branch_name) : 'Lokasi kantor aktif') : 'Lokasi lama yang masih dipilih' }}</small></span>
                                 </label>
                             @endforeach
                         </div>
@@ -824,12 +824,15 @@
     };
     const filterEmployeeLocations = () => {
         const query = (assignmentSearch?.value || '').trim().toLowerCase();
-        assignmentOptions.forEach((option) => { option.hidden = Boolean(query) && !option.dataset.label.includes(query); });
+        assignmentOptions.forEach((option) => {
+            const selected = option.querySelector('[data-employee-location-checkbox]')?.checked;
+            option.hidden = (option.dataset.legacyOffice === 'true' && !selected) || (Boolean(query) && !option.dataset.label.includes(query));
+        });
     };
     assignmentToggle?.addEventListener('click', () => { assignmentMenu.hidden = !assignmentMenu.hidden; assignmentToggle.setAttribute('aria-expanded', String(!assignmentMenu.hidden)); if (!assignmentMenu.hidden) assignmentSearch?.focus(); });
     assignmentSearch?.addEventListener('input', filterEmployeeLocations);
-    assignmentCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', () => { updateEmployeeLocationSummary(); updateEmployeePrimary(); }));
-    assignmentPicker?.querySelector('[data-employee-location-reset]')?.addEventListener('click', () => { assignmentCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateEmployeeLocationSummary(); updateEmployeePrimary(); });
+    assignmentCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', () => { updateEmployeeLocationSummary(); updateEmployeePrimary(); filterEmployeeLocations(); }));
+    assignmentPicker?.querySelector('[data-employee-location-reset]')?.addEventListener('click', () => { assignmentCheckboxes.forEach((checkbox) => { checkbox.checked = false; }); updateEmployeeLocationSummary(); updateEmployeePrimary(); filterEmployeeLocations(); });
     assignmentMenu?.addEventListener('click', (event) => event.stopPropagation());
     document.addEventListener('click', (event) => { if (assignmentPicker && !assignmentPicker.contains(event.target)) closeEmployeeLocationMenu(); });
     document.querySelectorAll('[data-open-employee-assignment]').forEach((button) => {

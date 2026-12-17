@@ -99,7 +99,7 @@ class AdminController extends Controller
                 ->whereNotNull('longitude')
                 ->when($request->user()->isScopedAdmin(), fn ($query) => $query->whereIn('id', $this->adminScope->officeIds($request->user())->all()))
                 ->orderBy('office_name')
-                ->get(['id', 'office_name', 'branch_name']),
+                ->get(['id', 'office_code', 'office_name', 'branch_name']),
         ]);
     }
 

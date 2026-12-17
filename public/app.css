@@ -2915,6 +2915,7 @@ summary { cursor: pointer; font-weight: 700; }
 .admin-location-reset:hover { color: var(--admin-ink); background: #eeeeef; }
 .admin-location-options { max-height: 230px; overflow-y: auto; padding: 0 8px 8px; }
 .admin-location-option { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; color: var(--admin-ink); cursor: pointer; }
+.admin-location-option[hidden] { display: none !important; }
 .admin-location-option:hover { background: var(--surface-soft); }
 .admin-location-option input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .admin-location-check { display: grid; width: 21px; height: 21px; flex: 0 0 21px; place-items: center; border: 1px solid #cfd1d8; border-radius: 6px; color: #fff; background: #fff; }
