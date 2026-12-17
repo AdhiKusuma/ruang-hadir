@@ -32,7 +32,7 @@ class OfficeResolver
         }
 
         if ($user->office_id !== null) {
-            return $offices->where('id', (int) $user->office_id)->values();
+            return $this->withCashOfficeParents($offices->where('id', (int) $user->office_id), $offices);
         }
 
         $branch = trim((string) $user->branch);
@@ -45,7 +45,7 @@ class OfficeResolver
             ->pluck('office_id');
 
         if ($explicitOfficeIds->isNotEmpty()) {
-            return $offices->whereIn('id', $explicitOfficeIds)->values();
+            return $this->withCashOfficeParents($offices->whereIn('id', $explicitOfficeIds), $offices);
         }
 
         $normalizedBranch = self::normalize($branch);
@@ -57,7 +57,28 @@ class OfficeResolver
 
         // Uncoded legacy points remain in the database for historical rows,
         // but new attendance must use active offices from the coded master.
-        $offices = $offices->filter(fn (Office $office) => trim((string) $office->office_code) !== '')->values();
+        $offices = $offices->filter(fn (Office $office) => trim((string) $office->office_code) !== '')
+            ->groupBy('office_code')
+            ->map(function (Collection $duplicates, string $code): Office {
+                $parentCode = preg_match('/^\d{6}$/', $code) ? substr($code, 0, 3).'000' : null;
+
+                return $duplicates->first(fn (Office $office) =>
+                    mb_strtolower((string) $office->office_type) === 'kantor kas'
+                    && $office->branch_code === $parentCode
+                ) ?? $duplicates->first();
+            })
+            ->values();
+
+        if (str_starts_with($normalizedBranch, 'kankas ')) {
+            $compactBranch = str_replace(' ', '', $normalizedBranch);
+            $exactCashOffices = $offices->filter(fn (Office $office) =>
+                mb_strtolower((string) $office->office_type) === 'kantor kas'
+                && str_replace(' ', '', self::normalize($office->office_name)) === $compactBranch
+            )->values();
+            if ($exactCashOffices->isNotEmpty()) {
+                return $this->withCashOfficeParents($exactCashOffices, $offices);
+            }
+        }
 
         $matched = $offices->filter(function (Office $office) use ($normalizedBranch, $branch) {
             $normalizedName = self::normalize($office->office_name);
@@ -80,17 +101,46 @@ class OfficeResolver
         })->values();
 
         if ($matched->isNotEmpty()) {
-            return $matched;
+            return $this->withCashOfficeParents($matched, $offices);
         }
 
         // "Gondang Rejo" and "Gondangrejo" (and similar legacy spacing)
         // refer to the same named cash office in the master directory.
         $compactBranch = str_replace(' ', '', $normalizedBranch);
 
-        return $offices->filter(fn (Office $office) =>
+        $matched = $offices->filter(fn (Office $office) =>
             str_replace(' ', '', self::normalize($office->office_name)) === $compactBranch
             || str_replace(' ', '', self::normalize($office->branch_name)) === $compactBranch
         )->values();
+
+        return $this->withCashOfficeParents($matched, $offices);
+    }
+
+    private function withCashOfficeParents(Collection $locations, Collection $offices): Collection
+    {
+        $cashOffices = $locations
+            ->filter(fn (Office $office) => mb_strtolower((string) $office->office_type) === 'kantor kas'
+                && trim((string) $office->office_code) !== '');
+
+        $parents = $cashOffices
+            ->map(fn (Office $office) => $offices->first(fn (Office $candidate) =>
+                $candidate->active
+                && $candidate->latitude !== null
+                && $candidate->longitude !== null
+                && mb_strtolower((string) $candidate->office_type) === 'kantor cabang'
+                && trim((string) $candidate->office_code) !== ''
+                && $candidate->office_code === $office->branch_code
+            ))
+            ->filter()
+            ->unique('id');
+
+        // Some old branch labels match cash offices in several parent branches.
+        // Do not grant access to multiple parent branches when the placement is ambiguous.
+        if ($parents->count() > 1) {
+            return $locations->values();
+        }
+
+        return $locations->concat($parents)->unique('id')->values();
     }
 
     public function nearest(User $user, float $latitude, float $longitude): ?array

@@ -625,46 +625,6 @@
 @endif
 <script>
 (() => {
-    const employeeFilterForm = document.querySelector('.employee-directory-filters');
-    const employeeSearchInput = employeeFilterForm?.querySelector('input[name="employee_search"]');
-    let employeeSearchTimer;
-    const employeeSearchShouldRefocus = new URL(window.location.href).searchParams.get('employee_focus') === '1';
-
-    const submitEmployeeSearch = () => {
-        if (!employeeFilterForm || !employeeSearchInput) return;
-        let focusMarker = employeeFilterForm.querySelector('input[name="employee_focus"]');
-        if (!focusMarker) {
-            focusMarker = document.createElement('input');
-            focusMarker.type = 'hidden';
-            focusMarker.name = 'employee_focus';
-            employeeFilterForm.appendChild(focusMarker);
-        }
-        focusMarker.value = '1';
-        employeeFilterForm.requestSubmit();
-    };
-
-    if (employeeSearchShouldRefocus && employeeSearchInput) {
-        window.requestAnimationFrame(() => {
-            employeeSearchInput.focus({ preventScroll: true });
-            employeeSearchInput.setSelectionRange(employeeSearchInput.value.length, employeeSearchInput.value.length);
-            const cleanUrl = new URL(window.location.href);
-            cleanUrl.searchParams.delete('employee_focus');
-            window.history.replaceState({}, '', cleanUrl);
-        });
-    }
-
-    employeeSearchInput?.addEventListener('input', () => {
-        window.clearTimeout(employeeSearchTimer);
-        employeeSearchTimer = window.setTimeout(submitEmployeeSearch, 400);
-    });
-
-    employeeSearchInput?.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        window.clearTimeout(employeeSearchTimer);
-        submitEmployeeSearch();
-    });
-
     const radiusToggleForm = document.querySelector('[data-radius-toggle-form]');
     const radiusStatus = radiusToggleForm?.querySelector('[data-radius-status]');
     const radiusStatusLabel = radiusToggleForm?.querySelector('[data-radius-status-label]');

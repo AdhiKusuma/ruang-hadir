@@ -31,6 +31,90 @@ class AttendanceScheduleTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_cash_office_employee_automatically_gets_active_parent_branch(): void
+    {
+        $cashOffice = Office::query()->where('office_code', '007001')->firstOrFail();
+        $parent = Office::query()->where('office_code', $cashOffice->branch_code)->firstOrFail();
+        $sibling = Office::query()->where('office_code', '007002')->firstOrFail();
+        $employee = User::factory()->create([
+            'role' => 'employee',
+            'branch' => 'Kantor Kas Suruh',
+            'office_id' => null,
+        ]);
+        $resolver = app(OfficeResolver::class);
+
+        $this->assertEqualsCanonicalizing(
+            [$cashOffice->id, $parent->id],
+            $resolver->allowedFor($employee)->pluck('id')->all(),
+        );
+        $this->assertNotContains($sibling->id, $resolver->allowedFor($employee)->pluck('id')->all());
+
+        $employee->update(['office_id' => $cashOffice->id]);
+        $this->assertEqualsCanonicalizing(
+            [$cashOffice->id, $parent->id],
+            $resolver->allowedFor($employee)->pluck('id')->all(),
+        );
+
+        $employee->allowedOffices()->sync([$cashOffice->id]);
+        $this->assertSame([$cashOffice->id], $resolver->allowedFor($employee->fresh())->pluck('id')->all());
+
+        $employee->allowedOffices()->detach();
+        $parent->update(['active' => false]);
+        $this->assertSame([$cashOffice->id], $resolver->allowedFor($employee->fresh())->pluck('id')->all());
+    }
+
+    public function test_ambiguous_cash_office_name_does_not_grant_multiple_parent_branches(): void
+    {
+        $employee = User::factory()->create([
+            'role' => 'employee',
+            'branch' => 'Kantor Kas Sidoharjo',
+            'office_id' => null,
+        ]);
+
+        $allowed = app(OfficeResolver::class)->allowedFor($employee);
+        $this->assertNotContains(
+            Office::query()->where('office_code', '007000')->firstOrFail()->id,
+            $allowed->pluck('id')->all(),
+        );
+        $this->assertNotContains(
+            Office::query()->where('office_code', '008000')->firstOrFail()->id,
+            $allowed->pluck('id')->all(),
+        );
+    }
+
+    public function test_exact_cash_office_name_takes_priority_over_similar_names(): void
+    {
+        $employee = User::factory()->create([
+            'role' => 'employee',
+            'branch' => 'Kantor Kas Sumber',
+            'office_id' => null,
+        ]);
+
+        $allowed = app(OfficeResolver::class)->allowedFor($employee);
+        $this->assertEqualsCanonicalizing(
+            Office::query()->whereIn('office_code', ['002002', '002000'])->pluck('id')->all(),
+            $allowed->pluck('id')->all(),
+        );
+    }
+
+    public function test_legacy_duplicate_office_code_uses_the_coded_parent_mapping(): void
+    {
+        $employee = User::factory()->create([
+            'role' => 'employee',
+            'branch' => 'Kantor Kas Karanganyar',
+            'office_id' => null,
+        ]);
+
+        $allowed = app(OfficeResolver::class)->allowedFor($employee);
+        $this->assertEqualsCanonicalizing(
+            [
+                Office::query()->where('office_code', '010001')->where('branch_code', '010000')->firstOrFail()->id,
+                Office::query()->where('office_code', '010000')->firstOrFail()->id,
+            ],
+            $allowed->pluck('id')->all(),
+        );
+    }
+
     public function test_branch_fallback_uses_active_coded_office_and_legacy_name_aliases(): void
     {
         $legacy = Office::create([
@@ -47,7 +131,10 @@ class AttendanceScheduleTest extends TestCase
         ]);
 
         $allowed = app(OfficeResolver::class)->allowedFor($employee);
-        $this->assertSame([$coded->id], $allowed->pluck('id')->all());
+        $this->assertEqualsCanonicalizing(
+            [$coded->id, Office::query()->where('office_code', $coded->branch_code)->firstOrFail()->id],
+            $allowed->pluck('id')->all(),
+        );
         $this->assertNotContains($legacy->id, $allowed->pluck('id')->all());
 
         $employee->update(['branch' => 'Kantor Cabang Kota Salatiga']);
