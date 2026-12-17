@@ -31,6 +31,13 @@ class AttendanceService
             ->get()
             ->keyBy('action');
 
+        if ($user->isSecurityGuard() && $date->isSameDay(Carbon::now(config('attendance.timezone'))) && ! $rows->get('CHECK_IN')) {
+            $openShift = $this->openSecurityShift($user, Carbon::now(config('attendance.timezone')));
+            if ($openShift) {
+                $rows->put('CHECK_IN', $openShift);
+            }
+        }
+
         return [
             'date' => $date->toDateString(),
             'check_in' => $rows->get('CHECK_IN'),
@@ -132,6 +139,16 @@ class AttendanceService
         $distance = $officeMatch['distance_m'] ?? null;
         $radius = $office ? (int) ($office->radius_m ?: config('attendance.default_radius_m')) : null;
         $status = $geofenceEnabled ? 'WITHIN_RADIUS' : 'RADIUS_DISABLED';
+        $openShift = $user->isSecurityGuard() ? $this->openSecurityShift($user, $now) : null;
+        if ($user->isSecurityGuard() && $action === 'CHECK_IN' && $openShift) {
+            throw new RuntimeException('Shift Satpam sebelumnya belum clock out. Catat pulang terlebih dahulu.');
+        }
+        if ($user->isSecurityGuard() && $action === 'CHECK_OUT' && ! $openShift) {
+            throw new RuntimeException('Tidak ada clock in Satpam yang masih terbuka. Ajukan koreksi jika lupa clock in.');
+        }
+        $attendanceDate = $openShift && $action === 'CHECK_OUT'
+            ? $openShift->attendance_date->toDateString()
+            : $now->toDateString();
 
         if ($geofenceEnabled && ! $office) {
             throw new RuntimeException('Koordinat kantor untuk branch Anda belum tersedia. Hubungi admin untuk melengkapi pemetaan kantor.');
@@ -156,7 +173,7 @@ class AttendanceService
             : $this->faces->verify($user, $faceCapture);
 
         $existing = Attendance::query()
-            ->where('attendance_date', $now->toDateString())
+            ->where('attendance_date', $attendanceDate)
             ->where('employee_id', $user->employee_id)
             ->where('action', $action)
             ->first();
@@ -167,7 +184,7 @@ class AttendanceService
 
         try {
             $created = Attendance::create([
-                'attendance_date' => $now->toDateString(),
+                'attendance_date' => $attendanceDate,
                 'logged_at' => $now,
                 'employee_id' => $user->employee_id,
                 'employee_name' => $user->name,
@@ -180,7 +197,7 @@ class AttendanceService
                 'source' => 'browser-geolocation',
                 'user_agent' => $userAgent,
                 'attendance_status' => $action === 'CHECK_IN'
-                    ? ($this->isLateAt($now) ? 'LATE' : 'ON_TIME')
+                    ? ($user->isSecurityGuard() || ! $this->isLateAt($now) ? 'ON_TIME' : 'LATE')
                     : null,
                 'office_id' => $office?->id,
                 'distance_m' => $distance,
@@ -189,12 +206,34 @@ class AttendanceService
                 'face_verified_at' => $now,
                 'face_model_version' => $faceVerification['model_version'],
             ]);
-            $this->facts->refreshEmployeeDateSafely($user->employee_id, $now);
+            $this->facts->refreshEmployeeDateSafely($user->employee_id, $attendanceDate);
 
             return $created;
         } catch (UniqueConstraintViolationException) {
             throw new RuntimeException('Absensi ini baru saja tercatat di perangkat lain. Muat ulang halaman.');
         }
+    }
+
+    private function openSecurityShift(User $user, Carbon $now): ?Attendance
+    {
+        $checkIn = Attendance::query()
+            ->where('employee_id', $user->employee_id)
+            ->where('action', 'CHECK_IN')
+            ->where('logged_at', '>=', $now->copy()->subHours(36))
+            ->where('logged_at', '<=', $now)
+            ->latest('logged_at')
+            ->first();
+
+        if (! $checkIn || Attendance::query()
+            ->where('employee_id', $user->employee_id)
+            ->where('action', 'CHECK_OUT')
+            ->where('logged_at', '>=', $checkIn->logged_at)
+            ->where('logged_at', '<=', $now)
+            ->exists()) {
+            return null;
+        }
+
+        return $checkIn;
     }
 
     public function applyCorrection(AttendanceRequest $request, bool $refreshFacts = true): void

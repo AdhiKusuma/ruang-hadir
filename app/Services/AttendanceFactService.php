@@ -25,7 +25,7 @@ class AttendanceFactService
         $date = $this->asDate($date);
         $userQuery = User::query()
             ->with('assignedOffice:id,office_name,branch_name')
-            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active'])
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active', 'role'])
             ->where('role', 'employee');
 
         if (! $force) {
@@ -68,7 +68,7 @@ class AttendanceFactService
         $date = $this->asDate($date);
         $user = User::query()
             ->with('assignedOffice:id,office_name,branch_name')
-            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active'])
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active', 'role'])
             ->where('role', 'employee')
             ->where('employee_id', $employeeId)
             ->first();
@@ -256,6 +256,7 @@ class AttendanceFactService
         $timestamp = now();
 
         $rows = $users->map(function (User $user) use ($date, $attendanceByEmployee, $approvedRequests, $cutoff, $schedule, $timestamp) {
+            $securityGuard = $user->isSecurityGuard();
             $records = $attendanceByEmployee->get($user->employee_id, collect());
             $checkIn = $this->preferred($records->where('action', 'CHECK_IN'));
             $checkOut = $this->preferred($records->where('action', 'CHECK_OUT'));
@@ -264,7 +265,7 @@ class AttendanceFactService
                 $checkIn ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_IN');
                 $checkOut ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_OUT');
             }
-            $lateByTime = $cutoff && $checkIn?->logged_at
+            $lateByTime = ! $securityGuard && $cutoff && $checkIn?->logged_at
                 ? $checkIn->logged_at->format('H:i') > $cutoff->format('H:i')
                 : false;
             $arrivalStatus = match (true) {
@@ -272,12 +273,12 @@ class AttendanceFactService
                 ! $checkIn => 'NONE',
                 $checkIn->isCorrection() => 'CORRECTION',
                 $lateByTime
-                    || (! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'LATE',
+                    || (! $securityGuard && ! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'LATE',
                 default => 'ON_TIME',
             };
             $workStatus = $approvedRequest
                 ? 'LEAVE'
-                : ($checkIn || $checkOut ? 'PRESENT' : ($schedule ? 'ABSENT' : 'OFF'));
+                : ($checkIn || $checkOut ? 'PRESENT' : ($schedule && ! $securityGuard ? 'ABSENT' : 'OFF'));
             $lateMinutes = $arrivalStatus === 'LATE' ? $this->lateMinutes($checkIn?->logged_at, $cutoff) : 0;
 
             return [

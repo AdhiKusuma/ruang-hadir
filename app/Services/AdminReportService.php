@@ -34,7 +34,7 @@ class AdminReportService
                 'allowedOffices:id,office_name,branch_name',
                 'faceProfile:id,user_id,model_version,enrolled_at,last_verified_at,last_match_score,verification_count',
             ])
-            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active'])
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'active', 'role'])
             ->where('role', 'employee')
             ->when(!$includeInactive, fn ($query) => $query->where('active', true))
             ->orderBy('name')
@@ -50,6 +50,7 @@ class AdminReportService
             ->overlapping($date->toDateString(), $date->toDateString())->get()->groupBy('employee_id') : collect();
 
         return $users->map(function (User $user) use ($attendanceByEmployee, $schedule, $cutoff, $approvedRequests, $date) {
+            $securityGuard = $user->isSecurityGuard();
             $records = $attendanceByEmployee->get($user->employee_id, collect());
             $checkIn = $this->preferred($records->where('action', 'CHECK_IN'));
             $checkOut = $this->preferred($records->where('action', 'CHECK_OUT'));
@@ -58,7 +59,7 @@ class AdminReportService
                 $checkIn ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_IN');
                 $checkOut ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_OUT');
             }
-            $lateByTime = $cutoff && $checkIn?->logged_at
+            $lateByTime = ! $securityGuard && $cutoff && $checkIn?->logged_at
                 ? $checkIn->logged_at->format('H:i') > $cutoff->format('H:i')
                 : false;
 
@@ -67,13 +68,13 @@ class AdminReportService
                 ! $checkIn => 'none',
                 $checkIn->isCorrection() => 'correction',
                 $lateByTime
-                    || (! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'late',
+                    || (! $securityGuard && ! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'late',
                 default => 'on_time',
             };
 
             $status = match (true) {
                 (bool) $approvedRequest => 'leave',
-                ! $checkIn && ! $checkOut => $schedule ? 'absent' : 'off',
+                ! $checkIn && ! $checkOut => $schedule && ! $securityGuard ? 'absent' : 'off',
                 $checkIn && $checkOut => 'complete',
                 default => 'present',
             };
@@ -104,7 +105,7 @@ class AdminReportService
                 'assignedOffice:id,office_name,branch_name',
                 'allowedOffices:id,office_name,branch_name',
             ])
-            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id'])
+            ->select(['id', 'employee_id', 'name', 'department', 'branch', 'office_id', 'role'])
             ->where('role', 'employee')
             ->where('active', true)
             ->orderBy('name')
@@ -175,6 +176,7 @@ class AdminReportService
             // metadata for every employee in a monthly export.
             $reportDate = $date->copy();
             foreach ($users as $user) {
+                $securityGuard = $user->isSecurityGuard();
                 $key = $date->toDateString().':'.$user->employee_id;
                 $fact = $factsByDateEmployee->get($key);
 
@@ -184,7 +186,7 @@ class AdminReportService
                     $arrival = match ($fact->arrival_status) {
                         'APPROVED_LEAVE' => 'leave',
                         'CORRECTION' => 'correction',
-                        'LATE' => 'late',
+                        'LATE' => $securityGuard ? 'on_time' : 'late',
                         'ON_TIME' => 'on_time',
                         default => 'none',
                     };
@@ -192,7 +194,7 @@ class AdminReportService
                         'LEAVE' => 'leave',
                         'OFF' => 'off',
                         'PRESENT' => $checkIn && $checkOut ? 'complete' : 'present',
-                        default => 'absent',
+                        default => $securityGuard ? 'off' : 'absent',
                     };
 
                     $rows->push([
@@ -205,7 +207,7 @@ class AdminReportService
                         'request_type' => $fact->request_type,
                         'check_in' => $checkIn,
                         'check_out' => $checkOut,
-                        'late_minutes' => (int) $fact->late_minutes,
+                        'late_minutes' => $securityGuard ? 0 : (int) $fact->late_minutes,
                         'face_score' => $fact->face_score,
                     ]);
 
@@ -223,7 +225,7 @@ class AdminReportService
                     $checkIn ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_IN');
                     $checkOut ??= $approvedRequest->scheduledAttendance($date, $schedule, 'CHECK_OUT');
                 }
-                $lateByTime = $cutoff && $checkIn?->logged_at
+                $lateByTime = ! $securityGuard && $cutoff && $checkIn?->logged_at
                     ? $checkIn->logged_at->format('H:i') > $cutoff->format('H:i')
                     : false;
                 $arrival = match (true) {
@@ -231,13 +233,13 @@ class AdminReportService
                     ! $checkIn => 'none',
                     $checkIn->isCorrection() => 'correction',
                     $lateByTime
-                        || (! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'late',
+                        || (! $securityGuard && ! $cutoff && strtoupper((string) $checkIn->attendance_status) === 'LATE') => 'late',
                     default => 'on_time',
                 };
                 $status = $approvedRequest
                     ? 'leave'
                     : (! $checkIn && ! $checkOut
-                        ? ($schedule ? 'absent' : 'off')
+                        ? ($schedule && ! $securityGuard ? 'absent' : 'off')
                         : ($checkIn && $checkOut ? 'complete' : 'present'));
 
                 $rows->push([

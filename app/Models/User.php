@@ -65,6 +65,11 @@ class User extends Authenticatable
         return $this->role === 'employee';
     }
 
+    public function isSecurityGuard(): bool
+    {
+        return $this->isEmployee() && mb_strtolower(trim((string) $this->department)) === 'satpam';
+    }
+
     public function hasGlobalAdminAccess(): bool
     {
         return $this->isAdmin() && strtoupper((string) ($this->admin_scope ?: 'ALL')) === 'ALL';

@@ -14,11 +14,12 @@
     $historyRows = collect($history ?? []);
     $historyByDate = $historyRows->groupBy(fn ($row) => $row->attendance_date->toDateString());
     $checkIns = $historyRows->where('action', 'CHECK_IN');
-    $lateCount = $checkIns->where('attendance_status', 'LATE')->count();
-    $onTimeCount = $checkIns->where('attendance_status', '!=', 'LATE')->count();
+    $securityGuard = (bool) ($securityGuard ?? false);
+    $lateCount = $securityGuard ? 0 : $checkIns->where('attendance_status', 'LATE')->count();
+    $onTimeCount = $securityGuard ? $checkIns->count() : $checkIns->where('attendance_status', '!=', 'LATE')->count();
     $completionRate = $checkIns->count() > 0 ? round(($historyRows->where('action', 'CHECK_OUT')->count() / $checkIns->count()) * 100) : 0;
     $canCheckIn = !$state['check_in'];
-    $canCheckOut = !$state['check_out'];
+    $canCheckOut = !$state['check_out'] && (! $securityGuard || (bool) $state['check_in']);
     $defaultAction = $canCheckIn ? 'CHECK_IN' : ($canCheckOut ? 'CHECK_OUT' : null);
     $phase = $defaultAction === null ? 'done' : ($defaultAction === 'CHECK_OUT' ? 'out' : 'in');
     $faceEnrolled = (bool) ($faceEnrolled ?? false);
@@ -60,7 +61,7 @@
             <section class="card s7 presence" aria-labelledby="presence-title">
                 <div class="pres-top">
                     <div>
-                        <h2 id="presence-title">Kehadiran hari ini <small>Shift reguler</small></h2>
+                        <h2 id="presence-title">Kehadiran hari ini <small>{{ $securityGuard ? 'Shift fleksibel' : 'Shift reguler' }}</small></h2>
                         <div class="bigclock"><span id="live-clock">{{ now(config('attendance.timezone'))->format('H:i') }}</span><span>WIB</span></div>
                         <div class="meta">
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><b>{{ \App\Models\Office::displayName($officeName) }}</b><span class="chip chip-pending" id="geofence-chip" data-enabled="{{ $geofenceEnabled ? '1' : '0' }}">{{ $geofenceEnabled ? 'Memeriksa lokasi…' : 'Radius nonaktif · ' . $radius . ' m' }}</span></div>
@@ -103,10 +104,10 @@
                             $dayIn = $dayRows->firstWhere('action', 'CHECK_IN');
                             $dayOut = $dayRows->firstWhere('action', 'CHECK_OUT');
                             $dayStatus = $dayIn
-                                ? ($dayIn->attendance_status === 'LATE' ? 'Terlambat' : 'Hadir')
-                                : ($day->isSunday() ? 'Libur' : 'Belum absen');
+                                ? (! $securityGuard && $dayIn->attendance_status === 'LATE' ? 'Terlambat' : 'Hadir')
+                                : ($securityGuard ? 'Belum ada shift' : ($day->isSunday() ? 'Libur' : 'Belum absen'));
                             $dayStatusClass = $dayIn
-                                ? ($dayIn->attendance_status === 'LATE' ? 'warn' : 'ok')
+                                ? (! $securityGuard && $dayIn->attendance_status === 'LATE' ? 'warn' : 'ok')
                                 : '';
                         @endphp
                         <div class="day {{ $day->isSameDay($today) ? 'is-today' : '' }}"><div><span class="dn">{{ $day->translatedFormat('D') }}</span><span class="dd">{{ $day->format('d') }}</span></div><span class="pill {{ $dayStatusClass }}">{{ $dayStatus }}</span><div class="tm">Masuk <b>{{ $dayIn?->logged_at?->format('H:i') ?: '—' }}</b><br>Pulang <b>{{ $dayOut?->logged_at?->format('H:i') ?: '—' }}</b></div></div>
@@ -133,9 +134,9 @@
                             @php
                                 $heatRows = $historyByDate->get($heatDay->toDateString(), collect());
                                 $heatIn = $heatRows->firstWhere('action', 'CHECK_IN');
-                                $heatClass = !$heatIn ? 'empty' : ($heatIn->attendance_status === 'LATE' ? 'late' : 'on-time');
+                                $heatClass = !$heatIn ? 'empty' : (! $securityGuard && $heatIn->attendance_status === 'LATE' ? 'late' : 'on-time');
                             @endphp
-                            <span class="heat-cell {{ $heatClass }}" title="{{ $heatDay->format('d/m/Y') }} · {{ $heatIn ? ($heatIn->attendance_status === 'LATE' ? 'Terlambat' : 'Tepat waktu') : 'Tidak tercatat' }}"></span>
+                            <span class="heat-cell {{ $heatClass }}" title="{{ $heatDay->format('d/m/Y') }} · {{ $heatIn ? (! $securityGuard && $heatIn->attendance_status === 'LATE' ? 'Terlambat' : 'Hadir') : 'Tidak tercatat' }}"></span>
                         @endforeach
                     </div>
                 </div>
@@ -177,7 +178,7 @@
                                 $in = $rows->firstWhere('action', 'CHECK_IN');
                                 $out = $rows->firstWhere('action', 'CHECK_OUT');
                                 $date = \Carbon\Carbon::parse($dateKey, config('attendance.timezone'))->locale('id');
-                                $isLate = $in?->attendance_status === 'LATE';
+                                $isLate = ! $securityGuard && $in?->attendance_status === 'LATE';
                                 $duration = '—';
                                 if ($in?->logged_at && $out?->logged_at) {
                                     $minutes = max(0, $in->logged_at->diffInMinutes($out->logged_at, false));

@@ -108,7 +108,8 @@ class EmployeeController extends Controller
         return view('employee.dashboard', [
             'state' => $this->attendance->state($request->user(), $date),
             'schedule' => $this->attendance->scheduleFor($date),
-            'scheduleLabel' => $this->attendance->scheduleLabelFor($date),
+            'scheduleLabel' => $request->user()->isSecurityGuard() ? 'Fleksibel' : $this->attendance->scheduleLabelFor($date),
+            'securityGuard' => $request->user()->isSecurityGuard(),
             'geofenceEnabled' => $this->attendance->geofenceEnabled(),
             'radius' => $assignedOffice?->radius_m ?: config('attendance.default_radius_m'),
             // Admin accounts do not use the employee attendance flow and do not need face enrollment.
