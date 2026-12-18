@@ -30,6 +30,78 @@ DB_PASSWORD=ganti_dengan_password_kuat
 
 Gunakan user database khusus aplikasi dengan hak minimum pada database aplikasi. Jangan memakai akun root untuk deployment.
 
+## Sinkronisasi penempatan dari SIMPEG
+
+Koneksi SIMPEG dipakai untuk membaca `tb_jabatan` (`id_peg`, `status_jab`,
+`unit_kerja`, `tmt_jabatan`). Hak SELECT cukup. Struktur lokal yang sama dapat
+dipakai untuk pengujian; sinkronisasi di server membaca data dari koneksi server.
+Jangan menerapkan data lokal yang belum diperbarui ke database produksi.
+
+Atur `.env` Ruang Hadir di server dengan kredensial yang sudah tersedia:
+
+```dotenv
+SIMPEG_DB_HOST=127.0.0.1
+SIMPEG_DB_PORT=3306
+SIMPEG_DB_DATABASE=dev_simpeg
+SIMPEG_DB_USERNAME=dev_simpeg
+SIMPEG_DB_PASSWORD="isi_password_database"
+SIMPEG_DB_SOCKET=
+SIMPEG_SYNC_OFFICES_ENABLED=false
+```
+
+Setelah kode fitur ini terpasang di server, jalankan pratinjau:
+
+```bash
+cd /www/wwwroot/ruanghadir.bkkjateng.co.id
+runuser -u www -- /www/server/php/84/bin/php artisan config:clear
+runuser -u www -- /www/server/php/84/bin/php artisan simpeg:sync-offices
+```
+
+Pratinjau menampilkan ID/nama pegawai, kantor lama, kantor baru, kode kantor,
+dan lokasi izin baru. Terapkan semua atau satu pegawai:
+
+```bash
+runuser -u www -- /www/server/php/84/bin/php artisan simpeg:sync-offices --apply
+# Alternatif untuk satu pegawai, ganti NIP dengan ID pegawai sebenarnya:
+runuser -u www -- /www/server/php/84/bin/php artisan simpeg:sync-offices --employee=NIP
+runuser -u www -- /www/server/php/84/bin/php artisan simpeg:sync-offices --employee=NIP --apply
+```
+
+Penempatan menggunakan jabatan aktif dengan TMT terbaru yang sudah berlaku
+pada tanggal berjalan di zona waktu absensi. Status `Atif` lama juga diterima.
+TMT kosong/`0000-00-00` dianggap referensi lama dan kalah dari TMT yang terisi.
+Jabatan masa depan tidak diterapkan lebih awal. Konflik kantor pada TMT terbaru,
+tanggal tidak valid, kode kantor tidak ditemukan/ganda/nonaktif, atau cabang
+induk tanpa titik aktif akan dilaporkan dan dilewati.
+
+Kode `unit_kerja` dicocokkan ke `offices.office_code`; ID angka kantor tetap
+menggunakan database Ruang Hadir di server. Hanya akun pegawai yang sudah ada
+yang diperbarui. Saat kantor utama berubah, lokasi izin lama diganti kantor
+baru dan cabang induk aktifnya untuk kantor kas. Jika kantor utama sama,
+lokasi tambahan manual tetap dipertahankan. PIN, data wajah, koordinat kantor,
+riwayat absensi, dan pengajuan tidak diperbarui oleh sinkronisasi. Setiap
+perubahan dicatat di `audit_logs`; rekap untuk hari berjalan diperbarui.
+
+Untuk otomatisasi, ubah `SIMPEG_SYNC_OFFICES_ENABLED=true`, lalu:
+
+```bash
+runuser -u www -- /www/server/php/84/bin/php artisan config:cache
+runuser -u www -- /www/server/php/84/bin/php artisan schedule:list
+```
+
+Jadwal sinkronisasi berjalan setiap lima menit melalui scheduler Laravel.
+Pastikan aaPanel/cron sudah menjalankan `schedule:run` setiap menit. Jika sudah
+ada scheduler aplikasi ini, gunakan jadwal yang ada. Contoh untuk cron root:
+
+```cron
+* * * * * cd /www/wwwroot/ruanghadir.bkkjateng.co.id && runuser -u www -- /www/server/php/84/bin/php artisan schedule:run >> /dev/null 2>&1
+```
+
+Output otomatis tersedia di `storage/logs/simpeg-office-sync.log`; kegagalan
+koneksi dicatat di log Laravel. Untuk menghentikan sinkronisasi otomatis, set
+`SIMPEG_SYNC_OFFICES_ENABLED=false` dan jalankan `artisan config:cache` kembali.
+Tidak diperlukan migration atau perubahan struktur tabel SIMPEG.
+
 ## Import spreadsheet
 
 Buka **Dashboard admin → Import & Export Data**, pilih dataset, lalu unggah `.xlsx`, `.xls`, `.csv`, atau `.txt`.

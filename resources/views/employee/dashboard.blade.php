@@ -343,6 +343,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script src="{{ asset('request-attachment.js') }}?v={{ filemtime(public_path('request-attachment.js')) }}" data-max-bytes="{{ config('attendance.request_attachment_max_kb') * 1024 }}"></script>
+<script src="{{ asset('attendance-location.js') }}?v={{ filemtime(public_path('attendance-location.js')) }}"></script>
 <script>
 (() => {
     const editSheet = document.querySelector('#edit-request-sheet');
@@ -426,6 +427,8 @@
     let faceSubmitInProgress = false;
     let locationRetryInProgress = false;
     let locationRetryAttempt = 0;
+    let locationStatusAttempt = 0;
+    let geofenceCheckInProgress = false;
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const showToast = (message) => { toast.textContent = message; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), 4200); };
     const setFaceStatus = (message, kind = '') => { if (!faceStatus) return; faceStatus.textContent = message; faceStatus.className = 'face-status' + (kind ? ' ' + kind : ''); };
@@ -501,24 +504,7 @@
             clearTimeout(timer);
         }
     };
-    const getAttendancePosition = () => new Promise((resolve, reject) => {
-        if (!navigator.geolocation) { reject(new Error('Perangkat ini tidak menyediakan lokasi.')); return; }
-        let settled = false;
-        const finish = (callback, value) => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            callback(value);
-        };
-        const timer = setTimeout(() => finish(reject, new Error('Lokasi belum diterima. Periksa izin lokasi perangkat, lalu coba lagi.')), 17000);
-        navigator.geolocation.getCurrentPosition(
-            (position) => finish(resolve, position),
-            (error) => finish(reject, new Error(error.code === 1
-                ? 'Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini, lalu coba lagi.'
-                : 'Lokasi belum tersedia. Pastikan lokasi perangkat aktif, lalu coba lagi.')),
-            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-        );
-    });
+    const getAttendancePosition = () => window.getFreshAttendancePosition();
     const setAttendancePosition = (position) => {
         pendingAttendancePosition = position;
         document.querySelector('#attendance-latitude').value = position.coords.latitude;
@@ -743,6 +729,7 @@
         if (pendingLocationStatus?.status === 'outside') {
             if (locationRetryInProgress) return;
             const attempt = ++locationRetryAttempt;
+            locationStatusAttempt += 1;
             locationRetryInProgress = true;
             renderAttendanceConfirmation();
             try {
@@ -751,7 +738,7 @@
                 if (attempt !== locationRetryAttempt || !attendanceConfirmSheet?.open) return;
                 setAttendancePosition(position);
                 pendingLocationStatus = status;
-                renderGeofence(status.status, status.label);
+                renderLocationStatus(status);
                 if (['within', 'disabled'].includes(status.status)) {
                     if (faceRequired) {
                         attendanceConfirmSheet?.close();
@@ -884,17 +871,27 @@
         }
     };
     const renderGeofence = (status, label) => { if (!geofenceChip) return; geofenceChip.classList.remove('chip-pending', 'chip-within', 'chip-outside', 'chip-disabled', 'chip-unmapped'); geofenceChip.classList.add('chip-' + status); geofenceChip.textContent = label; };
+    const renderLocationStatus = (result) => {
+        renderGeofence(result.status, result.status === 'outside' && Number.isFinite(Number(result.distance_m))
+            ? `Di luar area · ${Math.round(Number(result.distance_m))} m dari kantor`
+            : result.label);
+        const officeLabel = geofenceChip?.previousElementSibling;
+        if (officeLabel && result.office_name) officeLabel.textContent = displayOfficeName(result.office_name);
+    };
     const checkGeofence = async () => {
-        if (!geofenceChip || geofenceChip.dataset.enabled !== '1') return;
+        if (!geofenceChip || geofenceChip.dataset.enabled !== '1' || submitted || geofenceCheckInProgress) return;
         if (!navigator.geolocation) { renderGeofence('unmapped', 'Lokasi tidak tersedia'); return; }
+        const attempt = ++locationStatusAttempt;
+        geofenceCheckInProgress = true;
         try {
-                const position = await getAttendancePosition();
-                const result = await fetchLocationStatus(position);
-                renderGeofence(result.status, result.status === 'outside' && Number.isFinite(Number(result.distance_m))
-                    ? `Di luar area · ${Math.round(Number(result.distance_m))} m dari kantor`
-                    : result.label);
+            const position = await getAttendancePosition();
+            if (attempt !== locationStatusAttempt) return;
+            const result = await fetchLocationStatus(position);
+            if (attempt === locationStatusAttempt) renderLocationStatus(result);
         } catch (error) {
-                renderGeofence('unmapped', 'Status lokasi belum tersedia');
+            if (attempt === locationStatusAttempt) renderGeofence('unmapped', 'Status lokasi belum tersedia');
+        } finally {
+            geofenceCheckInProgress = false;
         }
     };
     const actionLabel = () => 'Ketuk tombol untuk mencatat kehadiran';
@@ -924,6 +921,7 @@
             return;
         }
         submitted = true;
+        locationStatusAttempt += 1;
         hold.classList.add('checking');
         hold.setAttribute('aria-busy', 'true');
         actionButtons.forEach((button) => { button.disabled = true; });
@@ -933,7 +931,7 @@
             document.querySelector('#attendance-action').value = selectedAction;
             setAttendancePosition(position);
             pendingLocationStatus = await fetchLocationStatus(position);
-            renderGeofence(pendingLocationStatus.status, pendingLocationStatus.label);
+            renderLocationStatus(pendingLocationStatus);
             if (pendingLocationStatus.status === 'outside') {
                 hold.classList.remove('checking');
                 renderAttendanceConfirmation();
@@ -983,6 +981,10 @@
     attendanceConfirmSheet?.addEventListener('cancel', (event) => { event.preventDefault(); closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.'); });
     attendanceConfirmSheet?.addEventListener('click', (event) => { if (event.target === attendanceConfirmSheet) closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.'); });
     checkGeofence();
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkGeofence();
+    });
+    window.addEventListener('pageshow', (event) => { if (event.persisted) checkGeofence(); });
     actionButtons.forEach((button) => button.addEventListener('click', () => {
         if (submitted || !available[button.dataset.attendanceAction]) return;
         setAction(button.dataset.attendanceAction);

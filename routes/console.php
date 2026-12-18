@@ -1,15 +1,15 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Schedule;
 use App\Models\Attendance;
 use App\Models\AttendanceRequest;
+use App\Models\User;
 use App\Services\AttendanceFactService;
 use App\Services\AttendanceService;
 use Carbon\Carbon;
-use App\Models\User;
+use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -32,7 +32,7 @@ Artisan::command('ruang:admin {employee_id?}', function (?string $employeeId = n
         ],
     );
 
-    $this->info('Akun admin tersimpan: ' . $employeeId);
+    $this->info('Akun admin tersimpan: '.$employeeId);
 })->purpose('Create or replace an administrator account without storing a plain PIN');
 
 Artisan::command('ruang:duplicates', function () {
@@ -42,7 +42,7 @@ Artisan::command('ruang:duplicates', function () {
         ->havingRaw('COUNT(*) > 1')
         ->get();
 
-    $this->info('Kunci duplikat: ' . $duplicates->count());
+    $this->info('Kunci duplikat: '.$duplicates->count());
     $this->line('Database memakai unique key tanggal + employee_id + action untuk data baru.');
 })->purpose('Check duplicate attendance keys before a migration or cleanup');
 
@@ -53,7 +53,8 @@ Artisan::command('ruang:olap:refresh {--date=} {--from=} {--to=}', function (Att
     if ($dateOption) {
         $date = Carbon::parse($dateOption, $timezone);
         $count = $facts->refreshDate($date);
-        $this->info('Fact absensi diperbarui untuk ' . $date->toDateString() . ': ' . $count . ' baris.');
+        $this->info('Fact absensi diperbarui untuk '.$date->toDateString().': '.$count.' baris.');
+
         return;
     }
 
@@ -61,9 +62,9 @@ Artisan::command('ruang:olap:refresh {--date=} {--from=} {--to=}', function (Att
     $to = $this->option('to') ?: now($timezone)->toDateString();
     $fromDate = Carbon::parse($from, $timezone);
     $toDate = Carbon::parse($to, $timezone);
-    $this->info('Membangun fact absensi dari ' . $fromDate->toDateString() . ' sampai ' . $toDate->toDateString() . '...');
+    $this->info('Membangun fact absensi dari '.$fromDate->toDateString().' sampai '.$toDate->toDateString().'...');
     $count = $facts->refreshRange($fromDate, $toDate);
-    $this->info('Fact absensi selesai: ' . $count . ' baris diproses.');
+    $this->info('Fact absensi selesai: '.$count.' baris diproses.');
 })->purpose('Build or refresh the attendance OLAP read model');
 
 Artisan::command('ruang:attendance:replay-overnight {--from=} {--to=} {--employee=} {--dry-run}', function (AttendanceService $attendance, AttendanceFactService $facts) {
@@ -86,6 +87,7 @@ Artisan::command('ruang:attendance:replay-overnight {--from=} {--to=} {--employe
             $total++;
             if ($dryRun) {
                 $this->line("{$request->request_id} · {$request->employee_id} · {$request->attendance_date->toDateString()}");
+
                 continue;
             }
 
@@ -112,6 +114,12 @@ Artisan::command('ruang:attendance:replay-overnight {--from=} {--to=} {--employe
 Schedule::command('ruang:olap:refresh --date=today')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+Schedule::command('simpeg:sync-offices --apply')
+    ->everyFiveMinutes()
+    ->when(fn () => config('simpeg.sync_offices_enabled'))
+    ->withoutOverlapping(15)
+    ->appendOutputTo(storage_path('logs/simpeg-office-sync.log'));
 
 // Prune notifications older than 90 days, runs daily at midnight.
 Schedule::command('notifications:prune --days=90')

@@ -3,13 +3,15 @@
 namespace App\Services;
 
 use App\Models\Office;
-use Illuminate\Support\Facades\DB;
 
 class AttendanceReportOfficeFilter
 {
     private array $units;
+
     private array $employees;
+
     private array $names = [];
+
     private array $officeCodes = [];
 
     public function __construct()
@@ -48,25 +50,7 @@ class AttendanceReportOfficeFilter
         }
 
         try {
-            return DB::connection('simpeg')
-                ->table('tb_jabatan')
-                ->select(['id_peg', 'unit_kerja'])
-                ->whereIn('status_jab', ['Aktif', 'Atif'])
-                ->whereNotNull('id_peg')
-                ->whereNotNull('unit_kerja')
-                ->get()
-                ->groupBy('id_peg')
-                ->map(function ($rows): ?string {
-                    $codes = $rows->pluck('unit_kerja')
-                        ->map(fn ($code) => trim((string) $code))
-                        ->filter()
-                        ->unique()
-                        ->values();
-
-                    return $codes->count() === 1 ? $codes->first() : null;
-                })
-                ->filter()
-                ->all();
+            return app(SimpegOfficeAssignments::class)->read()['assignments'];
         } catch (\Throwable $error) {
             report($error);
 
@@ -88,6 +72,7 @@ class AttendanceReportOfficeFilter
                 ? $this->units[$selected]['branch_code'] === ($this->units[$employeeCode]['branch_code'] ?? null)
                 : $selected === $employeeCode;
         }
+
         return $user->office_id !== null
             ? (string) $user->office_id === (string) $office->id
             : OfficeResolver::normalize($user->branch) === OfficeResolver::normalize($office->office_name);
