@@ -41,7 +41,11 @@ class EmployeeController extends Controller
         // visible today when the employee opens the notification.
         $periodStart = $date->copy()->subDays(60)->toDateString();
         $periodEnd   = $date->toDateString();
-        $request->validate(['history_month' => ['nullable', 'date_format:Y-m', 'before_or_equal:'.now(config('attendance.timezone'))->format('Y-m')]]);
+        $request->validate(['history_month' => ['bail', 'nullable', 'date_format:Y-m', function ($attribute, $value, $fail): void {
+            if ($value > now(config('attendance.timezone'))->format('Y-m')) {
+                $fail('Bulan riwayat tidak boleh melebihi bulan berjalan.');
+            }
+        }]], ['history_month.date_format' => 'Bulan riwayat tidak valid. Pilih bulan dan tahun yang tersedia.']);
         $historyMonth = Carbon::createFromFormat('!Y-m', $request->input('history_month') ?: $date->format('Y-m'), config('attendance.timezone'));
         $historyStart = $historyMonth->toDateString();
         $historyEnd = $historyMonth->copy()->endOfMonth()->min(now(config('attendance.timezone')))->toDateString();
@@ -333,6 +337,17 @@ class EmployeeController extends Controller
             'correction_time_out' => ['required_if:correction_action,CHECK_OUT,BOTH', 'nullable', 'date_format:H:i'],
             'reason' => ['required', 'string', 'max:2000'],
             'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.config('attendance.request_attachment_max_kb')],
+        ], [
+            'attendance_date.required' => 'Tanggal awal koreksi wajib diisi.',
+            'attendance_date.date_format' => 'Tanggal awal koreksi tidak valid. Gunakan format tanggal yang tersedia.',
+            'attendance_date.before_or_equal' => 'Tanggal awal koreksi tidak boleh melebihi hari ini (WIB).',
+            'end_date.date_format' => 'Tanggal akhir koreksi tidak valid. Gunakan format tanggal yang tersedia.',
+            'end_date.after_or_equal' => 'Tanggal akhir koreksi tidak boleh sebelum tanggal awal.',
+            'end_date.before_or_equal' => 'Tanggal akhir koreksi tidak boleh melebihi hari ini (WIB).',
+            'correction_time_in.required_if' => 'Jam clock in wajib diisi untuk koreksi yang dipilih.',
+            'correction_time_out.required_if' => 'Jam clock out wajib diisi untuk koreksi yang dipilih.',
+            'correction_time_in.date_format' => 'Jam clock in harus menggunakan format HH:MM.',
+            'correction_time_out.date_format' => 'Jam clock out harus menggunakan format HH:MM.',
         ]);
         $start = Carbon::parse($validated['attendance_date'], config('attendance.timezone'));
         $end = Carbon::parse($validated['end_date'] ?? $validated['attendance_date'], config('attendance.timezone'));

@@ -113,4 +113,18 @@ class EmployeeLeaveHistoryTest extends TestCase
         $this->assertDatabaseCount('attendances', 0);
     }
 
+    public function test_current_month_is_valid_at_month_boundary_and_invalid_month_messages_are_readable(): void
+    {
+        $this->app->setLocale('id');
+        $this->travelTo(\Carbon\Carbon::parse('2027-01-01 00:05:00', 'Asia/Jakarta'));
+        $user = User::factory()->create();
+        $this->actingAs($user)->get(route('employee.dashboard', ['history_month' => '2027-01']))
+            ->assertOk()->assertSessionHasNoErrors()->assertViewHas('historyMonth', '2027-01');
+        $this->get(route('employee.dashboard', ['history_month' => '2026-12']))->assertOk();
+        $this->get(route('employee.dashboard', ['history_month' => '2027-02']))
+            ->assertSessionHasErrors(['history_month' => 'Bulan riwayat tidak boleh melebihi bulan berjalan.']);
+        $this->get(route('employee.dashboard', ['history_month' => '2027-13']))
+            ->assertSessionHasErrors(['history_month' => 'Bulan riwayat tidak valid. Pilih bulan dan tahun yang tersedia.']);
+    }
+
 }

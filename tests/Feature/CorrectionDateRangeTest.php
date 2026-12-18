@@ -93,4 +93,13 @@ class CorrectionDateRangeTest extends TestCase
         $this->assertSame($sharedPath, $rows[1]->fresh()->attachment_path);
         Storage::disk('local')->assertExists($rows[0]->fresh()->attachment_path);
     }
+    public function test_future_date_validation_has_indonesian_message_even_without_translation_files(): void
+    {
+        $this->app->setLocale('id');
+        $this->actingAs(User::factory()->create());
+        $this->post(route('employee.requests.correction'), $this->payload(['end_date' => '2026-12-19']))
+            ->assertSessionHasErrors(['end_date' => 'Tanggal akhir koreksi tidak boleh melebihi hari ini (WIB).']);
+        $this->assertDatabaseCount('attendance_requests', 0);
+    }
+
 }
