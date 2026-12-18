@@ -506,7 +506,7 @@
         <div class="approval-workspace">
             <section class="approval-results" aria-label="Daftar pengajuan">
                 <div class="approval-results-heading">
-                    <div><span class="eyebrow">DAFTAR PENGAJUAN</span><h2>{{ number_format($requests->total(), 0, ',', '.') }} pengajuan</h2></div>
+                    <div><span class="eyebrow">DAFTAR PENGAJUAN</span><h2>{{ number_format($approvalGroups->total(), 0, ',', '.') }} pengajuan</h2></div>
                     <div class="approval-results-actions">
                         <span>Terbaru</span>
                         @if(($approvalStatus ?? 'PENDING') === 'PENDING' && $requests->total() > 0)
@@ -521,7 +521,25 @@
                     </div>
                 </div>
                 <div class="admin-approval-list">
-                    @forelse($requests as $item)
+                    @forelse($approvalGroups as $approvalGroup)
+                        @if($approvalGroup->count() > 1)
+                            @php
+                                $rangeFirst = $approvalGroup->first();
+                                $rangeLast = $approvalGroup->last();
+                                $rangeSelected = request()->filled('approval_selected') && $approvalGroup->contains('id', $approvalSelectedItem?->id);
+                                $rangeStatuses = $approvalGroup->countBy('status');
+                                $rangeStatus = $rangeStatuses->count() === 1 ? $rangeFirst->status : 'MIXED';
+                            @endphp
+                            <details class="admin-approval-range" @if($rangeSelected) open @endif>
+                                <summary>
+                                    <span class="admin-avatar" aria-hidden="true">{{ mb_substr(trim((string) $rangeFirst->employee_name), 0, 1) }}</span>
+                                    <span class="approval-request-copy"><strong>{{ $rangeFirst->employee_name }}</strong><span>{{ $rangeFirst->employee_id }} · {{ $rangeFirst->department ?: 'Pegawai' }}</span><small>{{ $requestLabel($rangeFirst->request_type) }} · {{ $rangeFirst->attendance_date->locale('id')->translatedFormat('d M Y') }} – {{ $rangeLast->attendance_date->locale('id')->translatedFormat('d M Y') }}</small><small>{{ $approvalGroup->count() }} tanggal · Buka rincian per tanggal</small></span>
+                                    <span class="approval-status-pill {{ $rangeStatus === 'APPROVED' ? 'is-approved' : ($rangeStatus === 'REJECTED' ? 'is-rejected' : 'is-pending') }}">{{ $rangeStatus === 'MIXED' ? 'Sebagian ditinjau' : ($rangeStatus === 'APPROVED' ? 'Disetujui' : ($rangeStatus === 'REJECTED' ? 'Ditolak' : 'Menunggu')) }}</span>
+                                    <svg class="admin-approval-range-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                                </summary>
+                                <div class="admin-approval-range-dates">
+                        @endif
+                        @foreach($approvalGroup as $item)
                         @php
                             $approvalName = trim((string) $item->employee_name);
                             $approvalParts = preg_split('/\s+/', $approvalName, -1, PREG_SPLIT_NO_EMPTY);
@@ -534,14 +552,19 @@
                         @endphp
                         <a class="approval-request-row {{ $approvalSelectedItem?->id === $item->id ? 'is-selected' : '' }}" href="{{ route('admin.approvals', $approvalItemQuery) }}">
                             <span class="admin-avatar" aria-hidden="true">{{ strtoupper($approvalInitials ?: '—') }}</span>
-                            <span class="approval-request-copy"><strong>{{ $approvalName }}</strong><span>{{ $item->employee_id }} · {{ $item->department ?: 'Pegawai' }}</span><small>{{ $approvalItemType }} · {{ $item->attendance_date?->locale('id')->translatedFormat('d M Y') }} · {{ $approvalItemOffice }}</small></span>
+                            <span class="approval-request-copy">@if($approvalGroup->count() > 1)<strong>{{ $item->attendance_date?->locale('id')->translatedFormat('D, d M Y') }}</strong><small>{{ ['CHECK_IN' => 'Clock in', 'CHECK_OUT' => 'Clock out', 'BOTH' => 'Clock in & out'][$item->correction_action] ?? $approvalItemType }} · Lihat dan tinjau</small>@else<strong>{{ $approvalName }}</strong><span>{{ $item->employee_id }} · {{ $item->department ?: 'Pegawai' }}</span><small>{{ $approvalItemType }} · {{ $item->attendance_date?->locale('id')->translatedFormat('d M Y') }} · {{ $approvalItemOffice }}</small>@endif</span>
                             <span class="approval-status-pill {{ $approvalItemStatusClass }}">{{ $item->status === 'APPROVED' ? 'Disetujui' : ($item->status === 'REJECTED' ? 'Ditolak' : 'Menunggu') }}</span>
                         </a>
+                        @endforeach
+                        @if($approvalGroup->count() > 1)
+                                </div>
+                            </details>
+                        @endif
                     @empty
                         <div class="admin-approval-empty"><strong>Tidak ada pengajuan</strong><span>Coba ubah status atau filter pencarian.</span></div>
                     @endforelse
                 </div>
-                @if($requests->hasPages())<div class="pagination">{{ $requests->links() }}</div>@endif
+                @if($approvalGroups->hasPages())<div class="pagination">{{ $approvalGroups->links() }}</div>@endif
             </section>
 
             <aside class="approval-detail-panel" aria-label="Detail pengajuan">

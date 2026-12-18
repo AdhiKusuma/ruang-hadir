@@ -1112,7 +1112,11 @@ class AdminController extends Controller
 
                     return $group;
                 })->filter(fn (array $group) => $group['offices']->isNotEmpty())->values();
-            $approvalRequests = $this->pendingRequests($request);
+            $approvalGroups = $this->groupedApprovalRequests($request);
+            $approvalRequests = new LengthAwarePaginator(
+                $approvalGroups->getCollection()->flatten(1), $this->approvalQuery($request)->count(),
+                10, $approvalGroups->currentPage(), ['path' => $request->url(), 'query' => $request->query()],
+            );
             $approvalSelectedId = (int) $request->integer('approval_selected');
             $approvalSelected = $approvalSelectedId > 0
                 ? $this->approvalQuery($request)->whereKey($approvalSelectedId)->first()
@@ -1128,6 +1132,7 @@ class AdminController extends Controller
 
             return view('admin.dashboard', $baseData + [
                 'requests' => $approvalRequests,
+                'approvalGroups' => $approvalGroups,
                 'approvalSelected' => $approvalSelected,
                 'approvalStatus' => $this->approvalStatus($request),
                 'approvalSearch' => trim($request->string('approval_search')->toString()),
@@ -1292,12 +1297,17 @@ class AdminController extends Controller
         ];
     }
 
-    private function pendingRequests(Request $request): LengthAwarePaginator
+    private function groupedApprovalRequests(Request $request): LengthAwarePaginator
     {
-        return $this->approvalQuery($request)
-            ->latest('submitted_at')
-            ->paginate(10)
-            ->withQueryString();
+        // Scope and filter before grouping: members outside admin scope never enter the display.
+        $rows = $this->approvalQuery($request)->latest('submitted_at')->get();
+        $groups = app(\App\Services\EmployeeRequestGroups::class)->group($rows);
+        $page = max(1, LengthAwarePaginator::resolveCurrentPage());
+
+        return new LengthAwarePaginator(
+            $groups->forPage($page, 10)->values(), $groups->count(), 10, $page,
+            ['path' => $request->url(), 'query' => $request->query()],
+        );
     }
 
     private function approvalQuery(Request $request, bool $includeStatus = true): Builder

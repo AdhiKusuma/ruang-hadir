@@ -61,4 +61,29 @@ class EmployeeRequestGroupsTest extends TestCase
         $groups = app(EmployeeRequestGroups::class)->group(collect([$a, $b, $c]));
         $this->assertSame(3, $groups->count());
     }
+    public function test_admin_list_groups_a_whole_range_before_pagination_and_keeps_daily_review_links(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 18));
+        $user = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $batch = (string) str()->uuid();
+        foreach (range(1, 12) as $day) {
+            $date = '2026-11-'.str_pad($day, 2, '0', STR_PAD_LEFT);
+            $this->row($user, $date, ['request_id' => 'CORR-'.$batch.'-'.$date]);
+        }
+        $this->row($user, '2026-11-20', ['reason' => 'Pengajuan terpisah']);
+        $this->actingAs($admin)->get(route('admin.approvals'))->assertOk()
+            ->assertViewHas('approvalGroups', fn ($groups) => $groups->total() === 2 && $groups->getCollection()->contains(fn ($g) => $g->count() === 12))
+            ->assertViewHas('requests', fn ($requests) => $requests->total() === 13 && $requests->count() === 13)
+            ->assertSee('12 tanggal')->assertSee('admin-approval-range', false);
+        $selected = AttendanceRequest::where('attendance_date', '2026-11-06')->firstOrFail();
+        $this->get(route('admin.approvals', ['approval_selected' => $selected->id]))->assertOk()
+            ->assertViewHas('approvalSelected', fn ($request) => $request->id === $selected->id)
+            ->assertSee(route('admin.requests.approve', $selected), false);
+        $this->get(route('admin.approvals', ['approval_from' => '2026-11-04', 'approval_to' => '2026-11-06']))
+            ->assertOk()->assertViewHas('approvalGroups', fn ($groups) => $groups->total() === 1 && $groups->first()->count() === 3);
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertSame(13, AttendanceRequest::where('status', 'PENDING')->count());
+    }
+
 }

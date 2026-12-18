@@ -5975,3 +5975,18 @@ html[data-theme="dark"] .employee-screen .history-filter button.is-active { colo
     .employee-screen .request-range-summary .request-copy { flex-basis: calc(100% - 70px); }
     .employee-screen .request-range-dates { margin-left: 0; }
 }
+
+.admin-approval-range { margin: 0; border-bottom: 1px solid var(--line); color: var(--ink); }
+.admin-approval-range > summary { display: flex; align-items: center; gap: 12px; padding: 18px; list-style: none; cursor: pointer; font-weight: 400; }
+.admin-approval-range > summary::-webkit-details-marker { display: none; }
+.admin-approval-range > summary .approval-request-copy { flex: 1; min-width: 0; }
+.admin-approval-range-chevron { width: 17px; height: 17px; flex-shrink: 0; color: var(--muted); transition: transform .15s; }
+.admin-approval-range[open] .admin-approval-range-chevron { transform: rotate(180deg); }
+.admin-approval-range-dates { margin: 0 14px 14px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.admin-approval-range-dates .approval-request-row { padding: 12px 14px; }
+.admin-approval-range-dates .approval-request-row:last-child { border-bottom: 0; }
+@media (max-width: 640px) {
+    .admin-approval-range > summary { flex-wrap: wrap; gap: 10px; padding: 14px; }
+    .admin-approval-range > summary .approval-request-copy { flex-basis: calc(100% - 68px); }
+}
+.admin-approval-range-dates .admin-avatar { display: none; }
