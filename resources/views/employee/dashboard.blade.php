@@ -13,6 +13,19 @@
     };
     $historyRows = collect($history ?? []);
     $historyByDate = $historyRows->groupBy(fn ($row) => $row->attendance_date->toDateString());
+    $historyLeaveByDate = $historyLeaveByDate ?? collect();
+    foreach (($historyScheduleByDate ?? collect()) as $historyDate => $working) {
+        if (!$historyByDate->has($historyDate)) $historyByDate->put($historyDate, collect());
+    }
+    foreach ($historyLeaveByDate as $leaveDate => $leave) {
+        if (!$historyByDate->has($leaveDate)) $historyByDate->put($leaveDate, collect());
+    }
+    $historyByDate = $historyByDate->sortKeysDesc();
+    $monthlyHistoryByDate = collect($monthlyHistory ?? [])->groupBy(fn ($row) => $row->attendance_date->toDateString());
+    foreach (($historyScheduleByDate ?? collect()) as $historyDate => $working) {
+        if (!$monthlyHistoryByDate->has($historyDate)) $monthlyHistoryByDate->put($historyDate, collect());
+    }
+    $monthlyHistoryByDate = $monthlyHistoryByDate->sortKeysDesc();
     $checkIns = $historyRows->where('action', 'CHECK_IN');
     $securityGuard = (bool) ($securityGuard ?? false);
     $lateCount = $securityGuard ? 0 : $checkIns->where('attendance_status', 'LATE')->count();
@@ -107,12 +120,17 @@
                             $dayRows = $historyByDate->get($day->toDateString(), collect());
                             $dayIn = $dayRows->firstWhere('action', 'CHECK_IN');
                             $dayOut = $dayRows->firstWhere('action', 'CHECK_OUT');
+                            $dayLeave = $historyLeaveByDate->get($day->toDateString());
                             $dayStatus = $dayIn
                                 ? (! $securityGuard && $dayIn->attendance_status === 'LATE' ? 'Terlambat' : 'Hadir')
-                                : ($securityGuard ? 'Belum ada shift' : ($day->isSunday() ? 'Libur' : 'Belum absen'));
+                                : ($securityGuard ? 'Belum ada shift' : (($calendarWorkingDays ?? collect())->get($day->toDateString(), false) ? 'Belum absen' : 'Libur'));
                             $dayStatusClass = $dayIn
                                 ? (! $securityGuard && $dayIn->attendance_status === 'LATE' ? 'warn' : 'ok')
                                 : '';
+                            if ($dayLeave) {
+                                $dayStatus = $requestTypeLabels[$dayLeave->request_type] ?? 'Izin';
+                                $dayStatusClass = 'ok';
+                            }
                         @endphp
                         <div class="day {{ $day->isSameDay($today) ? 'is-today' : '' }}"><div><span class="dn">{{ $day->translatedFormat('D') }}</span><span class="dd">{{ $day->format('d') }}</span></div><span class="pill {{ $dayStatusClass }}">{{ $dayStatus }}</span><div class="tm">Masuk <b>{{ $dayIn?->logged_at?->format('H:i') ?: '—' }}</b><br>Pulang <b>{{ $dayOut?->logged_at?->format('H:i') ?: '—' }}</b></div></div>
                     @endforeach
@@ -139,8 +157,10 @@
                                 $heatRows = $historyByDate->get($heatDay->toDateString(), collect());
                                 $heatIn = $heatRows->firstWhere('action', 'CHECK_IN');
                                 $heatClass = !$heatIn ? 'empty' : (! $securityGuard && $heatIn->attendance_status === 'LATE' ? 'late' : 'on-time');
+                                $heatLeave = $historyLeaveByDate->get($heatDay->toDateString());
+                                if ($heatLeave) $heatClass = 'leave';
                             @endphp
-                            <span class="heat-cell {{ $heatClass }}" title="{{ $heatDay->format('d/m/Y') }} · {{ $heatIn ? (! $securityGuard && $heatIn->attendance_status === 'LATE' ? 'Terlambat' : 'Hadir') : 'Tidak tercatat' }}"></span>
+                            <span class="heat-cell {{ $heatClass }}" title="{{ $heatDay->format('d/m/Y') }} · {{ $heatLeave ? ($requestTypeLabels[$heatLeave->request_type] ?? 'Izin') : ($heatIn ? (! $securityGuard && $heatIn->attendance_status === 'LATE' ? 'Terlambat' : 'Hadir') : (($calendarWorkingDays ?? collect())->has($heatDay->toDateString()) && !$calendarWorkingDays->get($heatDay->toDateString()) ? 'Libur' : 'Tidak tercatat')) }}"></span>
                         @endforeach
                     </div>
                 </div>
@@ -162,7 +182,36 @@
 
     <section class="employee-panel panel" id="history" aria-labelledby="history-title">
         <div class="page-heading history-heading">
-            <div><span class="eyebrow">60 hari terakhir</span><h1 class="dh" id="history-title">Riwayat kehadiran.</h1></div>
+            <div><span class="eyebrow">{{ $historyMonthLabel }}</span><h1 class="dh" id="history-title">Riwayat kehadiran.</h1></div>
+            @php
+                $selectedMonth = \Carbon\Carbon::createFromFormat('!Y-m', $historyMonth);
+                $currentMonth = now(config('attendance.timezone'))->startOfMonth();
+            @endphp
+            <div class="history-period" aria-label="Periode riwayat">
+                <a class="history-period-arrow" href="{{ route('employee.dashboard', ['history_month' => $selectedMonth->copy()->subMonth()->format('Y-m')]) }}#history" aria-label="Bulan sebelumnya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></a>
+                <details class="history-month-picker" data-history-month-picker data-current-month="{{ $currentMonth->format('Y-m') }}" data-selected-month="{{ $historyMonth }}" data-dashboard-url="{{ route('employee.dashboard') }}">
+                    <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18"/></svg><span>{{ $historyMonthLabel }}</span><svg class="history-month-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                    <div class="history-month-popover">
+                        <div class="history-month-heading"><b>Pilih bulan</b><select aria-label="Tahun riwayat" data-history-year>
+                            @for($year = max($currentMonth->year, $selectedMonth->year); $year >= min($currentMonth->year - 10, $selectedMonth->year); $year--)
+                                <option value="{{ $year }}" @selected($year === $selectedMonth->year)>{{ $year }}</option>
+                            @endfor
+                        </select></div>
+                        <div class="history-month-grid">
+                            @for($month = 1; $month <= 12; $month++)
+                                @php $monthDate = $selectedMonth->copy()->month($month); @endphp
+                                <a data-history-month="{{ $month }}" href="{{ route('employee.dashboard', ['history_month' => $monthDate->format('Y-m')]) }}#history" @class(['is-selected' => $monthDate->format('Y-m') === $historyMonth, 'is-future' => $monthDate->gt($currentMonth)]) @if($monthDate->gt($currentMonth)) aria-disabled="true" tabindex="-1" @endif @if($monthDate->format('Y-m') === $historyMonth) aria-current="date" @endif>{{ $monthDate->locale('id')->translatedFormat('M') }}</a>
+                            @endfor
+                        </div>
+                        <a class="history-current-month" href="{{ route('employee.dashboard', ['history_month' => $currentMonth->format('Y-m')]) }}#history">Kembali ke bulan ini</a>
+                    </div>
+                </details>
+                @if($selectedMonth->lt($currentMonth))
+                    <a class="history-period-arrow" href="{{ route('employee.dashboard', ['history_month' => $selectedMonth->copy()->addMonth()->format('Y-m')]) }}#history" aria-label="Bulan berikutnya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></a>
+                @else
+                    <span class="history-period-arrow is-disabled" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></span>
+                @endif
+            </div>
         </div>
         <section class="history-card" aria-label="Riwayat kehadiran">
             <div class="history-card-head">
@@ -170,19 +219,27 @@
                     <button type="button" class="is-active" data-history-filter="all" role="tab" aria-selected="true">Semua</button>
                     <button type="button" data-history-filter="late" role="tab" aria-selected="false">Terlambat</button>
                     <button type="button" data-history-filter="leave" role="tab" aria-selected="false">Izin / cuti</button>
+                    <button type="button" data-history-filter="missing" role="tab" aria-selected="false">Tidak / belum absen</button>
+                    <button type="button" data-history-filter="incomplete" role="tab" aria-selected="false">Belum lengkap</button>
                 </div>
-                <span class="history-count" data-history-count>{{ $historyByDate->count() }} catatan</span>
+                <span class="history-count" data-history-count>{{ $monthlyHistoryByDate->count() }} catatan</span>
             </div>
             <div class="history-table-wrap">
                 <table class="history-table">
                     <thead><tr><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Durasi</th><th>Status</th></tr></thead>
                     <tbody>
-                        @forelse($historyByDate as $dateKey => $rows)
+                        @forelse($monthlyHistoryByDate as $dateKey => $rows)
                             @php
                                 $in = $rows->firstWhere('action', 'CHECK_IN');
                                 $out = $rows->firstWhere('action', 'CHECK_OUT');
                                 $date = \Carbon\Carbon::parse($dateKey, config('attendance.timezone'))->locale('id');
                                 $isLate = ! $securityGuard && $in?->attendance_status === 'LATE';
+                                $approvedLeave = $historyLeaveByDate->get($dateKey);
+                                $noAttendance = !$in && !$out;
+                                $workingDay = ($historyScheduleByDate ?? collect())->get($dateKey, false);
+                                $missing = !$approvedLeave && $noAttendance && $workingDay && !$securityGuard;
+                                $incomplete = !$approvedLeave && !$noAttendance && (!$in || !$out);
+                                $historyCategory = $approvedLeave ? 'leave' : ($missing ? 'missing' : ($incomplete ? 'incomplete' : ($isLate ? 'late' : 'all')));
                                 $duration = '—';
                                 if ($in?->logged_at && $out?->logged_at) {
                                     $minutes = max(0, $in->logged_at->diffInMinutes($out->logged_at, false));
@@ -193,13 +250,21 @@
                                     $lateMinutes = max(0, $in->logged_at->hour * 60 + $in->logged_at->minute - 465);
                                 }
                             @endphp
-                            <tr data-history-row data-history-category="{{ $isLate ? 'late' : 'all' }}">
+                            <tr data-history-row data-history-date="{{ $dateKey }}" data-history-category="{{ $historyCategory }}">
                                 <td>{{ $date->translatedFormat('D, j M') }}</td>
                                 <td>{{ $in?->logged_at?->format('H:i') ?: '—' }}</td>
                                 <td>{{ $out?->logged_at?->format('H:i') ?: '—' }}</td>
                                 <td class="history-duration">{{ $duration }}</td>
                                 <td>
-                                    @if($isLate)
+                                    @if($approvedLeave)
+                                        <span class="history-status on-time">{{ $requestTypeLabels[$approvedLeave->request_type] ?? 'Izin' }}</span>
+                                    @elseif($missing)
+                                        <span class="history-status late">{{ $date->isSameDay($today) ? 'Belum absen' : 'Tidak absen' }}</span>
+                                    @elseif($noAttendance)
+                                        <span class="history-status {{ $securityGuard ? 'neutral' : 'holiday' }}">{{ $securityGuard ? 'Tidak ada shift tercatat' : 'Libur' }}</span>
+                                    @elseif($incomplete)
+                                        <span class="history-status late">{{ !$in ? 'Belum clock in' : 'Belum clock out' }}</span>
+                                    @elseif($isLate)
                                         <span class="history-status late">Terlambat{{ $lateMinutes > 0 ? ' ' . $lateMinutes . ' mnt' : '' }}</span>
                                     @else
                                         <span class="history-status on-time">Tepat waktu</span>
@@ -322,7 +387,7 @@
     </dialog>
 
     <dialog class="sheet" id="request-sheet" aria-labelledby="request-sheet-title"><form method="post" action="{{ route('employee.requests.general') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2 id="request-sheet-title">Pengajuan baru</h2><button class="icon-btn" type="button" data-close-request aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="seg" role="group" aria-label="Jenis pengajuan">@foreach(($leaveTypes ?? collect()) as $leaveType)<button type="button" data-request-type="{{ $leaveType->code }}" aria-pressed="false">{{ $leaveType->name }}</button>@endforeach<button type="button" data-request-type="KLAIM" aria-pressed="false">Klaim biaya</button><button type="button" data-request-type="LEMBUR" aria-pressed="false">Lembur</button><button type="button" data-request-type="CORRECTION" aria-pressed="false">Koreksi</button></div><p class="muted" data-request-description hidden></p><input type="hidden" name="request_type" id="request-type" value="SAKIT"><div class="f2" data-request-dates><label class="f"><span data-request-date-label>Mulai</span><input type="hidden" name="start_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="start_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal mulai" required></label><label class="f" data-request-end>Selesai<input type="hidden" name="end_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="end_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal selesai" required></label></div><label class="f">Keterangan<textarea name="reason" required placeholder="Tulis alasan singkat"></textarea></label><label class="f">Lampiran <small>(opsional, maksimal {{ $attachmentMaxMb }} MB; foto JPG besar diperkecil otomatis)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
-    <dialog class="sheet" id="correction-sheet"><form method="post" action="{{ route('employee.requests.correction') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2>Ajukan koreksi</h2><button class="icon-btn" type="button" data-close-correction aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="muted">Kirim koreksi untuk tanggal dan bagian absensi yang bermasalah.</p><label class="f">Tanggal absensi<input type="hidden" name="attendance_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="attendance_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Tanggal absensi" required></label><div class="seg" role="group" aria-label="Bagian yang dikoreksi"><button type="button" data-correction="CHECK_IN" aria-pressed="true">Clock in</button><button type="button" data-correction="CHECK_OUT" aria-pressed="false">Clock out</button><button type="button" data-correction="BOTH" aria-pressed="false">Keduanya</button></div><input type="hidden" name="correction_action" id="correction-action" value="CHECK_IN"><div class="f2"><label class="f" id="time-in-field">Jam clock in<input class="ui-time-input" type="text" name="correction_time_in" value="07:45" data-time-input inputmode="numeric" maxlength="5" placeholder="07:45" autocomplete="off"></label><label class="f" id="time-out-field" hidden>Jam clock out<input class="ui-time-input" type="text" name="correction_time_out" data-time-input inputmode="numeric" maxlength="5" placeholder="16:00" autocomplete="off"></label></div><label class="f">Alasan<textarea name="reason" required placeholder="Contoh: lokasi sudah benar, tetapi absensi gagal tercatat."></textarea></label><label class="f">Lampiran <small>(opsional, maksimal {{ $attachmentMaxMb }} MB; foto JPG besar diperkecil otomatis)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
+    <dialog class="sheet" id="correction-sheet"><form method="post" action="{{ route('employee.requests.correction') }}" enctype="multipart/form-data">@csrf<div class="sh"><h2>Ajukan koreksi</h2><button class="icon-btn" type="button" data-close-correction aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="muted">Pilih satu tanggal atau rentang maksimal 31 hari. Jam, alasan, dan lampiran berlaku untuk setiap tanggal; admin meninjau pengajuan per hari.</p><div class="f2"><label class="f">Dari tanggal<input type="hidden" name="attendance_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="attendance_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Dari tanggal koreksi" required></label><label class="f">Sampai tanggal<input type="hidden" name="end_date" value="{{ $today->toDateString() }}"><input class="ui-date-input" type="text" value="{{ $today->format('d/m/Y') }}" data-date-display data-date-target="end_date" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" aria-label="Sampai tanggal koreksi" required></label></div><div class="seg" role="group" aria-label="Bagian yang dikoreksi"><button type="button" data-correction="CHECK_IN" aria-pressed="true">Clock in</button><button type="button" data-correction="CHECK_OUT" aria-pressed="false">Clock out</button><button type="button" data-correction="BOTH" aria-pressed="false">Keduanya</button></div><input type="hidden" name="correction_action" id="correction-action" value="CHECK_IN"><div class="f2"><label class="f" id="time-in-field">Jam clock in<input class="ui-time-input" type="text" name="correction_time_in" value="07:45" data-time-input inputmode="numeric" maxlength="5" placeholder="07:45" autocomplete="off"></label><label class="f" id="time-out-field" hidden>Jam clock out<input class="ui-time-input" type="text" name="correction_time_out" data-time-input inputmode="numeric" maxlength="5" placeholder="16:00" autocomplete="off"></label></div><label class="f">Alasan<textarea name="reason" required placeholder="Contoh: lokasi sudah benar, tetapi absensi gagal tercatat."></textarea></label><label class="f">Lampiran <small>(opsional, maksimal {{ $attachmentMaxMb }} MB; foto JPG besar diperkecil otomatis)</small><span class="file-picker"><input class="file-input" type="file" name="attachment" accept="image/jpeg,image/png,application/pdf" data-file-input><button class="file-picker-button" type="button" data-file-trigger>Pilih berkas</button><span class="file-name" data-file-name>Belum ada file dipilih</span></span></label><button class="primary" type="submit">Kirim pengajuan</button></form></dialog>
     <dialog class="sheet" id="edit-request-sheet" aria-labelledby="edit-request-title">
         <form method="post" enctype="multipart/form-data">
             @csrf
@@ -348,6 +413,7 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script src="{{ asset('request-attachment.js') }}?v={{ filemtime(public_path('request-attachment.js')) }}" data-max-bytes="{{ config('attendance.request_attachment_max_kb') * 1024 }}"></script>
 <script src="{{ asset('attendance-location.js') }}?v={{ filemtime(public_path('attendance-location.js')) }}"></script>
+<script src="{{ asset('history-month-picker.js') }}?v={{ filemtime(public_path('history-month-picker.js')) }}"></script>
 <script>
 (() => {
     const editSheet = document.querySelector('#edit-request-sheet');

@@ -7,6 +7,8 @@ use App\Models\Attendance;
 use App\Models\AttendanceRequest;
 use App\Models\Document;
 use App\Models\LeaveType;
+use App\Models\Holiday;
+use App\Models\WorkSchedule;
 use App\Models\Notification;
 use App\Services\AttendanceService;
 use App\Services\FaceRecognitionService;
@@ -15,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -38,6 +41,10 @@ class EmployeeController extends Controller
         // visible today when the employee opens the notification.
         $periodStart = $date->copy()->subDays(60)->toDateString();
         $periodEnd   = $date->toDateString();
+        $request->validate(['history_month' => ['nullable', 'date_format:Y-m', 'before_or_equal:'.now(config('attendance.timezone'))->format('Y-m')]]);
+        $historyMonth = Carbon::createFromFormat('!Y-m', $request->input('history_month') ?: $date->format('Y-m'), config('attendance.timezone'));
+        $historyStart = $historyMonth->toDateString();
+        $historyEnd = $historyMonth->copy()->endOfMonth()->min(now(config('attendance.timezone')))->toDateString();
 
         $requests = AttendanceRequest::query()
             ->visibleTo($request->user())
@@ -47,13 +54,51 @@ class EmployeeController extends Controller
 
         $periodRequests = AttendanceRequest::query()
             ->visibleTo($request->user())
-            ->whereBetween('attendance_date', [$periodStart, $periodEnd])
+            ->where(fn ($query) => $query->where(fn ($range) => $range->overlapping($periodStart, $periodEnd))
+                ->orWhere(fn ($range) => $range->overlapping($historyStart, $historyEnd)))
             ->get();
 
-        $approvedLeaveCount = $periodRequests->where('status', 'APPROVED')
+        $historyLeaveByDate = collect();
+        foreach ($periodRequests->where('status', 'APPROVED')->whereIn('request_type', AttendanceRequest::leaveRequestTypes())->sortByDesc('submitted_at') as $leave) {
+            foreach ([[$periodStart, $periodEnd], [$historyStart, $historyEnd]] as [$rangeStart, $rangeEnd]) {
+                $start = ($leave->start_date ?? $leave->attendance_date)->copy()->max(Carbon::parse($rangeStart));
+                $end = ($leave->end_date ?? $leave->start_date ?? $leave->attendance_date)->copy()->min(Carbon::parse($rangeEnd));
+                for ($day = $start->startOfDay(); $day->lte($end); $day->addDay()) {
+                    if (! $historyLeaveByDate->has($day->toDateString())) {
+                        $historyLeaveByDate->put($day->toDateString(), $leave);
+                    }
+                }
+            }
+        }
+
+        $historyScheduleByDate = collect();
+        $calendarDates = collect();
+        foreach ([[$periodStart, $periodEnd], [$historyStart, $historyEnd]] as [$rangeStart, $rangeEnd]) {
+            for ($day = Carbon::parse($rangeStart, config('attendance.timezone')); $day->toDateString() <= $rangeEnd; $day->addDay()) {
+                $calendarDates->put($day->toDateString(), $day->copy());
+            }
+        }
+        $workSchedules = WorkSchedule::query()->get()->keyBy('weekday');
+        $holidays = Holiday::query()->where('active', true)->whereIn('holiday_date', $calendarDates->keys()->all())
+            ->pluck('holiday_date')->map(fn ($day) => substr((string) $day, 0, 10))->flip();
+        $calendarWorkingDays = collect();
+        foreach ($calendarDates as $day) {
+            $stored = $workSchedules->get($day->isoWeekday());
+            $working = $stored
+                ? $stored->active && $stored->clock_in && $stored->clock_out
+                : is_array(config('attendance.weekly_schedule.'.$day->isoWeekday()));
+            $calendarWorkingDays->put($day->toDateString(), (bool) $working && ! $holidays->has($day->toDateString()));
+        }
+        $historyScheduleByDate = $calendarWorkingDays->filter(fn ($working, $day) => $day >= $historyStart && $day <= $historyEnd);
+        // Leave ranges include calendar dates, but non-working dates remain holidays in the portal.
+        $historyLeaveByDate = $historyLeaveByDate->filter(fn ($leave, $day) => $calendarWorkingDays->get($day, false));
+
+        $recentRequests = $periodRequests->filter(fn ($leave) => ($leave->start_date ?? $leave->attendance_date)->toDateString() <= $periodEnd
+            && ($leave->end_date ?? $leave->start_date ?? $leave->attendance_date)->toDateString() >= $periodStart);
+        $approvedLeaveCount = $recentRequests->where('status', 'APPROVED')
             ->whereIn('request_type', AttendanceRequest::leaveRequestTypes())
             ->count();
-        $cutiRequestCount   = $periodRequests->where('request_type', 'CUTI')->count();
+        $cutiRequestCount   = $recentRequests->where('request_type', 'CUTI')->count();
 
         // ── LeaveType: cached for 60 min — rarely changes ────────────────────
         $leaveTypes = Cache::remember(
@@ -128,6 +173,13 @@ class EmployeeController extends Controller
                 ->orderBy('action')
                 ->get(),
             'requests' => $requests,
+            'historyLeaveByDate' => $historyLeaveByDate,
+            'historyScheduleByDate' => $historyScheduleByDate,
+            'calendarWorkingDays' => $calendarWorkingDays,
+            'historyMonth' => $historyMonth->format('Y-m'),
+            'historyMonthLabel' => $historyMonth->locale('id')->translatedFormat('F Y'),
+            'monthlyHistory' => Attendance::query()->visibleTo($request->user())
+                ->whereBetween('attendance_date', [$historyStart, $historyEnd])->orderByDesc('attendance_date')->get(),
             'approvedLeaveCount' => $approvedLeaveCount,
             'cutiRequestCount' => $cutiRequestCount,
             'announcements' => $announcements,
@@ -274,32 +326,63 @@ class EmployeeController extends Controller
     public function requestCorrection(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'attendance_date' => ['required', 'date'],
+            'attendance_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now(config('attendance.timezone'))->toDateString()],
+            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:attendance_date', 'before_or_equal:'.now(config('attendance.timezone'))->toDateString()],
             'correction_action' => ['required', 'in:CHECK_IN,CHECK_OUT,BOTH'],
-            'correction_time_in' => ['nullable', 'date_format:H:i'],
-            'correction_time_out' => ['nullable', 'date_format:H:i'],
+            'correction_time_in' => ['required_if:correction_action,CHECK_IN,BOTH', 'nullable', 'date_format:H:i'],
+            'correction_time_out' => ['required_if:correction_action,CHECK_OUT,BOTH', 'nullable', 'date_format:H:i'],
             'reason' => ['required', 'string', 'max:2000'],
             'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.config('attendance.request_attachment_max_kb')],
         ]);
-
+        $start = Carbon::parse($validated['attendance_date'], config('attendance.timezone'));
+        $end = Carbon::parse($validated['end_date'] ?? $validated['attendance_date'], config('attendance.timezone'));
+        if ($start->diffInDays($end) >= 31) {
+            throw ValidationException::withMessages(['end_date' => 'Maksimal 31 tanggal dalam satu pengajuan koreksi.']);
+        }
         $path = $request->file('attachment')?->store('attendance-requests');
-        AttendanceRequest::create([
-            'request_id' => (string) str()->uuid(),
-            'submitted_at' => now(config('attendance.timezone')),
-            'attendance_date' => $validated['attendance_date'],
-            'employee_id' => $request->user()->employee_id,
-            'employee_name' => $request->user()->name,
-            'department' => $request->user()->department,
-            'request_type' => 'ATTENDANCE_ERROR',
-            'correction_action' => $validated['correction_action'],
-            'correction_time_in' => $validated['correction_time_in'] ?? null,
-            'correction_time_out' => $validated['correction_time_out'] ?? null,
-            'reason' => $validated['reason'],
-            'attachment_path' => $path,
-            'status' => 'PENDING',
-        ]);
+        try {
+            $count = DB::transaction(function () use ($request, $validated, $start, $end, $path): int {
+                // Serialize submissions for one employee to prevent duplicate pending corrections.
+                $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+                $actions = $validated['correction_action'] === 'BOTH'
+                    ? ['CHECK_IN', 'CHECK_OUT', 'BOTH'] : [$validated['correction_action'], 'BOTH'];
+                $conflict = AttendanceRequest::query()->where('employee_id', $request->user()->employee_id)
+                    ->where('request_type', 'ATTENDANCE_ERROR')->where('status', 'PENDING')
+                    ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
+                    ->whereIn('correction_action', $actions)->orderBy('attendance_date')->first();
+                if ($conflict) {
+                    throw ValidationException::withMessages(['attendance_date' => 'Koreksi untuk bagian absensi yang sama pada '.$conflict->attendance_date->format('d/m/Y').' masih menunggu persetujuan. Sesuaikan rentang atau edit pengajuan tersebut.']);
+                }
+                $count = 0;
+                for ($day = $start->copy(); $day->lte($end); $day->addDay()) {
+                    AttendanceRequest::create([
+                        'request_id' => (string) str()->uuid(),
+                        'submitted_at' => now(config('attendance.timezone')),
+                        'attendance_date' => $day->toDateString(),
+                        'start_date' => $day->toDateString(),
+                        'end_date' => $day->toDateString(),
+                        'employee_id' => $request->user()->employee_id,
+                        'employee_name' => $request->user()->name,
+                        'department' => $request->user()->department,
+                        'request_type' => 'ATTENDANCE_ERROR',
+                        'correction_action' => $validated['correction_action'],
+                        'correction_time_in' => in_array($validated['correction_action'], ['CHECK_IN', 'BOTH']) ? $validated['correction_time_in'] : null,
+                        'correction_time_out' => in_array($validated['correction_action'], ['CHECK_OUT', 'BOTH']) ? $validated['correction_time_out'] : null,
+                        'reason' => $validated['reason'],
+                        'attachment_path' => $path,
+                        'status' => 'PENDING',
+                    ]);
+                    $count++;
+                }
 
-        return back()->with('success', 'Pengajuan koreksi absensi dikirim untuk ditinjau admin.');
+                return $count;
+            });
+        } catch (Throwable $error) {
+            if ($path) Storage::delete($path);
+            throw $error;
+        }
+
+        return back()->with('success', $count.' pengajuan koreksi absensi dikirim untuk ditinjau admin per tanggal.');
     }
 
     public function requestGeneral(Request $request): RedirectResponse
@@ -405,7 +488,10 @@ class EmployeeController extends Controller
             if ($path) Storage::delete($path);
             return back()->withErrors(['request' => 'Pengajuan sudah ditinjau dan tidak dapat diedit.']);
         }
-        if ($path && $attendanceRequest->attachment_path) Storage::delete($attendanceRequest->attachment_path);
+        if ($path && $attendanceRequest->attachment_path
+            && ! AttendanceRequest::where('attachment_path', $attendanceRequest->attachment_path)->exists()) {
+            Storage::delete($attendanceRequest->attachment_path);
+        }
 
         return redirect()->to(route('employee.dashboard').'#requests')->with('success', 'Pengajuan berhasil diperbarui dan tetap menunggu persetujuan.');
     }

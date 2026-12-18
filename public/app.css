@@ -1556,6 +1556,9 @@ summary { cursor: pointer; font-weight: 700; }
 .employee-screen .history-status.late,
 .employee-screen .request-status-pending { color: #a95b00; background: #fff0d8; }
 .employee-screen .request-status-rejected { color: #b52c2c; background: #fde9e9; }
+.employee-screen .history-status.neutral { color: var(--muted); background: var(--surface-soft, #f0f0f3); }
+.employee-screen .history-card-head { flex-wrap: wrap; gap: 12px; }
+.employee-screen .history-filter { max-width: 100%; overflow-x: auto; }
 .employee-screen .history-empty,
 .employee-screen .request-empty { padding: 22px 12px !important; color: var(--muted); text-align: center; }
 .employee-screen .request-heading .btn-sm { height: 36px; padding: 0 16px; font-size: 14px; }
@@ -5891,4 +5894,41 @@ html[data-theme="dark"] .admin-face-modal-icon { color: #78c4c0; background: rgb
 @media (prefers-reduced-motion: reduce) {
     .admin-settings-form .admin-setting-toggle input,
     .admin-settings-form .admin-setting-toggle input::before { transition: none; }
+}
+
+/* Monthly attendance history controls. */
+.employee-screen .history-status.holiday { color: #1d4ed8; background: #e8efff; border: 1px solid #b9ccff; font-weight: 600; padding: 3px 11px; }
+.employee-screen .history-period { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 0; background: transparent; max-width: 100%; }
+.employee-screen .history-period-arrow { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); text-decoration: none; line-height: 1; box-sizing: border-box; }
+.employee-screen a.history-period-arrow:hover { background: var(--surface-soft); }
+.employee-screen .history-period-arrow.is-disabled { opacity: .25; }
+.employee-screen .history-month-picker { position: relative; margin: 0; padding: 0; border: 0; color: var(--ink); min-width: 0; }
+.employee-screen .history-month-picker summary { display: flex; align-items: center; justify-content: center; gap: 9px; height: 40px; min-height: 40px; padding: 0 14px; margin: 0; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; background: var(--surface); color: var(--ink); cursor: pointer; list-style: none; font-size: 14px; font-weight: 500; line-height: 1; }
+.employee-screen .history-month-picker summary::-webkit-details-marker { display: none; }
+.employee-screen .history-month-picker summary svg { display: block; flex: 0 0 auto; width: 16px; height: 16px; color: var(--muted); }
+.employee-screen .history-month-picker summary .history-month-chevron { width: 14px; height: 14px; margin: 0; color: var(--muted); }
+.employee-screen .history-period-arrow svg { display: block; width: 20px; height: 20px; }
+.employee-screen .history-month-picker summary > span { white-space: nowrap; text-align: left; line-height: 1.3; }
+.employee-screen .history-month-popover { position: absolute; top: calc(100% + 8px); right: 0; z-index: 20; width: min(300px, calc(100vw - 48px)); padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 14px 45px rgba(0, 0, 0, .12); }
+.employee-screen .history-month-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.employee-screen .history-month-heading b { font-size: 14px; font-weight: 600; }
+.employee-screen .history-month-heading select { width: auto; min-height: 36px; padding: 6px 28px 6px 10px; border: 1px solid var(--line); border-radius: 10px; background-color: var(--surface-soft); color: var(--ink); font: inherit; font-size: 13px; }
+.employee-screen .history-month-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.employee-screen .history-month-grid a { display: flex; align-items: center; justify-content: center; min-height: 42px; border: 1px solid transparent; border-radius: 11px; color: var(--ink); text-decoration: none; font-size: 13px; }
+.employee-screen .history-month-grid a:hover { background: var(--surface-soft); border-color: var(--line); }
+.employee-screen .history-month-grid a.is-selected { background: var(--ink); color: var(--surface); font-weight: 600; }
+.employee-screen .history-month-grid a.is-future { opacity: .3; pointer-events: none; }
+.employee-screen .history-current-month { display: block; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; text-align: center; font-size: 13px; }
+.employee-screen .history-period a:focus-visible, .employee-screen .history-period summary:focus-visible { outline: 2px solid #3b82f6; outline-offset: 3px; }
+.employee-screen .history-filter { gap: 5px; padding: 5px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-soft); }
+.employee-screen .history-filter button { min-width: auto; min-height: 36px; height: auto; padding: 8px 13px; font-weight: 500; border-radius: 9px; }
+.employee-screen .history-filter button.is-active { color: var(--surface); background: var(--ink); box-shadow: none; }
+.employee-screen .history-filter button.is-active:hover { color: var(--surface); background: var(--ink); }
+html[data-theme="dark"] .employee-screen .history-status.holiday { color: #bbd4ff; background: #1d345a; border-color: #3d6093; }
+html[data-theme="dark"] .employee-screen .history-filter button.is-active { color: var(--surface); background: var(--ink); }
+@media (max-width: 640px) {
+    .employee-screen .history-heading { align-items: flex-start; gap: 18px; }
+    .employee-screen .history-period { align-self: flex-start; }
+    .employee-screen .history-month-popover { left: -46px; right: auto; }
+    .employee-screen .history-filter { width: 100%; }
 }
