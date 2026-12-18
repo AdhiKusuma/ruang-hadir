@@ -288,7 +288,25 @@
         </div>
         <section class="requests-card" aria-label="Daftar pengajuan">
             <div class="request-list">
-                @forelse($requests as $request)
+                @forelse($requestGroups as $requestGroup)
+                    @if($requestGroup->count() > 1)
+                        @php
+                            $groupFirst = $requestGroup->first();
+                            $groupLast = $requestGroup->last();
+                            $groupStatuses = $requestGroup->countBy('status');
+                            $groupStatus = $groupStatuses->count() === 1 ? $groupFirst->status : 'MIXED';
+                            $groupStatusLabel = $groupStatus === 'MIXED' ? 'Ditinjau sebagian' : ($requestStatusLabels[$groupStatus] ?? $groupStatus);
+                        @endphp
+                        <details class="request-range-group">
+                            <summary class="request-range-summary">
+                                <span class="request-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18"/></svg></span>
+                                <span class="request-copy"><b>Koreksi absensi · {{ $groupFirst->attendance_date->locale('id')->translatedFormat('j M Y') }} – {{ $groupLast->attendance_date->locale('id')->translatedFormat('j M Y') }}</b><span>{{ $groupFirst->reason ?: 'Koreksi absensi' }}</span><small>{{ $requestGroup->count() }} tanggal · {{ ['CHECK_IN' => 'Clock in', 'CHECK_OUT' => 'Clock out', 'BOTH' => 'Clock in & out'][$groupFirst->correction_action] ?? 'Koreksi' }} · Lihat rincian</small></span>
+                                <span class="request-status request-status-{{ strtolower($groupStatus) }}">{{ $groupStatusLabel }}</span>
+                                <svg class="request-range-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                            </summary>
+                            <div class="request-range-dates">
+                    @endif
+                    @foreach($requestGroup as $request)
                     @php
                         $type = $requestTypeLabels[$request->request_type] ?? ucwords(strtolower(str_replace('_', ' ', (string) $request->request_type)));
                         $status = $requestStatusLabels[$request->status] ?? ucfirst(strtolower((string) $request->status));
@@ -328,6 +346,11 @@
                         @endif
                         </div>
                     </div>
+                    @endforeach
+                    @if($requestGroup->count() > 1)
+                            </div>
+                        </details>
+                    @endif
                 @empty
                     <p class="request-empty">Belum ada pengajuan.</p>
                 @endforelse

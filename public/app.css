@@ -5957,3 +5957,21 @@ html[data-theme="dark"] .employee-screen .history-filter button.is-active { colo
 .employee-screen .correction-calendar-footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .employee-screen .correction-calendar-footer button { min-height: 34px; padding: 5px 12px; border: 0; border-radius: 9px; color: var(--ink); background: var(--surface-soft); font-size: 12px; }
 .employee-screen .correction-calendar :is(button):focus-visible, .employee-screen .correction-date-trigger:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+
+.employee-screen .request-range-group { margin: 0; color: var(--ink); border-bottom: 1px solid var(--line); }
+.employee-screen .request-range-group:last-child { border-bottom: 0; }
+.employee-screen .request-range-summary { display: flex; align-items: center; gap: 16px; padding: 20px 0; list-style: none; cursor: pointer; font-weight: 400; }
+.employee-screen .request-range-summary::-webkit-details-marker { display: none; }
+.employee-screen .request-range-summary .request-copy { flex: 1; min-width: 0; }
+.employee-screen .request-range-summary small { color: var(--muted); font-size: 12px; }
+.employee-screen .request-range-chevron { width: 18px; height: 18px; flex-shrink: 0; color: var(--muted); transition: transform .15s; }
+.employee-screen .request-range-group[open] .request-range-chevron { transform: rotate(180deg); }
+.employee-screen .request-range-dates { margin: 0 0 16px 58px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; }
+.employee-screen .request-range-dates .request-row { padding: 12px 0; }
+.employee-screen .request-range-dates .request-icon { display: none; }
+.employee-screen .request-status-mixed { color: #1d4ed8; background: #e8efff; }
+@media (max-width: 640px) {
+    .employee-screen .request-range-summary { gap: 10px; flex-wrap: wrap; }
+    .employee-screen .request-range-summary .request-copy { flex-basis: calc(100% - 70px); }
+    .employee-screen .request-range-dates { margin-left: 0; }
+}

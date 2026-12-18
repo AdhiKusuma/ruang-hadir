@@ -53,8 +53,10 @@ class EmployeeController extends Controller
         $requests = AttendanceRequest::query()
             ->visibleTo($request->user())
             ->latest('submitted_at')
-            ->limit(10)
             ->get();
+
+        $requestGroups = app(\App\Services\EmployeeRequestGroups::class)->group($requests)->take(10);
+        $requests = $requestGroups->flatten(1);
 
         $periodRequests = AttendanceRequest::query()
             ->visibleTo($request->user())
@@ -177,6 +179,7 @@ class EmployeeController extends Controller
                 ->orderBy('action')
                 ->get(),
             'requests' => $requests,
+            'requestGroups' => $requestGroups,
             'historyLeaveByDate' => $historyLeaveByDate,
             'historyScheduleByDate' => $historyScheduleByDate,
             'calendarWorkingDays' => $calendarWorkingDays,
@@ -378,10 +381,12 @@ class EmployeeController extends Controller
                     throw ValidationException::withMessages(['attendance_date' => 'Koreksi untuk bagian absensi yang sama pada '.$conflict->attendance_date->format('d/m/Y').' masih menunggu persetujuan. Sesuaikan rentang atau edit pengajuan tersebut.']);
                 }
                 $count = 0;
+                $batchId = (string) str()->uuid();
+                $submittedAt = now(config('attendance.timezone'));
                 for ($day = $start->copy(); $day->lte($end); $day->addDay()) {
                     AttendanceRequest::create([
-                        'request_id' => (string) str()->uuid(),
-                        'submitted_at' => now(config('attendance.timezone')),
+                        'request_id' => 'CORR-'.$batchId.'-'.$day->toDateString(),
+                        'submitted_at' => $submittedAt,
                         'attendance_date' => $day->toDateString(),
                         'start_date' => $day->toDateString(),
                         'end_date' => $day->toDateString(),
