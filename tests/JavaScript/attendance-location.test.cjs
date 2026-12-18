@@ -7,10 +7,12 @@ function setup() {
     let success, failure, deadline;
     const cleared = [];
     const options = [];
+    const singleOptions = [];
     const context = {
         window: {}, Date, Number, Error, Promise,
         navigator: { geolocation: {
             watchPosition(ok, fail, opts) { success = ok; failure = fail; options.push(opts); return options.length; },
+            getCurrentPosition(ok, fail, opts) { success = ok; failure = fail; singleOptions.push(opts); },
             clearWatch(id) { cleared.push(id); },
         } },
         setTimeout(fn) { deadline = fn; return 1; }, clearTimeout() {},
@@ -18,7 +20,7 @@ function setup() {
     vm.runInNewContext(source, context);
     return { get: () => context.window.getFreshAttendancePosition(),
         fix: (accuracy, timestamp = Date.now(), latitude = -7.3) => success({ timestamp, coords: { latitude, longitude: 110.4, accuracy } }),
-        fail: code => failure({ code }), timeout: () => deadline(), cleared, options };
+        fail: code => failure({ code }), timeout: () => deadline(), cleared, options, singleOptions };
 }
 test('waits for refined GPS instead of settling on a coarse first fix', async () => {
     const gps = setup(); const result = gps.get();
@@ -40,8 +42,26 @@ test('uses best measured accuracy at deadline and supports repeated updates', as
 test('ignores stale fixes and fails when no fresh fix arrives', async () => {
     const gps = setup(); const result = gps.get();
     gps.fix(5, Date.now() - 60000); gps.timeout();
+    await new Promise(setImmediate);
+    gps.timeout();
     await assert.rejects(result, /Lokasi belum diterima/);
     assert.deepEqual(gps.cleared, [1]);
+});
+test('automatically retries a cold GPS timeout with a fresh single fix', async () => {
+    const gps = setup(); const result = gps.get();
+    gps.timeout();
+    await new Promise(setImmediate);
+    assert.equal(gps.singleOptions.length, 1);
+    assert.equal(gps.singleOptions[0].maximumAge, 0);
+    gps.fix(20);
+    assert.equal((await result).coords.accuracy, 20);
+    assert.deepEqual(gps.cleared, [1]);
+});
+test('accepts an accurate first fix without waiting for a second sample', async () => {
+    const gps = setup(); const result = gps.get();
+    gps.fix(30);
+    assert.equal((await result).coords.accuracy, 30);
+    assert.equal(gps.singleOptions.length, 0);
 });
 test('permission denial clears watcher and rejects', async () => {
     const gps = setup(); const result = gps.get(); gps.fail(1);
@@ -94,4 +114,15 @@ test('dashboard shows location error and retry updates the badge without reloadi
     assert.equal(error.hidden, true);
     assert.equal(chip.textContent, 'Dalam radius');
     assert.equal(button.textContent, 'Perbarui lokasi');
+});
+test('long distances render in compact Indonesian kilometers', () => {
+    const view = readFileSync('resources/views/employee/dashboard.blade.php', 'utf8');
+    const block = view.slice(view.indexOf('    const formatLocationDistance ='), view.indexOf('    const renderLocationStatus ='));
+    const context = {};
+    vm.createContext(context);
+    vm.runInContext(block + '\nglobalThis.format = formatLocationDistance;', context);
+    assert.equal(context.format(142170), '142,2 km');
+    assert.equal(context.format(798), '798 m');
+    assert.equal(context.format(1000), '1 km');
+    assert.equal(context.format(null), '—');
 });

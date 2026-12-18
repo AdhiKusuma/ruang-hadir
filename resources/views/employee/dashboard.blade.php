@@ -64,7 +64,7 @@
                         <h2 id="presence-title">Kehadiran hari ini <small>{{ $securityGuard ? 'Shift fleksibel' : 'Shift reguler' }}</small></h2>
                         <div class="bigclock"><span id="live-clock">{{ now(config('attendance.timezone'))->format('H:i') }}</span><span>WIB</span></div>
                         <div class="meta">
-                            <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><b>{{ \App\Models\Office::displayName($officeName) }}</b><span class="chip chip-pending" id="geofence-chip" data-enabled="{{ $geofenceEnabled ? '1' : '0' }}">{{ $geofenceEnabled ? 'Memeriksa lokasi…' : 'Radius nonaktif · ' . $radius . ' m' }}</span></div>
+                            <div class="location-summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><b>{{ \App\Models\Office::displayName($officeName) }}</b><span class="chip chip-pending" id="geofence-chip" data-enabled="{{ $geofenceEnabled ? '1' : '0' }}">{{ $geofenceEnabled ? 'Memeriksa lokasi…' : 'Radius nonaktif · ' . $radius . ' m' }}</span></div>
                             @if($geofenceEnabled)
                                 <button type="button" class="location-refresh" id="refresh-dashboard-location">Perbarui lokasi</button>
                                 <p id="dashboard-location-error" class="location-error" role="status" hidden></p>
@@ -725,7 +725,7 @@
             ? `Perkiraan akurasi GPS ±${Math.round(Number(position.coords.accuracy))} m`
             : 'Akurasi GPS belum tersedia';
         if (attendanceOfficeValue) attendanceOfficeValue.textContent = displayOfficeName(status.office_name) || @json(\App\Models\Office::displayName($officeName));
-        if (attendanceDistanceValue) attendanceDistanceValue.textContent = Number.isFinite(Number(status.distance_m)) ? `${Math.round(Number(status.distance_m))} m` : '—';
+        if (attendanceDistanceValue) attendanceDistanceValue.textContent = formatLocationDistance(status.distance_m);
         if (attendanceRadiusValue) attendanceRadiusValue.textContent = Number.isFinite(Number(status.radius_m)) ? `${Math.round(Number(status.radius_m))} m` : (status.status === 'disabled' ? 'Nonaktif' : '—');
         const canConfirm = ['within', 'disabled'].includes(statusClass) && (!faceRequired || Boolean(pendingFaceCapture));
         if (attendanceConfirmButton) {
@@ -884,10 +884,17 @@
         }
     };
     const renderGeofence = (status, label) => { if (!geofenceChip) return; geofenceChip.classList.remove('chip-pending', 'chip-within', 'chip-outside', 'chip-disabled', 'chip-unmapped'); geofenceChip.classList.add('chip-' + status); geofenceChip.textContent = label; };
+    const formatLocationDistance = (value) => {
+        if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) return '—';
+        const meters = Number(value);
+        return meters >= 1000
+            ? `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(meters / 1000)} km`
+            : `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(meters)} m`;
+    };
     const renderLocationStatus = (result) => {
         if (dashboardLocationError) dashboardLocationError.hidden = true;
         renderGeofence(result.status, result.status === 'outside' && Number.isFinite(Number(result.distance_m))
-            ? `Di luar area · ${Math.round(Number(result.distance_m))} m dari kantor`
+            ? `Di luar area · ${formatLocationDistance(result.distance_m)}`
             : result.label);
         const officeLabel = geofenceChip?.previousElementSibling;
         if (officeLabel && result.office_name) officeLabel.textContent = displayOfficeName(result.office_name);

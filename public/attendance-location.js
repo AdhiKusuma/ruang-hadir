@@ -1,16 +1,16 @@
 (() => {
     // Give the GPS time to refine its first fix, without leaving a watcher running.
-    window.getFreshAttendancePosition = () => new Promise((resolve, reject) => {
+    const locationError = (message, code) => Object.assign(new Error(message), { code });
+    const acquirePosition = (useSingleFix = false) => new Promise((resolve, reject) => {
         const geolocation = navigator.geolocation;
         if (!geolocation) {
-            reject(new Error('Perangkat ini tidak menyediakan lokasi.'));
+            reject(locationError('Perangkat ini tidak menyediakan lokasi.', 0));
             return;
         }
         const startedAt = Date.now();
         let watchId;
         let settled = false;
         let best = null;
-        let samples = 0;
         const finish = (error = null) => {
             if (settled) return;
             settled = true;
@@ -18,28 +18,46 @@
             if (watchId !== undefined) geolocation.clearWatch(watchId);
             if (error) reject(error);
             else if (best) resolve(best);
-            else reject(new Error('Lokasi belum diterima. Periksa izin lokasi perangkat, lalu coba lagi.'));
+            else reject(locationError('Lokasi belum diterima. Periksa izin lokasi perangkat, lalu coba lagi.', 3));
         };
         const timer = setTimeout(() => finish(), 15000);
         try {
-            watchId = geolocation.watchPosition((position) => {
+            const receivePosition = (position) => {
                 if (settled || position.timestamp < startedAt - 1000) return;
                 const { latitude, longitude, accuracy } = position.coords;
                 if (![latitude, longitude, accuracy].every(Number.isFinite) || accuracy < 0) return;
-                samples += 1;
                 if (!best || accuracy <= best.coords.accuracy) best = position;
-                if (accuracy <= 15 || (samples >= 2 && accuracy <= 35)) finish();
-            }, (error) => {
+                if (accuracy <= 35) finish();
+            };
+            const receiveError = (error) => {
                 if (error.code === 1) {
-                    finish(new Error('Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini, lalu coba lagi.'));
+                    finish(locationError('Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini, lalu coba lagi.', 1));
                 } else if (error.code === 3) {
                     finish();
+                } else if (useSingleFix) {
+                    finish(locationError('Lokasi belum tersedia. Pastikan lokasi perangkat aktif, lalu coba lagi.', 2));
                 }
                 // A temporary unavailable fix can recover before the deadline.
-            }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-            if (settled) geolocation.clearWatch(watchId);
+            };
+            const options = { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 };
+            if (useSingleFix && typeof geolocation.getCurrentPosition === 'function') {
+                geolocation.getCurrentPosition(receivePosition, receiveError, options);
+            } else {
+                watchId = geolocation.watchPosition(receivePosition, receiveError, options);
+                if (settled) geolocation.clearWatch(watchId);
+            }
         } catch (error) {
             finish(error);
         }
     });
+    window.getFreshAttendancePosition = async () => {
+        try {
+            return await acquirePosition();
+        } catch (error) {
+            // Cold GPS starts may time out once. Retry once without a page reload;
+            // never repeat a denied permission or use a cached position.
+            if (![2, 3].includes(error.code)) throw error;
+            return acquirePosition(true);
+        }
+    };
 })();
