@@ -18,7 +18,7 @@ function setup() {
         setTimeout(fn) { deadline = fn; return 1; }, clearTimeout() {},
     };
     vm.runInNewContext(source, context);
-    return { get: () => context.window.getFreshAttendancePosition(),
+    return { get: settings => context.window.getFreshAttendancePosition(settings),
         fix: (accuracy, timestamp = Date.now(), latitude = -7.3) => success({ timestamp, coords: { latitude, longitude: 110.4, accuracy } }),
         fail: code => failure({ code }), timeout: () => deadline(), cleared, options, singleOptions };
 }
@@ -62,6 +62,16 @@ test('accepts an accurate first fix without waiting for a second sample', async 
     gps.fix(30);
     assert.equal((await result).coords.accuracy, 30);
     assert.equal(gps.singleOptions.length, 0);
+});
+test('dashboard uses a shorter initial wait and preserves a full fresh retry', async () => {
+    const gps = setup(); const result = gps.get({ timeoutMs: 5000 });
+    assert.equal(gps.options[0].timeout, 5000);
+    assert.equal(gps.options[0].maximumAge, 0);
+    gps.timeout();
+    await new Promise(setImmediate);
+    assert.equal(gps.singleOptions[0].timeout, 15000);
+    gps.fix(20);
+    await result;
 });
 test('permission denial clears watcher and rejects', async () => {
     const gps = setup(); const result = gps.get(); gps.fail(1);

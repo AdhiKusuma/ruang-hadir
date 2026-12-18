@@ -512,11 +512,11 @@
             clearTimeout(timer);
         }
     };
-    const getAttendancePosition = () => {
+    const getAttendancePosition = (options) => {
         if (typeof window.getFreshAttendancePosition !== 'function') {
             return Promise.reject(new Error('Fitur lokasi belum termuat. Muat ulang halaman, lalu coba lagi.'));
         }
-        return window.getFreshAttendancePosition();
+        return window.getFreshAttendancePosition(options);
     };
     const setAttendancePosition = (position) => {
         pendingAttendancePosition = position;
@@ -911,7 +911,7 @@
         if (dashboardLocationError) dashboardLocationError.hidden = true;
         renderGeofence('pending', 'Memeriksa lokasi…');
         try {
-            const position = await getAttendancePosition();
+            const position = await getAttendancePosition({ timeoutMs: 5000 });
             if (attempt !== locationStatusAttempt) return;
             const result = await fetchLocationStatus(position);
             if (attempt === locationStatusAttempt) renderLocationStatus(result);

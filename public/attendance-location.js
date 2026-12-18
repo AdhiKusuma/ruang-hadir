@@ -1,7 +1,7 @@
 (() => {
     // Give the GPS time to refine its first fix, without leaving a watcher running.
     const locationError = (message, code) => Object.assign(new Error(message), { code });
-    const acquirePosition = (useSingleFix = false) => new Promise((resolve, reject) => {
+    const acquirePosition = (useSingleFix = false, timeoutMs = 15000) => new Promise((resolve, reject) => {
         const geolocation = navigator.geolocation;
         if (!geolocation) {
             reject(locationError('Perangkat ini tidak menyediakan lokasi.', 0));
@@ -20,7 +20,7 @@
             else if (best) resolve(best);
             else reject(locationError('Lokasi belum diterima. Periksa izin lokasi perangkat, lalu coba lagi.', 3));
         };
-        const timer = setTimeout(() => finish(), 15000);
+        const timer = setTimeout(() => finish(), timeoutMs);
         try {
             const receivePosition = (position) => {
                 if (settled || position.timestamp < startedAt - 1000) return;
@@ -39,7 +39,7 @@
                 }
                 // A temporary unavailable fix can recover before the deadline.
             };
-            const options = { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 };
+            const options = { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 };
             if (useSingleFix && typeof geolocation.getCurrentPosition === 'function') {
                 geolocation.getCurrentPosition(receivePosition, receiveError, options);
             } else {
@@ -50,9 +50,10 @@
             finish(error);
         }
     });
-    window.getFreshAttendancePosition = async () => {
+    window.getFreshAttendancePosition = async ({ timeoutMs = 15000 } = {}) => {
+        const firstTimeout = Math.max(3000, Math.min(15000, Number(timeoutMs) || 15000));
         try {
-            return await acquirePosition();
+            return await acquirePosition(false, firstTimeout);
         } catch (error) {
             // Cold GPS starts may time out once. Retry once without a page reload;
             // never repeat a denied permission or use a cached position.
