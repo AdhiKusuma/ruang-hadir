@@ -136,3 +136,18 @@ test('long distances render in compact Indonesian kilometers', () => {
     assert.equal(context.format(1000), '1 km');
     assert.equal(context.format(null), '—');
 });
+test('GPS status preserves the assigned office name when another allowed point is nearest', () => {
+    const view = readFileSync('resources/views/employee/dashboard.blade.php', 'utf8');
+    const block = view.slice(view.indexOf('    const renderGeofence ='), view.indexOf('    const actionLabel ='));
+    const office = { textContent: 'KC. Utama' };
+    const chip = { previousElementSibling: office, classList: { remove() {}, add() {} }, textContent: '' };
+    const context = { geofenceChip: chip, dashboardLocationError: null, displayOfficeName: value => value };
+    vm.createContext(context);
+    vm.runInContext(block + '\nglobalThis.render = renderLocationStatus;', context);
+    context.render({ status: 'within', label: 'Dalam area', office_name: 'Kantor Pusat' });
+    assert.equal(office.textContent, 'KC. Utama');
+    assert.equal(chip.textContent, 'Dalam area');
+    context.render({ status: 'outside', distance_m: 1500, office_name: 'Kantor Imam Bonjol' });
+    assert.equal(office.textContent, 'KC. Utama');
+    assert.equal(chip.textContent, 'Di luar area · 1,5 km');
+});

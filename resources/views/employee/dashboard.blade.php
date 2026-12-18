@@ -896,8 +896,6 @@
         renderGeofence(result.status, result.status === 'outside' && Number.isFinite(Number(result.distance_m))
             ? `Di luar area · ${formatLocationDistance(result.distance_m)}`
             : result.label);
-        const officeLabel = geofenceChip?.previousElementSibling;
-        if (officeLabel && result.office_name) officeLabel.textContent = displayOfficeName(result.office_name);
     };
     const checkGeofence = async () => {
         if (!geofenceChip || geofenceChip.dataset.enabled !== '1' || submitted || geofenceCheckInProgress) return;
