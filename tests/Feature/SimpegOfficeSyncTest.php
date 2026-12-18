@@ -80,7 +80,7 @@ class SimpegOfficeSyncTest extends TestCase
         $parent = $this->office('998000');
         $cash = $this->office('998001', 'Kantor kas', '998000');
         $employee = User::factory()->create(['employee_id' => 'SYNC-1', 'office_id' => $old->id, 'branch' => $old->branch_name]);
-        $employee->allowedOffices()->sync([$old->id]);
+        $employee->allowedOffices()->sync([$old->id => ['simpeg_managed' => true]]);
         $attendance = Attendance::create([
             'attendance_date' => '2026-12-01', 'logged_at' => '2026-12-01 07:30:00',
             'employee_id' => $employee->employee_id, 'employee_name' => $employee->name,
@@ -125,6 +125,72 @@ class SimpegOfficeSyncTest extends TestCase
         $this->assertEqualsCanonicalizing([$office->id, $extra->id], $employee->fresh()->allowedOffices->modelKeys());
         $this->assertSame($extra->id, $admin->fresh()->office_id);
         $this->assertSame(0, AuditLog::count());
+    }
+
+    public function test_transfer_preserves_manual_locations_but_replaces_automatic_locations(): void
+    {
+        $old = $this->office('997000');
+        $manual = $this->office('996000');
+        $target = $this->office('998000');
+        $next = $this->office('999000');
+        $employee = User::factory()->create(['employee_id' => 'MULTI', 'office_id' => $old->id]);
+        $employee->allowedOffices()->sync([
+            $old->id => ['simpeg_managed' => true], $manual->id => ['simpeg_managed' => false],
+        ]);
+        $this->position('MULTI', $target->office_code);
+        $this->artisan('simpeg:sync-offices --apply')->assertSuccessful();
+        $this->assertEqualsCanonicalizing([$manual->id, $target->id], $employee->fresh()->allowedOffices->modelKeys());
+        $this->assertFalse((bool) $employee->fresh()->allowedOffices->find($manual->id)->pivot->simpeg_managed);
+        $this->assertTrue((bool) $employee->fresh()->allowedOffices->find($target->id)->pivot->simpeg_managed);
+        $this->position('MULTI', $next->office_code, '2026-12-18');
+        $this->artisan('simpeg:sync-offices --apply')->assertSuccessful();
+        $this->assertEqualsCanonicalizing([$manual->id, $next->id], $employee->fresh()->allowedOffices->modelKeys());
+    }
+
+    public function test_sync_adds_all_three_shared_points_even_without_a_primary_office_change(): void
+    {
+        Office::whereIn('office_code', OfficeResolver::SHARED_HEAD_OFFICE_CODES)->delete();
+        $offices = collect(OfficeResolver::SHARED_HEAD_OFFICE_CODES)->map(fn ($code) => $this->office($code));
+        foreach ($offices as $index => $primary) {
+            $employee = User::factory()->create(['employee_id' => 'SHARED-'.$index, 'office_id' => $primary->id, 'branch' => $primary->branch_name]);
+            $employee->allowedOffices()->attach($primary);
+            $this->position($employee->employee_id, $primary->office_code);
+        }
+        $this->artisan('simpeg:sync-offices --apply')->assertSuccessful();
+        foreach ($offices as $index => $primary) {
+            $employee = User::where('employee_id', 'SHARED-'.$index)->firstOrFail();
+            $this->assertSame($primary->id, $employee->office_id);
+            $this->assertEqualsCanonicalizing($offices->pluck('id')->all(), $employee->allowedOffices->modelKeys());
+        }
+        $auditCount = AuditLog::count();
+        $this->artisan('simpeg:sync-offices --apply')->assertSuccessful();
+        $this->assertSame($auditCount, AuditLog::count());
+    }
+
+    public function test_legacy_audit_can_restore_three_manual_locations_and_will_not_overwrite_later_choices(): void
+    {
+        $offices = collect(['996000', '997000', '998000'])->map(fn ($code) => $this->office($code));
+        $primary = $offices->last();
+        $employee = User::factory()->create(['employee_id' => 'MULTI', 'office_id' => $primary->id]);
+        $employee->allowedOffices()->sync([$primary->id]);
+        AuditLog::create([
+            'action' => 'simpeg.office.synced', 'auditable_type' => User::class, 'auditable_id' => $employee->id,
+            'description' => 'Legacy sync', 'metadata' => [
+                'before' => ['office_ids' => $offices->pluck('id')->all()],
+                'after' => ['office_id' => $primary->id, 'office_ids' => [$primary->id]],
+            ],
+        ]);
+        $this->artisan('simpeg:restore-manual-locations --employee=MULTI')->assertSuccessful();
+        $this->assertSame([$primary->id], $employee->fresh()->allowedOffices->modelKeys());
+        $this->artisan('simpeg:restore-manual-locations --employee=MULTI --apply')->assertSuccessful();
+        $this->assertEqualsCanonicalizing($offices->pluck('id')->all(), $employee->fresh()->allowedOffices->modelKeys());
+        $this->assertSame(0, $employee->allowedOffices()->wherePivot('simpeg_managed', true)->count());
+        $this->artisan('simpeg:restore-manual-locations --employee=MULTI --apply')->assertSuccessful();
+        $this->assertSame(1, AuditLog::where('action', 'simpeg.locations.restored')->count());
+        // An administrator's later, different set must not be replaced from an old audit.
+        $employee->allowedOffices()->sync([$primary->id, $offices->first()->id]);
+        $this->artisan('simpeg:restore-manual-locations --employee=MULTI --apply')->assertSuccessful();
+        $this->assertSame(2, $employee->allowedOffices()->count());
     }
 
     public function test_invalid_targets_and_ambiguous_positions_keep_current_assignment(): void

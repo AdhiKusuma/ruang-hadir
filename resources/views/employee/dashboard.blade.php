@@ -65,6 +65,10 @@
                         <div class="bigclock"><span id="live-clock">{{ now(config('attendance.timezone'))->format('H:i') }}</span><span>WIB</span></div>
                         <div class="meta">
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><b>{{ \App\Models\Office::displayName($officeName) }}</b><span class="chip chip-pending" id="geofence-chip" data-enabled="{{ $geofenceEnabled ? '1' : '0' }}">{{ $geofenceEnabled ? 'Memeriksa lokasi…' : 'Radius nonaktif · ' . $radius . ' m' }}</span></div>
+                            @if($geofenceEnabled)
+                                <button type="button" class="location-refresh" id="refresh-dashboard-location">Perbarui lokasi</button>
+                                <p id="dashboard-location-error" class="location-error" role="status" hidden></p>
+                            @endif
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Jadwal <b>{{ $scheduleLabel }}</b></span></div>
                             <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span>Wajah <b id="face-registration-label">{{ !$faceRequired ? 'tidak diperlukan' : ($faceEnrolled ? 'terdaftar' : 'belum terdaftar') }}</b></span></div>
                         </div>
@@ -376,6 +380,8 @@
     document.querySelector('[data-close-edit-request]')?.addEventListener('click', () => editSheet.close());
     let hold = null;
     const geofenceChip = document.querySelector('#geofence-chip');
+    const dashboardLocationRefresh = document.querySelector('#refresh-dashboard-location');
+    const dashboardLocationError = document.querySelector('#dashboard-location-error');
     const label = document.querySelector('#attendance-action-status');
     const toast = document.querySelector('#toast');
     const actionButtons = [...document.querySelectorAll('[data-attendance-action]')];
@@ -494,17 +500,24 @@
             headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
             body: JSON.stringify({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
         });
-        const result = await response.json();
+        if ([401, 419].includes(response.status)) throw new Error('Sesi sudah berakhir. Silakan masuk kembali untuk memeriksa lokasi.');
+        const result = await response.json().catch(() => { throw new Error('Server belum dapat memeriksa lokasi. Silakan coba lagi.'); });
         if (!response.ok) throw new Error(result.message || 'Status lokasi gagal diperiksa.');
         return result;
         } catch (error) {
             if (error.name === 'AbortError') throw new Error('Pemeriksaan lokasi terlalu lama. Silakan coba lagi.');
+            if (error instanceof TypeError) throw new Error('Koneksi ke server terputus. Periksa koneksi internet, lalu coba lagi.');
             throw error;
         } finally {
             clearTimeout(timer);
         }
     };
-    const getAttendancePosition = () => window.getFreshAttendancePosition();
+    const getAttendancePosition = () => {
+        if (typeof window.getFreshAttendancePosition !== 'function') {
+            return Promise.reject(new Error('Fitur lokasi belum termuat. Muat ulang halaman, lalu coba lagi.'));
+        }
+        return window.getFreshAttendancePosition();
+    };
     const setAttendancePosition = (position) => {
         pendingAttendancePosition = position;
         document.querySelector('#attendance-latitude').value = position.coords.latitude;
@@ -872,6 +885,7 @@
     };
     const renderGeofence = (status, label) => { if (!geofenceChip) return; geofenceChip.classList.remove('chip-pending', 'chip-within', 'chip-outside', 'chip-disabled', 'chip-unmapped'); geofenceChip.classList.add('chip-' + status); geofenceChip.textContent = label; };
     const renderLocationStatus = (result) => {
+        if (dashboardLocationError) dashboardLocationError.hidden = true;
         renderGeofence(result.status, result.status === 'outside' && Number.isFinite(Number(result.distance_m))
             ? `Di luar area · ${Math.round(Number(result.distance_m))} m dari kantor`
             : result.label);
@@ -883,15 +897,31 @@
         if (!navigator.geolocation) { renderGeofence('unmapped', 'Lokasi tidak tersedia'); return; }
         const attempt = ++locationStatusAttempt;
         geofenceCheckInProgress = true;
+        if (dashboardLocationRefresh) {
+            dashboardLocationRefresh.disabled = true;
+            dashboardLocationRefresh.textContent = 'Memperbarui lokasi…';
+        }
+        if (dashboardLocationError) dashboardLocationError.hidden = true;
+        renderGeofence('pending', 'Memeriksa lokasi…');
         try {
             const position = await getAttendancePosition();
             if (attempt !== locationStatusAttempt) return;
             const result = await fetchLocationStatus(position);
             if (attempt === locationStatusAttempt) renderLocationStatus(result);
         } catch (error) {
-            if (attempt === locationStatusAttempt) renderGeofence('unmapped', 'Status lokasi belum tersedia');
+            if (attempt === locationStatusAttempt) {
+                renderGeofence('unmapped', 'Lokasi belum terkonfirmasi');
+                if (dashboardLocationError) {
+                    dashboardLocationError.textContent = error.message || 'Lokasi belum tersedia. Periksa izin lokasi, lalu coba lagi.';
+                    dashboardLocationError.hidden = false;
+                }
+            }
         } finally {
             geofenceCheckInProgress = false;
+            if (dashboardLocationRefresh) {
+                dashboardLocationRefresh.disabled = false;
+                dashboardLocationRefresh.textContent = 'Perbarui lokasi';
+            }
         }
     };
     const actionLabel = () => 'Ketuk tombol untuk mencatat kehadiran';
@@ -981,6 +1011,7 @@
     attendanceConfirmSheet?.addEventListener('cancel', (event) => { event.preventDefault(); closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.'); });
     attendanceConfirmSheet?.addEventListener('click', (event) => { if (event.target === attendanceConfirmSheet) closeAttendanceConfirmation('Konfirmasi dibatalkan. Absensi belum dicatat.'); });
     checkGeofence();
+    dashboardLocationRefresh?.addEventListener('click', checkGeofence);
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') checkGeofence();
     });

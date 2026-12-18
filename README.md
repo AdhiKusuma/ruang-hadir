@@ -53,6 +53,7 @@ Setelah kode fitur ini terpasang di server, jalankan pratinjau:
 
 ```bash
 cd /www/wwwroot/ruanghadir.bkkjateng.co.id
+runuser -u www -- /www/server/php/84/bin/php artisan migrate --force
 runuser -u www -- /www/server/php/84/bin/php artisan config:clear
 runuser -u www -- /www/server/php/84/bin/php artisan simpeg:sync-offices
 ```
@@ -76,11 +77,22 @@ induk tanpa titik aktif akan dilaporkan dan dilewati.
 
 Kode `unit_kerja` dicocokkan ke `offices.office_code`; ID angka kantor tetap
 menggunakan database Ruang Hadir di server. Hanya akun pegawai yang sudah ada
-yang diperbarui. Saat kantor utama berubah, lokasi izin lama diganti kantor
-baru dan cabang induk aktifnya untuk kantor kas. Jika kantor utama sama,
-lokasi tambahan manual tetap dipertahankan. PIN, data wajah, koordinat kantor,
+yang diperbarui. Saat kantor utama berubah, hanya lokasi otomatis SIMPEG yang
+diganti kantor baru dan cabang induk aktifnya untuk kantor kas. Pilihan lokasi
+manual admin tetap dipertahankan, termasuk saat mutasi. Penanda
+`employee_office_accesses.simpeg_managed` membedakan kedua sumber tersebut;
+pilihan yang sudah ada diperlakukan sebagai manual. Penyimpanan lokasi melalui
+menu Pegawai menjadikannya pilihan manual. PIN, data wajah, koordinat kantor,
 riwayat absensi, dan pengajuan tidak diperbarui oleh sinkronisasi. Setiap
 perubahan dicatat di `audit_logs`; rekap untuk hari berjalan diperbarui.
+
+Pegawai yang kantor utamanya Kantor Pusat (`000000`), KC. Utama (`001000`),
+atau Kantor Imam Bonjol (`000005`) otomatis diizinkan absen di ketiga titik
+aktif tersebut. Radius tiap titik tetap berlaku. Kantor utama mengikuti
+penempatan masing-masing. Sinkronisasi melengkapi ketiga lokasi walaupun
+kantor utama tidak berubah. Lokasi nonaktif/tanpa koordinat tidak digunakan.
+Pegawai kantor lain tidak mendapat ketiga titik hanya karena mempunyai satu
+izin kunjungan manual ke salah satunya.
 
 Untuk otomatisasi, ubah `SIMPEG_SYNC_OFFICES_ENABLED=true`, lalu:
 
@@ -100,7 +112,22 @@ ada scheduler aplikasi ini, gunakan jadwal yang ada. Contoh untuk cron root:
 Output otomatis tersedia di `storage/logs/simpeg-office-sync.log`; kegagalan
 koneksi dicatat di log Laravel. Untuk menghentikan sinkronisasi otomatis, set
 `SIMPEG_SYNC_OFFICES_ENABLED=false` dan jalankan `artisan config:cache` kembali.
-Tidak diperlukan migration atau perubahan struktur tabel SIMPEG.
+Jalankan migration tambahan untuk penanda lokasi di database Ruang Hadir.
+Struktur tabel SIMPEG tidak diubah.
+
+Jika beberapa lokasi manual sempat hilang akibat sinkronisasi versi lama,
+periksa audit untuk satu pegawai, lalu terapkan hanya jika pratinjau sesuai:
+
+```bash
+runuser -u www -- /www/server/php/84/bin/php artisan simpeg:restore-manual-locations --employee=102-157
+runuser -u www -- /www/server/php/84/bin/php artisan simpeg:restore-manual-locations --employee=102-157 --apply
+```
+
+Pemulihan menggunakan ID kantor yang tersimpan di audit database server.
+Hanya kantor berkode aktif dengan koordinat yang dipulihkan. Jika tidak ada
+audit yang cocok atau pilihan sudah berubah setelah sinkronisasi lama,
+pemulihan dilewati; atur lokasi melalui menu Pegawai. Kantor utama tidak
+diubah oleh pemulihan ini.
 
 ## Import spreadsheet
 

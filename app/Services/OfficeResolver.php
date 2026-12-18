@@ -9,14 +9,39 @@ use Illuminate\Support\Collection;
 
 class OfficeResolver
 {
+    public const SHARED_HEAD_OFFICE_CODES = ['000000', '001000', '000005'];
+
     public function allowedFor(User $user, ?Collection $offices = null): Collection
     {
-        $offices ??= Office::query()
-            ->where('active', true)
-            ->whereNotNull('latitude')
-            ->whereNotNull('longitude')
-            ->get();
+        $offices ??= Office::query()->where('active', true)
+            ->whereNotNull('latitude')->whereNotNull('longitude')->get();
+        $primary = $user->office_id !== null
+            ? ($offices->firstWhere('id', $user->office_id) ?? $user->assignedOffice)
+            : null;
+        $shared = $user->isEmployee()
+            ? $this->sharedHeadOfficeLocations($primary, $user->branch, $offices)
+            : collect();
 
+        return $this->baseAllowedFor($user, $offices)->concat($shared)->unique('id')->values();
+    }
+
+    public function sharedHeadOfficeLocations(?Office $primary, ?string $branch, Collection $offices): Collection
+    {
+        // Placement determines membership, not a manually added visit location.
+        $code = trim((string) $primary?->office_code);
+        $eligible = $code !== ''
+            ? in_array($code, self::SHARED_HEAD_OFFICE_CODES, true)
+            : in_array(self::normalize($primary?->office_name ?: $branch), [
+                'kantor pusat', 'kc utama', 'kantor imam bonjol',
+            ], true);
+
+        return $eligible ? $offices->filter(fn (Office $office) => $office->active && $office->latitude !== null && $office->longitude !== null
+            && in_array((string) $office->office_code, self::SHARED_HEAD_OFFICE_CODES, true)
+        )->values() : collect();
+    }
+
+    private function baseAllowedFor(User $user, Collection $offices): Collection
+    {
         // A per-employee list overrides the default office/branch mapping.
         // Its cash offices also include their active parent branches.
         $explicitEmployeeOfficeIds = $user->relationLoaded('allowedOffices')
@@ -62,8 +87,7 @@ class OfficeResolver
             ->map(function (Collection $duplicates, string $code): Office {
                 $parentCode = preg_match('/^\d{6}$/', $code) ? substr($code, 0, 3).'000' : null;
 
-                return $duplicates->first(fn (Office $office) =>
-                    mb_strtolower((string) $office->office_type) === 'kantor kas'
+                return $duplicates->first(fn (Office $office) => mb_strtolower((string) $office->office_type) === 'kantor kas'
                     && $office->branch_code === $parentCode
                 ) ?? $duplicates->first();
             })
@@ -71,8 +95,7 @@ class OfficeResolver
 
         if (str_starts_with($normalizedBranch, 'kankas ')) {
             $compactBranch = str_replace(' ', '', $normalizedBranch);
-            $exactCashOffices = $offices->filter(fn (Office $office) =>
-                mb_strtolower((string) $office->office_type) === 'kantor kas'
+            $exactCashOffices = $offices->filter(fn (Office $office) => mb_strtolower((string) $office->office_type) === 'kantor kas'
                 && str_replace(' ', '', self::normalize($office->office_name)) === $compactBranch
             )->values();
             if ($exactCashOffices->isNotEmpty()) {
@@ -108,8 +131,7 @@ class OfficeResolver
         // refer to the same named cash office in the master directory.
         $compactBranch = str_replace(' ', '', $normalizedBranch);
 
-        $matched = $offices->filter(fn (Office $office) =>
-            str_replace(' ', '', self::normalize($office->office_name)) === $compactBranch
+        $matched = $offices->filter(fn (Office $office) => str_replace(' ', '', self::normalize($office->office_name)) === $compactBranch
             || str_replace(' ', '', self::normalize($office->branch_name)) === $compactBranch
         )->values();
 
@@ -123,8 +145,7 @@ class OfficeResolver
                 && trim((string) $office->office_code) !== '');
 
         $parents = $cashOffices
-            ->map(fn (Office $office) => $offices->first(fn (Office $candidate) =>
-                $candidate->active
+            ->map(fn (Office $office) => $offices->first(fn (Office $candidate) => $candidate->active
                 && $candidate->latitude !== null
                 && $candidate->longitude !== null
                 && mb_strtolower((string) $candidate->office_type) === 'kantor cabang'

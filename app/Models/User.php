@@ -92,7 +92,7 @@ class User extends Authenticatable
 
     public function allowedOffices()
     {
-        return $this->belongsToMany(Office::class, 'employee_office_accesses');
+        return $this->belongsToMany(Office::class, 'employee_office_accesses')->withPivot('simpeg_managed');
     }
 
     public function adminOffices()

@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Office;
 use App\Models\User;
 use App\Services\AttendanceFactService;
+use App\Services\OfficeResolver;
 use App\Services\SimpegOfficeAssignments;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
@@ -84,29 +85,34 @@ class SyncSimpegOffices extends Command
                 }
             }
             $branch = $office->branch_name ?: $office->office_name;
-            // Custom additional locations are retained until the primary office changes.
-            if ((int) $employee->office_id === (int) $office->id && $employee->branch === $branch) {
+            // SIMPEG owns only automatically granted locations, not admin choices.
+            $moving = (int) $employee->office_id !== (int) $office->id;
+            $sharedIds = app(OfficeResolver::class)->sharedHeadOfficeLocations($office, $branch, $offices->flatten())->pluck('id');
+            $manualIds = $employee->allowedOffices
+                ->filter(fn (Office $location) => ! $location->pivot->simpeg_managed)
+                ->modelKeys();
+            $locationIds = $moving
+                ? collect($manualIds)->merge([$office->id, $parent?->id])->merge($sharedIds)->filter()->unique()->values()->all()
+                : collect($employee->allowedOffices->modelKeys())->merge($sharedIds)->unique()->values()->all();
+            $locationsChanged = collect($locationIds)->sort()->values()->all() !== $employee->allowedOffices->pluck('id')->sort()->values()->all();
+            if (! $moving && ! $locationsChanged && $employee->branch === $branch) {
                 continue;
             }
-            $moving = (int) $employee->office_id !== (int) $office->id;
-            $locationIds = $moving
-                ? collect([$office->id, $parent?->id])->filter()->unique()->values()->all()
-                : $employee->allowedOffices->modelKeys();
-            $changes[] = compact('employee', 'office', 'branch', 'locationIds', 'moving');
+            $changes[] = compact('employee', 'office', 'branch', 'locationIds', 'moving', 'manualIds', 'locationsChanged');
             $old = $employee->assignedOffice?->office_name ?: ($employee->branch ?: 'Belum ditetapkan');
             $this->line($id.' · '.$employee->name.': '.$old.' → '.$office->office_name.' ('.$code.')'
-                .($moving ? ' · lokasi izin: '.implode(', ', array_filter([$code, $parent?->office_code])) : ''));
+                .(($moving || $locationsChanged) ? ' · '.count($locationIds).' lokasi izin (pilihan admin dipertahankan)' : ''));
         }
         $this->info(count($changes).' perubahan; '.$skipped.' pegawai perlu diperiksa/dilewati.');
         if (! $this->option('apply')) {
-            $this->line('Pratinjau saja. Jalankan dengan --apply untuk menyimpan. Saat mutasi, lokasi izin lama diganti kantor baru dan cabang induknya.');
+            $this->line('Pratinjau saja. Jalankan dengan --apply untuk menyimpan. Saat mutasi, hanya lokasi otomatis SIMPEG yang diganti; pilihan admin dipertahankan.');
 
             return self::SUCCESS;
         }
 
         DB::transaction(function () use ($changes): void {
             foreach ($changes as $change) {
-                ['employee' => $before, 'office' => $office, 'branch' => $branch, 'locationIds' => $locationIds, 'moving' => $moving] = $change;
+                ['employee' => $before, 'office' => $office, 'branch' => $branch, 'locationIds' => $locationIds, 'moving' => $moving, 'manualIds' => $manualIds, 'locationsChanged' => $locationsChanged] = $change;
                 $employee = User::query()->lockForUpdate()->findOrFail($before->id);
                 $oldIds = $before->allowedOffices->modelKeys();
                 if ($employee->role !== 'employee' || $employee->office_id !== $before->office_id
@@ -115,8 +121,10 @@ class SyncSimpegOffices extends Command
                     throw new \RuntimeException('Penempatan berubah selama sinkronisasi; ulangi pratinjau.');
                 }
                 $employee->forceFill(['office_id' => $office->id, 'branch' => $branch])->save();
-                if ($moving) {
-                    $employee->allowedOffices()->sync($locationIds);
+                if ($moving || $locationsChanged) {
+                    $employee->allowedOffices()->sync(collect($locationIds)->mapWithKeys(
+                        fn ($id) => [$id => ['simpeg_managed' => ! in_array($id, $manualIds, true)]],
+                    )->all());
                 }
                 AuditLog::create([
                     'action' => 'simpeg.office.synced',
@@ -126,6 +134,7 @@ class SyncSimpegOffices extends Command
                     'metadata' => [
                         'employee_id' => $employee->employee_id,
                         'office_code' => $office->office_code,
+                        'preserves_manual_locations' => true,
                         'before' => ['office_id' => $before->office_id, 'branch' => $before->branch, 'office_ids' => $oldIds],
                         'after' => ['office_id' => $office->id, 'branch' => $branch, 'office_ids' => $locationIds],
                     ],

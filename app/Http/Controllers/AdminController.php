@@ -229,7 +229,9 @@ class AdminController extends Controller
                     : $user->department,
                 'branch' => $primaryOffice?->branch_name ?: ($primaryOffice?->office_name ?: $user->branch),
             ])->save();
-            $user->allowedOffices()->sync($offices->pluck('id')->all());
+            $user->allowedOffices()->sync($offices->mapWithKeys(
+                fn ($office) => [$office->id => ['simpeg_managed' => false]],
+            )->all());
         });
 
         $refreshDate = Carbon::parse($validated['date'] ?? now(), config('attendance.timezone'));

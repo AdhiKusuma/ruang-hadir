@@ -58,7 +58,7 @@ test('late dashboard response cannot overwrite a newer attendance location check
     let respond;
     const oldResponse = new Promise(resolve => { respond = resolve; });
     const chip = { dataset: { enabled: '1' }, classList: { remove() {}, add() {} }, textContent: '' };
-    const context = { geofenceChip: chip, submitted: false, geofenceCheckInProgress: false,
+    const context = { geofenceChip: chip, dashboardLocationRefresh: null, dashboardLocationError: null, submitted: false, geofenceCheckInProgress: false,
         locationStatusAttempt: 0, navigator: { geolocation: {} }, Number,
         getAttendancePosition: async () => ({ coords: {} }),
         fetchLocationStatus: () => oldResponse, displayOfficeName: value => value };
@@ -71,4 +71,27 @@ test('late dashboard response cannot overwrite a newer attendance location check
     respond({ status: 'outside', distance_m: 500, label: 'Di luar area' });
     await pending;
     assert.equal(chip.textContent, 'Dalam radius');
+});
+test('dashboard shows location error and retry updates the badge without reloading', async () => {
+    const view = readFileSync('resources/views/employee/dashboard.blade.php', 'utf8');
+    const block = view.slice(view.indexOf('    const renderGeofence ='), view.indexOf('    const actionLabel ='));
+    let calls = 0;
+    const chip = { dataset: { enabled: '1' }, classList: { remove() {}, add() {} }, textContent: '' };
+    const button = { disabled: false, textContent: 'Perbarui lokasi' };
+    const error = { hidden: true, textContent: '' };
+    const context = { geofenceChip: chip, dashboardLocationRefresh: button, dashboardLocationError: error,
+        submitted: false, geofenceCheckInProgress: false, locationStatusAttempt: 0,
+        navigator: { geolocation: {} }, Number, displayOfficeName: value => value,
+        getAttendancePosition: async () => { if (++calls === 1) throw new Error('Izin lokasi ditolak'); return { coords: {} }; },
+        fetchLocationStatus: async () => ({ status: 'within', label: 'Dalam radius' }) };
+    vm.createContext(context);
+    vm.runInContext(block + '\nglobalThis.check = checkGeofence;', context);
+    await context.check();
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, 'Izin lokasi ditolak');
+    assert.equal(button.disabled, false);
+    await context.check();
+    assert.equal(error.hidden, true);
+    assert.equal(chip.textContent, 'Dalam radius');
+    assert.equal(button.textContent, 'Perbarui lokasi');
 });
