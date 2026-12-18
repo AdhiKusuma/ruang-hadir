@@ -98,8 +98,31 @@ class CorrectionDateRangeTest extends TestCase
         $this->app->setLocale('id');
         $this->actingAs(User::factory()->create());
         $this->post(route('employee.requests.correction'), $this->payload(['end_date' => '2026-12-19']))
-            ->assertSessionHasErrors(['end_date' => 'Tanggal akhir koreksi tidak boleh melebihi hari ini (WIB).']);
+            ->assertSessionHasErrors(['end_date' => 'Tanggal akhir koreksi tidak boleh melebihi 18/12/2026 (tanggal server, Asia/Jakarta).']);
         $this->assertDatabaseCount('attendance_requests', 0);
+    }
+
+    public function test_today_is_accepted_at_wib_midnight_even_when_app_timezone_is_utc(): void
+    {
+        config(['app.timezone' => 'UTC', 'attendance.timezone' => 'Asia/Jakarta']);
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-18 00:05:00', 'Asia/Jakarta'));
+        $this->actingAs(User::factory()->create());
+        $this->post(route('employee.requests.correction'), $this->payload([
+            'attendance_date' => '2026-12-18', 'end_date' => '2026-12-18',
+        ]))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('attendance_requests', ['attendance_date' => '2026-12-18']);
+    }
+
+    public function test_reported_november_range_is_accepted_on_december_eighteenth(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-18 15:35:11', 'Asia/Jakarta'));
+        $this->app->setLocale('id');
+        $this->actingAs(User::factory()->create());
+        $this->post(route('employee.requests.correction'), $this->payload([
+            'attendance_date' => '2026-11-21', 'end_date' => '2026-11-25',
+        ]))->assertSessionHasNoErrors();
+        $this->assertSame(['2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25'],
+            AttendanceRequest::orderBy('attendance_date')->get()->map(fn ($r) => $r->attendance_date->toDateString())->all());
     }
 
 }

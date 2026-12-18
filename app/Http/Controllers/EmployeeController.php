@@ -329,9 +329,20 @@ class EmployeeController extends Controller
 
     public function requestCorrection(Request $request): RedirectResponse
     {
+        $serverToday = now(config('attendance.timezone'));
+        $dateLimit = $serverToday->toDateString();
+        $dateLimitLabel = $serverToday->format('d/m/Y');
+        $notFuture = function ($attribute, $value, $fail) use ($dateLimit, $dateLimitLabel): void {
+            // Canonical YYYY-MM-DD strings have the same ordering as calendar dates.
+            // Compare only after date_format has passed; no generic date parser is needed.
+            if ($value > $dateLimit) {
+                $label = $attribute === 'attendance_date' ? 'Tanggal awal' : 'Tanggal akhir';
+                $fail($label.' koreksi tidak boleh melebihi '.$dateLimitLabel.' (tanggal server, '.config('attendance.timezone').').');
+            }
+        };
         $validated = $request->validate([
-            'attendance_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now(config('attendance.timezone'))->toDateString()],
-            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:attendance_date', 'before_or_equal:'.now(config('attendance.timezone'))->toDateString()],
+            'attendance_date' => ['bail', 'required', 'date_format:Y-m-d', $notFuture],
+            'end_date' => ['bail', 'nullable', 'date_format:Y-m-d', 'after_or_equal:attendance_date', $notFuture],
             'correction_action' => ['required', 'in:CHECK_IN,CHECK_OUT,BOTH'],
             'correction_time_in' => ['required_if:correction_action,CHECK_IN,BOTH', 'nullable', 'date_format:H:i'],
             'correction_time_out' => ['required_if:correction_action,CHECK_OUT,BOTH', 'nullable', 'date_format:H:i'],
@@ -340,10 +351,8 @@ class EmployeeController extends Controller
         ], [
             'attendance_date.required' => 'Tanggal awal koreksi wajib diisi.',
             'attendance_date.date_format' => 'Tanggal awal koreksi tidak valid. Gunakan format tanggal yang tersedia.',
-            'attendance_date.before_or_equal' => 'Tanggal awal koreksi tidak boleh melebihi hari ini (WIB).',
             'end_date.date_format' => 'Tanggal akhir koreksi tidak valid. Gunakan format tanggal yang tersedia.',
             'end_date.after_or_equal' => 'Tanggal akhir koreksi tidak boleh sebelum tanggal awal.',
-            'end_date.before_or_equal' => 'Tanggal akhir koreksi tidak boleh melebihi hari ini (WIB).',
             'correction_time_in.required_if' => 'Jam clock in wajib diisi untuk koreksi yang dipilih.',
             'correction_time_out.required_if' => 'Jam clock out wajib diisi untuk koreksi yang dipilih.',
             'correction_time_in.date_format' => 'Jam clock in harus menggunakan format HH:MM.',
