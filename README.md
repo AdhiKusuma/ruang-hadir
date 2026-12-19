@@ -202,7 +202,7 @@ Jangan jalankan `migrate:fresh` pada database produksi karena menghapus tabel ap
 
 Menu **Laporan kehadiran → Rekap Breakdown** menyediakan matriks satu baris per
 pegawai, sesuai susunan template Rekap Breakdown: No, NIP, Pegawai, Unit kerja,
-Kantor, Jabatan, Level, Status pegawai, kode per tanggal, dan 13 total hari.
+Kantor, Jabatan, Level, Status pegawai, kode per tanggal, dan 10 total hari.
 Periode awal memakai siklus tanggal 21 sampai 20 yang mencakup tanggal berjalan;
 filter tanggal tetap bisa diubah, maksimal 31 hari sesuai batas laporan yang ada.
 Tombol **Ekspor Rekap Breakdown** mengunduh sheet `Rekap Breakdown` dengan header
@@ -214,12 +214,11 @@ sebelum agregasi dan ekspor. Filter status hanya menghitung hari yang lolos filt
 sel kosong dapat berarti hari tanpa jadwal, hari mendatang, atau tanggal yang
 tersaring. Hari mendatang tidak menghasilkan absent. Absensi hari ini tanpa
 clock in/out belum dianggap absent/tidak lengkap sampai batas jadwal terlewati.
-Satpam tetap mengikuti shift fleksibel tanpa LI/EI/EO. Hari kerja yang sudah
+Satpam tetap mengikuti shift fleksibel. Hari kerja yang sudah
 lewat tanpa clock in dan clock out dihitung sebagai Absent (A/NCI); hari berjalan
 belum dinilai Absent untuk Satpam.
 
-Kode umum: H hadir, A absent, NCI tanpa clock in, NCO tanpa clock out, LI
-terlambat, EI masuk awal, EO pulang awal. Pengajuan disetujui dipetakan dari
+Kode umum: H hadir, A absent, NCI tanpa clock in, NCO tanpa clock out. Pengajuan disetujui dipetakan dari
 SAKIT ke SDS, CUTI ke CT, DINAS_LUAR ke DLK; kode khusus yang sama dengan template
 dipertahankan. Cuti/izin pada hari libur tidak menggantikan hari libur. Jam dari
 pengajuan izin sesuai jadwal tidak dihitung sebagai clock in/out nyata.
@@ -229,3 +228,7 @@ sudah berlaku dan master jabatan dengan lingkup kantor yang sesuai. Jika koneksi
 atau metadata tidak tersedia/ambigu, gunakan jenis kantor serta jabatan yang
 tersimpan di Ruang Hadir, dengan level `—`. Tidak ada data contoh pegawai dari
 berkas template yang diimpor, dan tidak diperlukan migration database.
+
+Total Dinas luar kota menghitung kode DLK tersendiri dan tidak digabung ke Izin.
+Kode EI, EO, dan LI tidak digunakan dalam Rekap Breakdown. Libur rutin dan tanggal libur terdaftar masuk Hari libur;
+kolom Hadir di luar hari kerja dan Hari tanpa jadwal tidak ditampilkan.

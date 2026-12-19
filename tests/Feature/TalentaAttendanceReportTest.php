@@ -50,8 +50,8 @@ class TalentaAttendanceReportTest extends TestCase
         $f = $this->filters();
         $report = app(TalentaAttendanceReport::class)->build(app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']), $f);
         $employee = $report['employees']->first();
-        $this->assertSame(['2026-12-14' => 'H/EI/EO', '2026-12-15' => 'A/NCI', '2026-12-16' => '', '2026-12-17' => 'CT', '2026-12-18' => 'H/NCI'], $employee['days']);
-        $this->assertSame([4, 2, 0, 0, 1, 1, 0, 1, 0, 0, 1, 2, 0], $employee['totals']);
+        $this->assertSame(['2026-12-14' => 'H', '2026-12-15' => 'A/NCI', '2026-12-16' => '', '2026-12-17' => 'CT', '2026-12-18' => 'H/NCI'], $employee['days']);
+        $this->assertSame([4, 2, 1, 1, 0, 1, 0, 0, 2, 0], $employee['totals']);
         $this->assertSame('—', $employee['level']);
     }
 
@@ -69,9 +69,7 @@ class TalentaAttendanceReportTest extends TestCase
         $this->assertSame('', $regular['days']['2026-12-19']);
         $this->assertSame('', $regular['days']['2026-12-20']);
         $this->assertSame('H', $flex['days']['2026-12-18']);
-        $this->assertSame(0, $flex['totals'][5]);
-        $this->assertSame(0, $flex['totals'][9]);
-        $this->assertSame(0, $flex['totals'][10]);
+        $this->assertSame(0, $flex['totals'][3]);
     }
 
     public function test_guard_absence_counts_past_workdays_but_preserves_flexible_hours_leave_and_holidays(): void
@@ -101,11 +99,60 @@ class TalentaAttendanceReportTest extends TestCase
                 '2026-12-19' => '', '2026-12-20' => '',
             ], $row['days']);
             $this->assertSame(5, $row['totals'][0]);
-            $this->assertSame(2, $row['totals'][5]);
-            $this->assertSame(1, $row['totals'][7]);
-            $this->assertSame(0, $row['totals'][9]);
-            $this->assertSame(0, $row['totals'][10]);
-            $this->assertSame(2, $row['totals'][11]);
+            $this->assertSame(2, $row['totals'][2]);
+            $this->assertSame(2, $row['totals'][3]);
+            $this->assertSame(1, $row['totals'][5]);
+            $this->assertSame(2, $row['totals'][8]);
+        }
+    }
+
+    public function test_breakdown_separates_business_travel_and_omits_early_in_in_table_and_export(): void
+    {
+        $traveller = User::factory()->create(['name' => 'A Traveller']);
+        $early = User::factory()->create(['name' => 'B Early']);
+        $late = User::factory()->create(['name' => 'C Late']);
+        foreach (['2026-12-14' => 'DINAS_LUAR', '2026-12-15' => 'CUTI', '2026-12-16' => 'SAKIT'] as $day => $type) {
+            AttendanceRequest::create(['request_id' => 'BREAKDOWN-'.$type, 'employee_id' => $traveller->employee_id,
+                'employee_name' => $traveller->name, 'submitted_at' => now(), 'attendance_date' => $day,
+                'request_type' => $type, 'status' => 'APPROVED']);
+        }
+        $this->attendance($early, '2026-12-14', 'CHECK_IN', '07:00:00');
+        $this->attendance($early, '2026-12-14', 'CHECK_OUT', '16:00:00');
+        $this->attendance($early, '2026-12-15', 'CHECK_IN', '07:00:00');
+        $this->attendance($late, '2026-12-16', 'CHECK_IN', '09:00:00');
+        $this->attendance($late, '2026-12-16', 'CHECK_OUT', '16:00:00');
+        $f = $this->filters('2026-12-14', '2026-12-16');
+        $report = app(TalentaAttendanceReport::class)->build(
+            app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']), $f,
+        );
+        $travelRow = $report['employees']->firstWhere('employee_id', $traveller->employee_id);
+        $earlyRow = $report['employees']->firstWhere('employee_id', $early->employee_id);
+        $this->assertSame('H', $report['employees']->firstWhere('employee_id', $late->employee_id)['days']['2026-12-16']);
+        $this->assertSame(['2026-12-14' => 'DLK', '2026-12-15' => 'CT', '2026-12-16' => 'SDS'], $travelRow['days']);
+        $this->assertSame([3, 0, 0, 0, 1, 1, 0, 1, 0, 0], $travelRow['totals']);
+        $this->assertSame(['2026-12-14' => 'H', '2026-12-15' => 'H/NCO', '2026-12-16' => 'A/NCI'], $earlyRow['days']);
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->get(route('admin.attendance', [
+            'report_view' => 'talenta', 'from' => '2026-12-14', 'to' => '2026-12-16',
+        ]))->assertOk()->assertSee('Dinas luar kota')
+            ->assertDontSee('Hadir di luar hari kerja')->assertDontSee('Hari tanpa jadwal')->assertDontSee('Early Clock Out')
+            ->assertDontSee('EI =')->assertDontSee('EO =')->assertDontSee('LI =');
+
+        $book = app(TalentaAttendanceExport::class)->build($report, $f);
+        try {
+            $sheet = $book->getActiveSheet();
+            $headers = $sheet->rangeToArray('L5:U5')[0];
+            $this->assertSame(TalentaAttendanceReport::TOTALS, $headers);
+            $this->assertNotContains('Terlambat', $headers);
+            $this->assertSame('Dinas luar kota', $sheet->getCell('S5')->getValue());
+            $this->assertSame(1, $sheet->getCell('S6')->getValue());
+            $this->assertSame(0, $sheet->getCell('R6')->getValue());
+            $this->assertStringNotContainsString('EI =', $sheet->getCell('A3')->getValue());
+            $this->assertStringNotContainsString('EO =', $sheet->getCell('A3')->getValue());
+            $this->assertStringNotContainsString('LI =', $sheet->getCell('A3')->getValue());
+        } finally {
+            $book->disconnectWorksheets();
         }
     }
 
@@ -121,14 +168,14 @@ class TalentaAttendanceReportTest extends TestCase
             $saved = IOFactory::load($path);
             $sheet = $saved->getActiveSheet();
             $this->assertSame('Rekap Breakdown', $sheet->getTitle());
-            $this->assertSame('AY', $sheet->getHighestColumn());
+            $this->assertSame('AV', $sheet->getHighestColumn());
             $this->assertContains('I4:R4', array_values($sheet->getMergeCells()));
             $this->assertContains('S4:AL4', array_values($sheet->getMergeCells()));
             $this->assertSame('D6', $sheet->getFreezePane());
             $this->assertSame('Periode: 21/11/2026 – 20/12/2026', $sheet->getCell('A2')->getValue());
             $this->assertSame('Level', $sheet->getCell('G4')->getValue());
             $this->assertSame('Hari kerja', $sheet->getCell('AM5')->getValue());
-            $this->assertSame('No Clock Out', $sheet->getCell('AY5')->getValue());
+            $this->assertSame('No Clock Out', $sheet->getCell('AV5')->getValue());
             $this->assertSame('001-002', $sheet->getCell('B6')->getValue());
             $this->assertSame('s', $sheet->getCell('B6')->getDataType());
             $this->assertSame('=Literal employee', $sheet->getCell('C6')->getValue());

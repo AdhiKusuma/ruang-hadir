@@ -2,13 +2,13 @@
 <summary>Keterangan dan aturan perhitungan</summary>
 <div class="talenta-report-notes">
     <p><strong>Perhitungan sampai {{ now(config('attendance.timezone'))->format('d/m/Y') }}.</strong> Hari mendatang kosong dan tidak dihitung sebagai absent. Hari libur tanpa absensi dibiarkan kosong sesuai template.</p>
-    <p>Satpam mengikuti shift fleksibel tanpa penilaian terlambat/pulang cepat. Hari kerja yang sudah lewat tanpa clock in dan clock out dihitung sebagai Absent. Level <strong>—</strong> berarti metadata SIMPEG belum tersedia. Filter status membatasi tanggal yang masuk perhitungan.</p>
+    <p>Satpam mengikuti shift fleksibel. Hari kerja yang sudah lewat tanpa clock in dan clock out dihitung sebagai Absent. Level <strong>—</strong> berarti metadata SIMPEG belum tersedia. Filter status membatasi tanggal yang masuk perhitungan.</p>
     <p>Pemetaan pengajuan: SAKIT → SDS, CUTI → CT, DINAS_LUAR → DLK. Kode khusus CT/CM/CKM/CL/CIM dan kode izin yang sesuai template tetap dipertahankan.</p>
 </div>
 <details class="talenta-legend"><summary>Keterangan kode kehadiran</summary><p>{{ $talentaReport['legend'] }}</p></details>
 </details>
 <div class="admin-report-table-wrap talenta-table-wrap" tabindex="0" aria-label="Rekap Breakdown, geser untuk melihat seluruh tanggal dan total">
-    <table class="admin-report-table talenta-report-table" style="--talenta-day-count: {{ $talentaReport['dates']->count() }}">
+    <table class="admin-report-table talenta-report-table" style="--talenta-day-count: {{ $talentaReport['dates']->count() }}; --talenta-total-count: {{ count(\App\Services\TalentaAttendanceReport::TOTALS) }}">
         <colgroup>
             @foreach([36, 80, 210, 140, 160, 230, 110, 110] as $width)<col style="width: {{ $width }}px">@endforeach
             @foreach($talentaReport['dates'] as $date)<col style="width: 44px">@endforeach
@@ -40,7 +40,7 @@
                     @foreach($employee['totals'] as $total)<td class="talenta-total">{{ $total }}</td>@endforeach
                 </tr>
             @empty
-                <tr><td colspan="{{ 21 + $talentaReport['dates']->count() }}" class="admin-directory-empty">Tidak ada pegawai sesuai filter dan cakupan admin.</td></tr>
+                <tr><td colspan="{{ 8 + count(\App\Services\TalentaAttendanceReport::TOTALS) + $talentaReport['dates']->count() }}" class="admin-directory-empty">Tidak ada pegawai sesuai filter dan cakupan admin.</td></tr>
             @endforelse
         </tbody>
     </table>

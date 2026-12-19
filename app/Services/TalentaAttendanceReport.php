@@ -9,9 +9,9 @@ use Illuminate\Support\Collection;
 
 class TalentaAttendanceReport
 {
-    public const TOTALS = ['Hari kerja', 'Kehadiran', 'Hadir di luar hari kerja', 'Hari tanpa jadwal', 'Hari libur', 'Absent', 'Sakit', 'Cuti', 'Izin', 'Late Clock In', 'Early Clock Out', 'No Clock In', 'No Clock Out'];
+    public const TOTALS = ['Hari kerja', 'Kehadiran', 'Hari libur', 'Absent', 'Sakit', 'Cuti', 'Izin', 'Dinas luar kota', 'No Clock In', 'No Clock Out'];
 
-    public const LEGEND = 'H = Hadir | A = Absence | LI = Late In | NCI = No Check In | NCO = No Check Out | DLK = Dinas Luar Kota | SDS = Sakit Dengan Surat Dokter | IZN = Izin | IPC = Izin Pulang Cepat | IPCAB = Izin Pulang Cepat After Break | IDT = Izin Datang Terlambat | IDTBB = Izin Datang Terlambat Before Break | CT = Cuti tahunan | CM = Cuti Menikah | CKM = Cuti Keluarga Meninggal | CL = Cuti Melahirkan | CIM = Cuti Istri Melahirkan atau Keguguran | EI = Early In | EO = Early Out';
+    public const LEGEND = 'H = Hadir | A = Absence | NCI = No Check In | NCO = No Clock Out | DLK = Dinas Luar Kota | SDS = Sakit Dengan Surat Dokter | IZN = Izin | IPC = Izin Pulang Cepat | IPCAB = Izin Pulang Cepat After Break | IDT = Izin Datang Terlambat | IDTBB = Izin Datang Terlambat Before Break | CT = Cuti tahunan | CM = Cuti Menikah | CKM = Cuti Keluarga Meninggal | CL = Cuti Melahirkan | CIM = Cuti Istri Melahirkan atau Keguguran';
 
     public function build(Collection $rows, array $filters): array
     {
@@ -58,10 +58,9 @@ class TalentaAttendanceReport
                 }
                 if ($scheduledDay) {
                     $totals[0]++;
-                } elseif ($holiday) {
-                    $totals[4]++;
                 } else {
-                    $totals[3]++;
+                    // Include weekly rest days as well as configured holidays.
+                    $totals[2]++;
                 }
                 $in = $row['check_in'];
                 $out = $row['check_out'];
@@ -72,7 +71,13 @@ class TalentaAttendanceReport
                 if ($leave) {
                     $code = $this->leaveCode((string) $row['request_type']);
                     $cells[$key] = $code;
-                    $totals[$code === 'SDS' ? 6 : (in_array($code, ['CT', 'CM', 'CKM', 'CL', 'CIM']) ? 7 : 8)]++;
+                    $totalIndex = match ($code) {
+                        'SDS' => 4,
+                        'CT', 'CM', 'CKM', 'CL', 'CIM' => 5,
+                        'DLK' => 7,
+                        default => 6,
+                    };
+                    $totals[$totalIndex]++;
 
                     continue;
                 }
@@ -80,33 +85,18 @@ class TalentaAttendanceReport
                 if ($realIn || $realOut) {
                     $codes[] = 'H';
                     $totals[1]++;
-                    if (! $scheduledDay) {
-                        $totals[2]++;
-                    }
                     if (! $realIn) {
                         $codes[] = 'NCI';
-                        $totals[11]++;
+                        $totals[8]++;
                     }
                     if (! $realOut && $due) {
                         $codes[] = 'NCO';
-                        $totals[12]++;
-                    }
-                    if ($working && $realIn?->logged_at) {
-                        if ($row['arrival'] === 'late') {
-                            $codes[] = 'LI';
-                            $totals[9]++;
-                        } elseif ($realIn->logged_at->lt($date->copy()->setTimeFromTimeString($schedule['start']))) {
-                            $codes[] = 'EI';
-                        }
-                    }
-                    if ($working && $realOut?->logged_at && $realOut->logged_at->lt($date->copy()->setTimeFromTimeString($schedule['end']))) {
-                        $codes[] = 'EO';
-                        $totals[10]++;
+                        $totals[9]++;
                     }
                 } elseif ($scheduledDay && $due) {
                     $codes = ['A', 'NCI'];
-                    $totals[5]++;
-                    $totals[11]++;
+                    $totals[3]++;
+                    $totals[8]++;
                 }
                 $cells[$key] = implode('/', $codes);
             }
