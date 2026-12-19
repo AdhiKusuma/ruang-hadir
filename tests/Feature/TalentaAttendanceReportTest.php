@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Attendance;
 use App\Models\AttendanceRequest;
 use App\Models\Holiday;
+use App\Models\LeaveType;
 use App\Models\Office;
 use App\Models\User;
 use App\Services\AdminReportService;
@@ -53,6 +54,37 @@ class TalentaAttendanceReportTest extends TestCase
         $this->assertSame(['2026-12-14' => 'H', '2026-12-15' => 'A', '2026-12-16' => '', '2026-12-17' => 'CT', '2026-12-18' => 'H/NCI'], $employee['days']);
         $this->assertSame([4, 2, 1, 1, 0, 1, 0, 0, 0, 1, 0], $employee['totals']);
         $this->assertSame('—', $employee['level']);
+        $this->assertSame(TalentaAttendanceReport::LEGEND, $report['legend']);
+        $this->assertStringNotContainsString('IPC =', $report['legend']);
+        $this->assertStringNotContainsString('CM =', $report['legend']);
+    }
+
+    public function test_optional_legend_codes_appear_only_when_used_in_filtered_data_and_export(): void
+    {
+        foreach (['CM' => 'Cuti menikah', 'IZIN_PRIBADI' => 'Izin pribadi'] as $code => $name) {
+            LeaveType::create(['code' => $code, 'name' => $name, 'active' => true]);
+            $employee = User::factory()->create();
+            AttendanceRequest::create(['request_id' => 'LEGEND-'.$code, 'employee_id' => $employee->employee_id,
+                'employee_name' => $employee->name, 'submitted_at' => now(), 'attendance_date' => '2026-12-14',
+                'request_type' => $code, 'status' => 'APPROVED']);
+        }
+        $f = $this->filters('2026-12-14', '2026-12-14');
+        $rows = app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']);
+        $report = app(TalentaAttendanceReport::class)->build($rows, $f);
+        $this->assertStringContainsString('CM = Cuti Menikah', $report['legend']);
+        $this->assertStringContainsString('IZN = Izin', $report['legend']);
+        $this->assertStringNotContainsString('CKM =', $report['legend']);
+        $book = app(TalentaAttendanceExport::class)->build($report, $f);
+        try {
+            $legend = $book->getActiveSheet()->getCell('A3')->getValue();
+            $this->assertStringContainsString('CM = Cuti Menikah', $legend);
+            $this->assertStringNotContainsString('IPC =', $legend);
+        } finally {
+            $book->disconnectWorksheets();
+        }
+        $filtered = app(TalentaAttendanceReport::class)->build($rows->where('request_type', 'CM'), $f);
+        $this->assertStringContainsString('CM = Cuti Menikah', $filtered['legend']);
+        $this->assertStringNotContainsString('IZN =', $filtered['legend']);
     }
 
     public function test_future_and_current_unfinished_days_are_not_marked_absent_and_guards_remain_flexible(): void

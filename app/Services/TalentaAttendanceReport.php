@@ -11,7 +11,14 @@ class TalentaAttendanceReport
 {
     public const TOTALS = ['Hari kerja', 'Kehadiran', 'Hari libur', 'Absent', 'Sakit', 'Cuti', 'Izin', 'Dinas luar kota', 'Terlambat', 'No Clock In', 'No Clock Out'];
 
-    public const LEGEND = 'H = Hadir | A = Absence | LI = Terlambat | NCI = No Check In | NCO = No Clock Out | DLK = Dinas Luar Kota | SDS = Sakit Dengan Surat Dokter | IZN = Izin | IPC = Izin Pulang Cepat | IPCAB = Izin Pulang Cepat After Break | IDT = Izin Datang Terlambat | IDTBB = Izin Datang Terlambat Before Break | CT = Cuti tahunan | CM = Cuti Menikah | CKM = Cuti Keluarga Meninggal | CL = Cuti Melahirkan | CIM = Cuti Istri Melahirkan atau Keguguran';
+    public const LEGEND = 'H = Hadir | A = Absence | LI = Terlambat | NCI = No Check In | NCO = No Clock Out | DLK = Dinas Luar Kota | SDS = Sakit | CT = Cuti';
+
+    private const OPTIONAL_LEGEND = [
+        'IZN' => 'Izin', 'IPC' => 'Izin Pulang Cepat', 'IPCAB' => 'Izin Pulang Cepat After Break',
+        'IDT' => 'Izin Datang Terlambat', 'IDTBB' => 'Izin Datang Terlambat Before Break',
+        'CM' => 'Cuti Menikah', 'CKM' => 'Cuti Keluarga Meninggal', 'CL' => 'Cuti Melahirkan',
+        'CIM' => 'Cuti Istri Melahirkan atau Keguguran',
+    ];
 
     public function build(Collection $rows, array $filters): array
     {
@@ -118,7 +125,18 @@ class TalentaAttendanceReport
             ]);
         }
 
-        return ['dates' => $dates, 'employees' => $result, 'legend' => self::LEGEND];
+        $usedCodes = [];
+        foreach ($result as $employee) {
+            foreach ($employee['days'] as $codes) {
+                foreach (explode('/', $codes) as $code) $usedCodes[$code] = true;
+            }
+        }
+        $legend = self::LEGEND;
+        foreach (self::OPTIONAL_LEGEND as $code => $label) {
+            if (isset($usedCodes[$code])) $legend .= ' | '.$code.' = '.$label;
+        }
+
+        return ['dates' => $dates, 'employees' => $result, 'legend' => $legend];
     }
 
     private function leaveCode(string $type): string

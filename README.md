@@ -227,7 +227,11 @@ belum dinilai Absent untuk Satpam.
 
 Kode umum: H hadir, A absent, NCI tanpa clock in, NCO tanpa clock out. Pengajuan disetujui dipetakan dari
 SAKIT ke SDS, CUTI ke CT, DINAS_LUAR ke DLK; kode khusus yang sama dengan template
-dipertahankan. Cuti/izin pada hari libur tidak menggantikan hari libur. Jam dari
+dipertahankan. Keterangan utama hanya memuat H, A, LI, NCI, NCO, DLK, SDS, dan CT.
+IZN serta kode izin/cuti khusus ditambahkan ke keterangan hanya jika muncul pada
+data rekap yang lolos filter. SDS diberi label Sakit dan CT diberi label Cuti
+sesuai kategori yang tersedia, tanpa menyimpulkan dokumen/jenis cuti tambahan.
+Cuti/izin pada hari libur tidak menggantikan hari libur. Jam dari
 pengajuan izin sesuai jadwal tidak dihitung sebagai clock in/out nyata.
 
 Unit kerja dan level dibaca secara read-only dari jabatan aktif SIMPEG yang
