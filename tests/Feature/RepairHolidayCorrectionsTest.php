@@ -1,0 +1,157 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Attendance;
+use App\Models\AttendanceDailyFact;
+use App\Models\AttendanceRequest;
+use App\Models\User;
+use App\Models\WorkSchedule;
+use App\Services\AttendanceFactService;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Mockery;
+use Tests\TestCase;
+
+class RepairHolidayCorrectionsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const COMMAND = 'attendance:repair-holiday-corrections';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(Carbon::parse('2026-12-19 12:00:00', 'Asia/Jakarta'));
+        Storage::fake('local');
+    }
+
+    private function oldRange(): array
+    {
+        $employee = User::factory()->create(['role' => 'employee']);
+        $batch = (string) str()->uuid();
+        foreach (['2026-12-12', '2026-12-13'] as $date) {
+            $request = AttendanceRequest::create([
+                'request_id' => 'CORR-'.$batch.'-'.$date, 'employee_id' => $employee->employee_id,
+                'employee_name' => $employee->name, 'request_type' => 'ATTENDANCE_ERROR',
+                'attendance_date' => $date, 'start_date' => $date, 'end_date' => $date,
+                'submitted_at' => now(), 'reviewed_at' => now(), 'status' => 'APPROVED',
+                'correction_action' => 'BOTH', 'correction_time_in' => '07:45', 'correction_time_out' => '16:00',
+                'reason' => 'Rentang lama', 'admin_note' => 'Catatan admin asli',
+            ]);
+        }
+        $records = collect();
+        foreach (['CHECK_IN' => '07:45', 'CHECK_OUT' => '16:00'] as $action => $time) {
+            $records->push(Attendance::create([
+                'employee_id' => $employee->employee_id, 'employee_name' => $employee->name,
+                'attendance_date' => '2026-12-13', 'logged_at' => '2026-12-13 '.$time,
+                'action' => $action, 'source' => 'attendance-error-approved',
+                'note' => 'Koreksi '.($action === 'CHECK_IN' ? 'clock in' : 'clock out').' disetujui admin: Rentang lama',
+            ]));
+        }
+        app(AttendanceFactService::class)->refreshEmployeeDate($employee->employee_id, '2026-12-13');
+
+        return [$employee, $request, $records];
+    }
+
+    private function commandOptions(User $employee, bool $apply = false): array
+    {
+        return ['--from' => '2026-12-12', '--to' => '2026-12-13', '--employee' => [$employee->employee_id], '--apply' => $apply];
+    }
+
+    public function test_preview_does_not_modify_any_data_or_create_a_backup(): void
+    {
+        [$employee, $request] = $this->oldRange();
+        $before = $request->fresh()->getAttributes();
+        $this->artisan(self::COMMAND, $this->commandOptions($employee))->assertExitCode(0);
+        $this->assertDatabaseCount('attendances', 2);
+        $this->assertSame($before, $request->fresh()->getAttributes());
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_apply_backs_up_repairs_only_selected_employee_and_is_safe_to_repeat(): void
+    {
+        [$employee, $request, $records] = $this->oldRange();
+        [$other] = $this->oldRange();
+        $workday = Attendance::create(['employee_id' => $employee->employee_id, 'employee_name' => $employee->name,
+            'attendance_date' => '2026-12-12', 'logged_at' => '2026-12-12 07:45', 'action' => 'CHECK_IN',
+            'source' => 'attendance-error-approved', 'note' => 'Koreksi clock in disetujui admin: Rentang lama']);
+        $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(0);
+        foreach ($records as $record) $this->assertDatabaseMissing('attendances', ['id' => $record->id]);
+        $this->assertDatabaseHas('attendances', ['id' => $workday->id]);
+        $this->assertSame(2, Attendance::where('employee_id', $other->employee_id)->count());
+        $this->assertDatabaseHas('attendance_daily_facts', ['employee_id' => $employee->employee_id,
+            'attendance_date' => '2026-12-13', 'work_status' => 'OFF', 'check_in_at' => null, 'check_out_at' => null]);
+        $this->assertSame('APPROVED', $request->fresh()->status);
+        $this->assertStringContainsString('Catatan admin asli', $request->fresh()->admin_note);
+        $this->assertStringContainsString('[Perbaikan hari libur', $request->fresh()->admin_note);
+        $files = Storage::disk('local')->allFiles('backups');
+        $this->assertCount(1, $files);
+        $backup = json_decode(Storage::disk('local')->get($files[0]), true);
+        $this->assertCount(2, $backup['days'][0]['attendances']);
+        $this->assertSame('PRESENT', $backup['days'][0]['facts'][0]['work_status']);
+        $this->assertSame('Catatan admin asli', $backup['days'][0]['requests'][0]['admin_note']);
+        $note = $request->fresh()->admin_note;
+        $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(0);
+        $this->assertSame($note, $request->fresh()->admin_note);
+        $this->assertCount(1, Storage::disk('local')->allFiles('backups'));
+    }
+
+    public function test_real_attendance_metadata_updated_rows_and_single_date_corrections_are_preserved(): void
+    {
+        foreach (['source', 'gps', 'updated', 'single', 'note'] as $case) {
+            [$employee, $request, $records] = $this->oldRange();
+            if ($case === 'source') $records[0]->update(['source' => 'browser-geolocation']);
+            if ($case === 'gps') $records[0]->update(['latitude' => -7.0]);
+            if ($case === 'updated') $records[0]->forceFill(['created_at' => now()->subDay()])->save();
+            if ($case === 'single') AttendanceRequest::where('employee_id', $employee->employee_id)->where('attendance_date', '2026-12-12')->delete();
+            if ($case === 'note') $records[0]->update(['note' => 'Asal koreksi tidak jelas']);
+            $before = $request->fresh()->getAttributes();
+            $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(0);
+            $this->assertSame(2, Attendance::where('employee_id', $employee->employee_id)->count());
+            $this->assertSame($before, $request->fresh()->getAttributes());
+        }
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_sunday_configured_as_a_workday_is_not_repaired(): void
+    {
+        [$employee] = $this->oldRange();
+        WorkSchedule::updateOrCreate(['weekday' => 7], ['active' => true, 'clock_in' => '08:00', 'clock_out' => '13:00']);
+        $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(0);
+        $this->assertDatabaseCount('attendances', 2);
+    }
+
+    public function test_failed_backup_prevents_deletion(): void
+    {
+        [$employee, $request] = $this->oldRange();
+        $disk = Mockery::mock();
+        $disk->shouldReceive('put')->once()->andReturn(false);
+        Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+        $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(1);
+        $this->assertDatabaseCount('attendances', 2);
+        $this->assertSame('Catatan admin asli', $request->fresh()->admin_note);
+    }
+
+    public function test_fact_refresh_failure_rolls_back_deletions_and_annotations(): void
+    {
+        [$employee, $request] = $this->oldRange();
+        $facts = Mockery::mock(AttendanceFactService::class);
+        $facts->shouldReceive('refreshEmployeeDate')->once()->andThrow(new \RuntimeException('Refresh gagal'));
+        $this->app->instance(AttendanceFactService::class, $facts);
+        $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(1);
+        $this->assertDatabaseCount('attendances', 2);
+        $this->assertSame('Catatan admin asli', $request->fresh()->admin_note);
+        $this->assertSame('PRESENT', AttendanceDailyFact::where('employee_id', $employee->employee_id)->first()->work_status);
+    }
+
+    public function test_dates_must_be_explicit_valid_ordered_and_not_future(): void
+    {
+        foreach ([[], ['--from' => '2026-02-30', '--to' => '2026-12-13'],
+            ['--from' => '2026-12-13', '--to' => '2026-12-12'],
+            ['--from' => '2026-12-12', '--to' => '2026-12-20']] as $options) {
+            $this->artisan(self::COMMAND, $options)->assertExitCode(1);
+        }
+    }
+}

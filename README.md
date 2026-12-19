@@ -241,3 +241,26 @@ kolom Hadir di luar hari kerja dan Hari tanpa jadwal tidak ditampilkan.
 
 Absent (A) tidak menambah total No Clock In. H/NCI hanya untuk clock out tanpa
 clock in, dan H/NCO untuk clock in tanpa clock out setelah batas penilaian.
+
+### Memperbaiki koreksi rentang lama pada hari libur
+
+Jalankan pratinjau terlebih dahulu, dengan rentang tanggal eksplisit:
+
+```bash
+php artisan attendance:repair-holiday-corrections --from=2026-11-21 --to=2026-12-18
+```
+
+Tambahkan `--employee=102-159` untuk membatasi pegawai (opsi dapat diulang), atau
+`--apply` untuk menyimpan. Rentang maksimal 366 hari dan tidak boleh melewati hari
+ini. Mode pratinjau tidak mengubah data. Proses hanya menangani catatan otomatis
+`attendance-error-approved` pada hari tanpa jadwal kerja, dengan pengajuan rentang
+yang disetujui dan alasan yang cocok. Hari kerja, koreksi satu tanggal, catatan
+dengan jejak lokasi/wajah, catatan yang pernah diperbarui, dan asal yang tidak
+pasti dilewati untuk diperiksa manual.
+
+Sebelum penghapusan, data absensi, pengajuan, dan fakta rekap terkait dicadangkan
+ke disk lokal privat `storage/app/private/backups/holiday-corrections-*.json`.
+Riwayat pengajuan tetap disimpan dengan catatan perbaikan; status dan pemeriksa
+aslinya tidak diganti. Rekap dihitung ulang dalam transaksi yang sama. Jika
+cadangan atau perhitungan gagal, perubahan database dibatalkan. Command tidak
+dijalankan otomatis saat deploy atau oleh scheduler.
