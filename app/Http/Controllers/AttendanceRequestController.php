@@ -6,13 +6,14 @@ use App\Models\AttendanceRequest;
 use App\Models\LeaveType;
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\AdminScopeService;
 use App\Services\AttendanceFactService;
 use App\Services\AttendanceService;
-use App\Services\AdminScopeService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
@@ -27,11 +28,15 @@ class AttendanceRequestController extends Controller
     public function approve(Request $request, AttendanceRequest $attendanceRequest): RedirectResponse
     {
         $this->authorizeRequest($request, $attendanceRequest);
-        abort_unless($attendanceRequest->status === 'PENDING', 409, 'Pengajuan sudah diproses.');
+        if ($attendanceRequest->status !== 'PENDING') {
+            return $this->alreadyReviewed($attendanceRequest);
+        }
 
         try {
             $affectedDates = [];
-            $this->approveOne($request, $attendanceRequest, true, $affectedDates);
+            if (! $this->approveOne($request, $attendanceRequest, true, $affectedDates)) {
+                return $this->alreadyReviewed($attendanceRequest);
+            }
         } catch (Throwable $error) {
             return back()->withErrors(['request' => $error->getMessage()]);
         }
@@ -52,9 +57,10 @@ class AttendanceRequestController extends Controller
             ->chunkById(100, function ($requests) use ($request, &$processed, &$failed, &$affectedDates): void {
                 foreach ($requests as $attendanceRequest) {
                     try {
-                        $this->approveOne($request, $attendanceRequest, false, $affectedDates);
-                        $this->notifyEmployee($attendanceRequest, 'APPROVED');
-                        $processed++;
+                        if ($this->approveOne($request, $attendanceRequest, false, $affectedDates)) {
+                            $this->notifyEmployee($attendanceRequest, 'APPROVED');
+                            $processed++;
+                        }
                     } catch (Throwable $error) {
                         $failed++;
                         report($error);
@@ -81,14 +87,29 @@ class AttendanceRequestController extends Controller
     public function reject(Request $request, AttendanceRequest $attendanceRequest): RedirectResponse
     {
         $this->authorizeRequest($request, $attendanceRequest);
-        abort_unless($attendanceRequest->status === 'PENDING', 409, 'Pengajuan sudah diproses.');
+        if ($attendanceRequest->status !== 'PENDING') {
+            return $this->alreadyReviewed($attendanceRequest);
+        }
         $validated = $request->validate(['admin_note' => ['required', 'string', 'max:500']]);
-        $attendanceRequest->update([
-            'status' => 'REJECTED',
-            'admin_note' => $validated['admin_note'],
-            'reviewed_at' => now(config('attendance.timezone')),
-            'reviewed_by' => $request->user()->id,
-        ]);
+        $updated = DB::transaction(function () use ($request, $attendanceRequest, $validated): bool {
+            $locked = AttendanceRequest::query()->lockForUpdate()->findOrFail($attendanceRequest->id);
+            $this->authorizeRequest($request, $locked);
+            if ($locked->status !== 'PENDING') {
+                $attendanceRequest->setRawAttributes($locked->getAttributes(), true);
+
+                return false;
+            }
+            $locked->update([
+                'status' => 'REJECTED', 'admin_note' => $validated['admin_note'],
+                'reviewed_at' => now(config('attendance.timezone')), 'reviewed_by' => $request->user()->id,
+            ]);
+            $attendanceRequest->setRawAttributes($locked->getAttributes(), true);
+
+            return true;
+        });
+        if (! $updated) {
+            return $this->alreadyReviewed($attendanceRequest);
+        }
 
         $this->notifyEmployee($attendanceRequest, 'REJECTED');
 
@@ -131,9 +152,43 @@ class AttendanceRequestController extends Controller
 
     // ── Private helpers ────────────────────────────────────────────────────
 
-    private function approveOne(Request $request, AttendanceRequest $attendanceRequest, bool $refreshFacts, array &$affectedDates): void
+    private function alreadyReviewed(AttendanceRequest $attendanceRequest): RedirectResponse
     {
-        abort_unless($attendanceRequest->status === 'PENDING', 409, 'Pengajuan sudah diproses.');
+        $label = $attendanceRequest->status === 'APPROVED' ? 'disetujui' : 'ditolak';
+
+        return redirect()->route('admin.approvals', [
+            'approval_status' => $attendanceRequest->status, 'approval_selected' => $attendanceRequest->id,
+        ])->with('success', 'Pengajuan ini sudah '.$label.' sebelumnya. Data tidak diproses ulang.');
+    }
+
+    private function approveOne(Request $request, AttendanceRequest $attendanceRequest, bool $refreshFacts, array &$affectedDates): bool
+    {
+        $dates = [];
+        $updated = DB::transaction(function () use ($request, $attendanceRequest, &$dates): bool {
+            $locked = AttendanceRequest::query()->lockForUpdate()->findOrFail($attendanceRequest->id);
+            $this->authorizeRequest($request, $locked);
+            if ($locked->status !== 'PENDING') {
+                $attendanceRequest->setRawAttributes($locked->getAttributes(), true);
+
+                return false;
+            }
+            $this->applyApproval($request, $locked, false, $dates);
+            $attendanceRequest->setRawAttributes($locked->getAttributes(), true);
+
+            return true;
+        });
+        if ($updated) {
+            $affectedDates = array_merge($affectedDates, $dates);
+            if ($refreshFacts && $dates !== []) {
+                $this->facts->refreshDatesSafely(array_unique($dates));
+            }
+        }
+
+        return $updated;
+    }
+
+    private function applyApproval(Request $request, AttendanceRequest $attendanceRequest, bool $refreshFacts, array &$affectedDates): void
+    {
 
         if ($attendanceRequest->request_type === 'DINAS_LUAR') {
             $from = $attendanceRequest->start_date ?? $attendanceRequest->attendance_date;
@@ -244,13 +299,13 @@ class AttendanceRequestController extends Controller
 
         $typeLabel = match ($attendanceRequest->request_type) {
             'ATTENDANCE_ERROR' => 'Koreksi absensi',
-            'CUTI'             => 'Cuti',
-            'SAKIT'            => 'Izin sakit',
-            'DINAS_LUAR'       => 'Dinas luar',
-            'OVERNIGHT'       => 'Lintas hari',
-            'KLAIM'            => 'Penggantian biaya',
-            'LEMBUR'           => 'Lembur',
-            default            => ucwords(strtolower(str_replace('_', ' ', $attendanceRequest->request_type))),
+            'CUTI' => 'Cuti',
+            'SAKIT' => 'Izin sakit',
+            'DINAS_LUAR' => 'Dinas luar',
+            'OVERNIGHT' => 'Lintas hari',
+            'KLAIM' => 'Penggantian biaya',
+            'LEMBUR' => 'Lembur',
+            default => ucwords(strtolower(str_replace('_', ' ', $attendanceRequest->request_type))),
         };
 
         $dateLabel = $attendanceRequest->attendance_date
@@ -259,11 +314,11 @@ class AttendanceRequestController extends Controller
 
         if ($status === 'APPROVED') {
             $title = "Pengajuan {$typeLabel} disetujui";
-            $body  = "Pengajuan {$typeLabel} Anda untuk tanggal {$dateLabel} telah disetujui.";
+            $body = "Pengajuan {$typeLabel} Anda untuk tanggal {$dateLabel} telah disetujui.";
         } else {
             $title = "Pengajuan {$typeLabel} ditolak";
-            $note  = $attendanceRequest->admin_note ? " Alasan: {$attendanceRequest->admin_note}" : '';
-            $body  = "Pengajuan {$typeLabel} Anda untuk tanggal {$dateLabel} ditolak.{$note}";
+            $note = $attendanceRequest->admin_note ? " Alasan: {$attendanceRequest->admin_note}" : '';
+            $body = "Pengajuan {$typeLabel} Anda untuk tanggal {$dateLabel} ditolak.{$note}";
         }
 
         try {

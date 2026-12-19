@@ -74,7 +74,7 @@ class AdminReportService
 
             $status = match (true) {
                 (bool) $approvedRequest => 'leave',
-                ! $checkIn && ! $checkOut => $schedule && ! $securityGuard ? 'absent' : 'off',
+                ! $checkIn && ! $checkOut => $schedule ? 'absent' : 'off',
                 $checkIn && $checkOut => 'complete',
                 default => 'present',
             };
@@ -192,9 +192,10 @@ class AdminReportService
                     };
                     $status = match ($fact->work_status) {
                         'LEAVE' => 'leave',
-                        'OFF' => 'off',
+                        // Flexible hours do not make an empty working day a holiday.
+                        'OFF' => $securityGuard && $schedule && ! $checkIn && ! $checkOut ? 'absent' : 'off',
                         'PRESENT' => $checkIn && $checkOut ? 'complete' : 'present',
-                        default => $securityGuard ? 'off' : 'absent',
+                        default => 'absent',
                     };
 
                     $rows->push([
@@ -239,7 +240,7 @@ class AdminReportService
                 $status = $approvedRequest
                     ? 'leave'
                     : (! $checkIn && ! $checkOut
-                        ? ($schedule && ! $securityGuard ? 'absent' : 'off')
+                        ? ($schedule ? 'absent' : 'off')
                         : ($checkIn && $checkOut ? 'complete' : 'present'));
 
                 $rows->push([

@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Attendance;
+use App\Models\AttendanceDailyFact;
 use App\Models\Office;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\AdminReportService;
+use App\Services\AttendanceFactService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -14,6 +16,27 @@ use Tests\TestCase;
 class SecurityGuardFlexibleShiftTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_empty_guard_workday_is_not_displayed_as_a_holiday_including_existing_facts(): void
+    {
+        $guard = User::factory()->create(['role' => 'employee', 'active' => true, 'department' => 'Satpam']);
+        $reports = app(AdminReportService::class);
+        $workday = Carbon::parse('2026-12-16');
+        $holiday = Carbon::parse('2026-12-20');
+        $findGuard = fn ($rows) => $rows->first(fn ($row) => $row['user']->id === $guard->id);
+
+        $this->assertSame('absent', $findGuard($reports->attendanceRows($workday))['status']);
+        $this->assertSame('absent', $findGuard($reports->attendanceReportRows($workday, $workday))['status']);
+        $this->assertSame('off', $findGuard($reports->attendanceReportRows($holiday, $holiday))['status']);
+
+        app(AttendanceFactService::class)->refreshEmployeeDate($guard->employee_id, $workday);
+        $fact = AttendanceDailyFact::where('employee_id', $guard->employee_id)->firstOrFail();
+        $fact->update(['work_status' => 'OFF']);
+        $this->assertSame('absent', $findGuard($reports->attendanceReportRows($workday, $workday))['status']);
+
+        app(AttendanceFactService::class)->refreshEmployeeDate($guard->employee_id, $holiday);
+        $this->assertSame('off', $findGuard($reports->attendanceReportRows($holiday, $holiday))['status']);
+    }
 
     public function test_security_guard_can_finish_an_overnight_shift_without_being_late(): void
     {

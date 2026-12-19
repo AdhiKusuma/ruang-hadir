@@ -774,6 +774,34 @@ class AdminController extends Controller
         return back()->with('success', 'Pengumuman berhasil diterbitkan.');
     }
 
+    public function updateAnnouncement(Request $request, Announcement $announcement): RedirectResponse
+    {
+        abort_unless($announcement->active, 404);
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:10000'],
+            'office_id' => ['nullable', 'integer', 'exists:offices,id'],
+        ]);
+        DB::transaction(function () use ($announcement, $validated): void {
+            $announcement->update([
+                'title' => trim($validated['title']), 'body' => trim($validated['body']),
+                'office_id' => $validated['office_id'] ?? null,
+            ]);
+            $recipients = User::query()->where('role', 'employee')->where('active', true)
+                ->when($announcement->office_id !== null, fn ($query) => $query->where('office_id', $announcement->office_id));
+            Notification::where('kind', 'announcement')->where('source_id', $announcement->id)
+                ->whereNotIn('user_id', (clone $recipients)->select('id'))->delete();
+            $recipients->select('id')->chunkById(200, function ($employees) use ($announcement): void {
+                foreach ($employees as $employee) {
+                    Notification::deliver($employee->id, 'announcement', $announcement->id,
+                        $announcement->title, Str::limit(strip_tags($announcement->body), 200));
+                }
+            });
+        });
+
+        return back()->with('success', 'Pengumuman diperbarui dan notifikasi pegawai disesuaikan.');
+    }
+
     public function deleteAnnouncement(Announcement $announcement): RedirectResponse
     {
         $announcement->update(['active' => false]);
@@ -825,6 +853,7 @@ class AdminController extends Controller
         if ($currentLimit > 0 && $currentLimit < ini_parse_quantity($limit)) {
             ini_set('memory_limit', $limit);
         }
+        $reportView = $request->string('report_view')->toString() === 'talenta' ? 'talenta' : 'daily';
         $filters = $this->attendanceReportFilters($request);
         $rows = $this->adminScope->filterRows(
             $this->reports->attendanceReportRows($filters['from'], $filters['to']),
@@ -879,8 +908,12 @@ class AdminController extends Controller
             })->filter(fn (array $group) => $group['offices']->isNotEmpty())->values();
         }
 
+        $talentaReport = $reportView === 'talenta' ? app(\App\Services\TalentaAttendanceReport::class)->build($filteredRows, $filters) : null;
         return view('admin.attendance', [
             'rows' => $this->paginateCollection($filteredRows, $filters['per_page'], 'attendance_page'),
+            'reportView' => $reportView,
+            'talentaReport' => $talentaReport,
+            'talentaEmployees' => $talentaReport ? $this->paginateCollection($talentaReport['employees'], $filters['per_page'], 'talenta_page') : null,
             'summary' => $summary,
             'pendingCount' => $pendingCount,
             'filters' => $filters,
@@ -903,6 +936,7 @@ class AdminController extends Controller
             ini_set('memory_limit', $limit);
         }
         set_time_limit((int) config('attendance.export_timeout', 180));
+        $isTalenta = $request->string('format')->toString() === 'talenta';
         $filters = $this->attendanceReportFilters($request);
         $selectedOffice = $filters['office_id'] !== '' ? Office::find($filters['office_id']) : null;
         $selectedBranch = $filters['branch_office_id'] !== '' ? Office::find($filters['branch_office_id']) : null;
@@ -926,7 +960,7 @@ class AdminController extends Controller
 
         // Default exports focus on working/attendance rows. A deliberate
         // status=off filter can still export Sundays and configured holidays.
-        if ($filters['status'] === '') {
+        if (! $isTalenta && $filters['status'] === '') {
             $rows = $rows->reject(fn (array $row): bool => $row['status'] === 'off');
         }
 
@@ -934,17 +968,25 @@ class AdminController extends Controller
             ->sortByDesc(fn (array $row) => $row['date']->timestamp)
             ->values();
 
-        return response()->streamDownload(function () use ($rows, $filters): void {
+        $talentaReport = $isTalenta ? app(\App\Services\TalentaAttendanceReport::class)->build($rows, $filters) : null;
+        if ($isTalenta) {
+            // Release daily models before building the wide workbook.
+            $rows = collect();
+        }
+
+        return response()->streamDownload(function () use ($rows, $filters, $isTalenta, $talentaReport): void {
             $book = null;
             try {
-                $book = app(\App\Services\AttendanceExportService::class)->build($rows, $filters);
+                $book = $isTalenta
+                    ? app(\App\Services\TalentaAttendanceExport::class)->build($talentaReport, $filters)
+                    : app(\App\Services\AttendanceExportService::class)->build($rows, $filters);
                 $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book);
                 $writer->setPreCalculateFormulas(false);
                 $writer->save('php://output');
             } finally {
                 $book?->disconnectWorksheets();
             }
-        }, 'ruang-hadir-laporan-kehadiran-'.$filters['from']->toDateString().'-'.$filters['to']->toDateString().'.xlsx', [
+        }, ($isTalenta ? 'ruang-hadir-rekap-breakdown-' : 'ruang-hadir-laporan-kehadiran-').$filters['from']->toDateString().'-'.$filters['to']->toDateString().'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Cache-Control' => 'private, no-store',
         ]);
@@ -1389,8 +1431,11 @@ class AdminController extends Controller
     private function attendanceReportFilters(Request $request): array
     {
         $today = Carbon::now(config('attendance.timezone'))->startOfDay();
-        $from = $this->requestDate($request, 'from') ?? $today->copy()->subDays(6);
-        $to = $this->requestDate($request, 'to') ?? $today->copy();
+        $talenta = $request->string('report_view')->toString() === 'talenta' || $request->string('format')->toString() === 'talenta';
+        $defaultTo = $talenta ? ($today->day > 20 ? $today->copy()->addMonthNoOverflow()->day(20) : $today->copy()->day(20)) : $today->copy();
+        $defaultFrom = $talenta ? $defaultTo->copy()->subMonthNoOverflow()->day(21) : $today->copy()->subDays(6);
+        $from = $this->requestDate($request, 'from') ?? $defaultFrom;
+        $to = $this->requestDate($request, 'to') ?? $defaultTo;
         if ($from->gt($to)) {
             [$from, $to] = [$to, $from];
         }

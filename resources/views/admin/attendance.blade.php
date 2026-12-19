@@ -11,7 +11,9 @@
         'absent' => 'Belum absen',
         'off' => 'Hari libur',
     ];
+    $reportView = $reportView ?? 'daily';
     $reportQuery = [
+        'report_view' => $reportView,
         'from' => $filters['from']->toDateString(),
         'to' => $filters['to']->toDateString(),
         'search' => $filters['search'],
@@ -21,6 +23,10 @@
         'status' => $filters['status'],
         'per_page' => $filters['per_page'],
     ];
+    $talentaTabQuery = array_merge($reportQuery, ['report_view' => 'talenta']);
+    if (!request()->filled('from') && !request()->filled('to')) {
+        unset($talentaTabQuery['from'], $talentaTabQuery['to']);
+    }
     $formatScore = static fn ($score) => $score === null ? '—' : number_format((float) $score, 1, ',', '.') . '%';
     $leaveNames = \App\Models\LeaveType::pluck('name', 'code');
     $formatStatus = static fn (array $row) => match ($row['status']) {
@@ -33,7 +39,7 @@
     };
 @endphp
 
-<section class="admin-screen attendance-report-screen">
+<section @class(['admin-screen', 'attendance-report-screen', 'is-talenta-report' => $reportView === 'talenta'])>
     <div class="admin-hero">
         <div>
             <p class="admin-date">{{ $filters['from']->locale('id')->translatedFormat('d M Y') }} – {{ $filters['to']->locale('id')->translatedFormat('d M Y') }}</p>
@@ -44,17 +50,23 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
                 <span>Ekspor Excel</span>
             </a>
+            <a class="admin-export" href="{{ route('admin.attendance.export', array_merge($reportQuery, ['format' => 'talenta'])) }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg><span>Ekspor Rekap Breakdown</span></a>
         </div>
     </div>
+    <nav class="attendance-report-tabs" aria-label="Jenis laporan kehadiran">
+        <a href="{{ route('admin.attendance', array_merge($reportQuery, ['report_view' => 'daily'])) }}" @class(['is-active' => $reportView === 'daily']) @if($reportView === 'daily') aria-current="page" @endif>Riwayat harian</a>
+        <a href="{{ route('admin.attendance', $talentaTabQuery) }}" @class(['is-active' => $reportView === 'talenta']) @if($reportView === 'talenta') aria-current="page" @endif>Rekap Breakdown</a>
+    </nav>
 
     <article class="admin-card admin-report-card">
         <div class="admin-card-heading admin-report-heading">
-            <div><span class="eyebrow">REKAP ABSENSI</span><h2>Riwayat pegawai</h2></div>
-            <span>{{ number_format($summary['rows'], 0, ',', '.') }} baris</span>
+            <div><span class="eyebrow">REKAP ABSENSI</span><h2>{{ $reportView === 'talenta' ? 'Rekap Breakdown pegawai' : 'Riwayat pegawai' }}</h2></div>
+            <span>{{ number_format($reportView === 'talenta' ? $talentaEmployees->total() : $summary['rows'], 0, ',', '.') }} {{ $reportView === 'talenta' ? 'pegawai' : 'baris' }}</span>
         </div>
-        <p class="admin-card-description">Gunakan rentang tanggal untuk memeriksa jam masuk, jam pulang, keterlambatan, dan hasil verifikasi wajah.</p>
+        <p class="admin-card-description">{{ $reportView === 'talenta' ? 'Kode kehadiran harian dan total per pegawai · Periode cutoff 21–20.' : 'Gunakan rentang tanggal untuk memeriksa jam masuk, jam pulang, keterlambatan, dan hasil verifikasi wajah.' }}</p>
 
         <form class="admin-report-filters" method="get" action="{{ route('admin.attendance') }}">
+            <input type="hidden" name="report_view" value="{{ $reportView }}">
             <label class="admin-report-search"><span class="sr-only">Cari pegawai</span><input type="search" name="search" value="{{ $filters['search'] }}" placeholder="Cari nama, NIP, atau unit" autocomplete="off"></label>
             <x-date-range :from="$filters['from']->toDateString()" :to="$filters['to']->toDateString()" />
             @if(!$scopedReport || $branchOffices->count() > 1)
@@ -67,6 +79,9 @@
             <button class="admin-filter-button" type="submit">Terapkan</button>
         </form>
 
+        @if($reportView === 'talenta')
+            @include('admin.partials.talenta-attendance')
+        @else
         <div class="admin-report-summary" aria-label="Ringkasan laporan">
             <div><span>Total baris</span><b>{{ number_format($summary['rows'], 0, ',', '.') }}</b></div>
             <div><span>Sudah masuk</span><b>{{ number_format($summary['checked_in'], 0, ',', '.') }}</b></div>
@@ -115,6 +130,7 @@
             <div class="admin-report-pagination">
                 <div class="pagination">{{ $rows->links() }}</div>
             </div>
+        @endif
         @endif
     </article>
 </section>

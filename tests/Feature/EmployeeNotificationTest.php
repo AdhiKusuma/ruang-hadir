@@ -37,7 +37,7 @@ class EmployeeNotificationTest extends TestCase
         $this->actingAs($other)->post(route('employee.notifications.read', ['kind' => 'announcement', 'id' => $announcement->id]))->assertNotFound();
         $this->actingAs($other)->post(route('employee.notifications.read', ['kind' => 'request', 'id' => $review->id]))->assertNotFound();
 
-        $this->actingAs($employee)->post(route('employee.notifications.read', ['kind' => 'announcement', 'id' => $announcement->id]))->assertRedirect(route('employee.dashboard').'#home');
+        $this->actingAs($employee)->post(route('employee.notifications.read', ['kind' => 'announcement', 'id' => $announcement->id]))->assertRedirect(route('employee.dashboard', ['announcement' => $announcement->id]).'#home');
         $this->assertDatabaseHas('notifications', ['user_id' => $employee->id, 'kind' => 'announcement', 'source_id' => $announcement->id]);
         $this->actingAs($employee)->post(route('employee.notifications.read', ['kind' => 'request', 'id' => $review->id]))->assertRedirect(route('employee.dashboard').'#requests');
         $this->assertSame(2, Notification::query()->where('user_id', $employee->id)->whereNotNull('read_at')->count());

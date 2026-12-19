@@ -125,6 +125,14 @@ class EmployeeController extends Controller
                 ->latest('published_at')
                 ->limit(3)
                 ->get();
+            if ($request->integer('announcement') > 0) {
+                $targetAnnouncement = Announcement::query()->whereKey($request->integer('announcement'))->where('active', true)
+                    ->where(fn ($query) => $query->whereNull('office_id')->orWhere('office_id', $request->user()->office_id))
+                    ->first();
+                if ($targetAnnouncement && ! $announcements->contains('id', $targetAnnouncement->id)) {
+                    $announcements->push($targetAnnouncement);
+                }
+            }
             $documents = Document::query()
                 ->where(function ($query) use ($assignedOffice) {
                     $query->whereNull('office_id')
@@ -210,11 +218,16 @@ class EmployeeController extends Controller
             ->first();
 
         abort_unless($notification, 404);
+        if ($kind === 'announcement') {
+            $announcement = Announcement::whereKey($id)->where('active', true)
+                ->where(fn ($query) => $query->whereNull('office_id')->orWhere('office_id', $request->user()->office_id))->first();
+            abort_unless($announcement, 404);
+        }
         $notification->markRead();
 
         $fragment = $kind === 'announcement' ? 'home' : 'requests';
 
-        return redirect()->to(route('employee.dashboard').'#'.$fragment);
+        return redirect()->to(route('employee.dashboard', $kind === 'announcement' ? ['announcement' => $id] : []).'#'.$fragment);
     }
 
     public function downloadDocument(Request $request, Document $document)

@@ -1,0 +1,167 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Attendance;
+use App\Models\AttendanceRequest;
+use App\Models\Holiday;
+use App\Models\Office;
+use App\Models\User;
+use App\Services\AdminReportService;
+use App\Services\TalentaAttendanceExport;
+use App\Services\TalentaAttendanceReport;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Tests\TestCase;
+
+class TalentaAttendanceReportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(Carbon::parse('2026-12-19 10:00:00', 'Asia/Jakarta'));
+        config(['database.connections.simpeg.database' => null]);
+    }
+
+    private function attendance(User $user, string $day, string $action, string $time): void
+    {
+        Attendance::create(['employee_id' => $user->employee_id, 'employee_name' => $user->name,
+            'attendance_date' => $day, 'logged_at' => $day.' '.$time, 'action' => $action, 'source' => 'browser-geolocation']);
+    }
+
+    private function filters(string $from = '2026-12-14', string $to = '2026-12-18'): array
+    {
+        return ['from' => Carbon::parse($from), 'to' => Carbon::parse($to), 'search' => '', 'office_id' => '', 'branch_office_id' => '', 'office_type' => '', 'status' => ''];
+    }
+
+    public function test_daily_codes_and_totals_reconcile_with_working_days_leave_and_holidays(): void
+    {
+        $user = User::factory()->create();
+        Holiday::create(['holiday_date' => '2026-12-16', 'name' => 'Libur uji', 'active' => true]);
+        $this->attendance($user, '2026-12-14', 'CHECK_IN', '07:30:00');
+        $this->attendance($user, '2026-12-14', 'CHECK_OUT', '15:00:00');
+        $this->attendance($user, '2026-12-18', 'CHECK_OUT', '16:00:00');
+        AttendanceRequest::create(['request_id' => 'LEAVE-TALENTA', 'employee_id' => $user->employee_id, 'employee_name' => $user->name,
+            'submitted_at' => now(), 'attendance_date' => '2026-12-17', 'request_type' => 'CUTI', 'status' => 'APPROVED']);
+        $f = $this->filters();
+        $report = app(TalentaAttendanceReport::class)->build(app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']), $f);
+        $employee = $report['employees']->first();
+        $this->assertSame(['2026-12-14' => 'H/EI/EO', '2026-12-15' => 'A/NCI', '2026-12-16' => '', '2026-12-17' => 'CT', '2026-12-18' => 'H/NCI'], $employee['days']);
+        $this->assertSame([4, 2, 0, 0, 1, 1, 0, 1, 0, 0, 1, 2, 0], $employee['totals']);
+        $this->assertSame('—', $employee['level']);
+    }
+
+    public function test_future_and_current_unfinished_days_are_not_marked_absent_and_guards_remain_flexible(): void
+    {
+        $employee = User::factory()->create();
+        $guard = User::factory()->create(['department' => 'Satpam']);
+        $this->attendance($guard, '2026-12-18', 'CHECK_IN', '12:00:00');
+        $this->attendance($guard, '2026-12-18', 'CHECK_OUT', '14:00:00');
+        $f = $this->filters('2026-12-18', '2026-12-20');
+        $rows = app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']);
+        $report = app(TalentaAttendanceReport::class)->build($rows, $f);
+        $regular = $report['employees']->firstWhere('employee_id', $employee->employee_id);
+        $flex = $report['employees']->firstWhere('employee_id', $guard->employee_id);
+        $this->assertSame('', $regular['days']['2026-12-19']);
+        $this->assertSame('', $regular['days']['2026-12-20']);
+        $this->assertSame('H', $flex['days']['2026-12-18']);
+        $this->assertSame(0, $flex['totals'][5]);
+        $this->assertSame(0, $flex['totals'][9]);
+        $this->assertSame(0, $flex['totals'][10]);
+    }
+
+    public function test_export_round_trip_matches_template_headers_month_groups_and_literal_identifiers(): void
+    {
+        User::factory()->create(['employee_id' => '001-002', 'name' => '=Literal employee']);
+        $f = $this->filters('2026-11-21', '2026-12-20');
+        $report = app(TalentaAttendanceReport::class)->build(app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']), $f);
+        $book = app(TalentaAttendanceExport::class)->build($report, $f);
+        $path = tempnam(sys_get_temp_dir(), 'talenta-test-').'.xlsx';
+        try {
+            (new Xlsx($book))->save($path);
+            $saved = IOFactory::load($path);
+            $sheet = $saved->getActiveSheet();
+            $this->assertSame('Rekap Breakdown', $sheet->getTitle());
+            $this->assertSame('AY', $sheet->getHighestColumn());
+            $this->assertContains('I4:R4', array_values($sheet->getMergeCells()));
+            $this->assertContains('S4:AL4', array_values($sheet->getMergeCells()));
+            $this->assertSame('I6', $sheet->getFreezePane());
+            $this->assertSame('Level', $sheet->getCell('G4')->getValue());
+            $this->assertSame('Hari kerja', $sheet->getCell('AM5')->getValue());
+            $this->assertSame('No Clock Out', $sheet->getCell('AY5')->getValue());
+            $this->assertSame('001-002', $sheet->getCell('B6')->getValue());
+            $this->assertSame('s', $sheet->getCell('B6')->getDataType());
+            $this->assertSame('=Literal employee', $sheet->getCell('C6')->getValue());
+            $this->assertSame('s', $sheet->getCell('C6')->getDataType());
+            $this->assertSame(21, $sheet->getCell('I5')->getValue());
+            $this->assertSame(20, $sheet->getCell('AL5')->getValue());
+            $this->assertSame($report['employees']->first()['totals'][0], $sheet->getCell('AM6')->getValue());
+            $saved->disconnectWorksheets();
+        } finally {
+            $book->disconnectWorksheets();
+            @unlink($path);
+        }
+    }
+
+    public function test_new_tab_and_export_respect_admin_scope_and_existing_filters(): void
+    {
+        $branch = Office::where('office_code', '002000')->firstOrFail();
+        $cash = Office::where('office_code', '002002')->firstOrFail();
+        $other = Office::where('office_code', '003000')->firstOrFail();
+        $inside = User::factory()->create(['office_id' => $cash->id, 'branch' => $branch->office_name]);
+        $outside = User::factory()->create(['office_id' => $other->id, 'branch' => $other->office_name]);
+        $admin = User::factory()->create(['role' => 'admin', 'admin_scope' => 'ASSIGNED']);
+        $admin->adminOffices()->attach($branch);
+        $query = ['report_view' => 'talenta', 'from' => '2026-12-14', 'to' => '2026-12-18', 'office_id' => $cash->id];
+        $this->actingAs($admin)->get(route('admin.attendance', $query))->assertOk()
+            ->assertViewHas('talentaEmployees', fn ($rows) => $rows->total() === 1 && $rows->first()['employee_id'] === $inside->employee_id)
+            ->assertSee('Rekap Breakdown')->assertSee('Ekspor Rekap Breakdown')->assertDontSee($outside->name);
+        $response = $this->get(route('admin.attendance.export', array_merge($query, ['format' => 'talenta'])))->assertOk();
+        $path = tempnam(sys_get_temp_dir(), 'talenta-scope-').'.xlsx';
+        try {
+            file_put_contents($path, $response->streamedContent());
+            $book = IOFactory::load($path);
+            $this->assertSame($inside->employee_id, $book->getActiveSheet()->getCell('B6')->getValue());
+            $this->assertSame(6, $book->getActiveSheet()->getHighestRow());
+            $book->disconnectWorksheets();
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function test_cutoff_defaults_cover_the_current_twenty_first_to_twentieth_cycle(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->get(route('admin.attendance', ['report_view' => 'talenta']))->assertOk()
+            ->assertViewHas('filters', fn ($f) => $f['from']->toDateString() === '2026-11-21' && $f['to']->toDateString() === '2026-12-20');
+        $this->travelTo(Carbon::parse('2026-12-21 10:00:00', 'Asia/Jakarta'));
+        $this->get(route('admin.attendance', ['report_view' => 'talenta']))->assertOk()
+            ->assertViewHas('filters', fn ($f) => $f['from']->toDateString() === '2026-12-21' && $f['to']->toDateString() === '2027-01-20');
+    }
+    public function test_simpeg_metadata_is_read_only_and_maps_matching_position_and_scope(): void
+    {
+        config(['database.connections.simpeg' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']]);
+        \Illuminate\Support\Facades\DB::purge('simpeg');
+        $db = \Illuminate\Support\Facades\DB::connection('simpeg');
+        $db->statement('create table tb_jabatan (id_peg text, status_jab text, tmt_jabatan text, jabatan text, kode_jabatan text, unit_kerja text)');
+        $db->statement('create table tb_master_jabatan (kode_jabatan text, nama_jabatan text, nama_unit_kerja text, level text, lingkup text)');
+        $office = Office::where('office_code', '002000')->firstOrFail();
+        $user = User::factory()->create(['office_id' => $office->id]);
+        $db->table('tb_jabatan')->insert(['id_peg' => $user->employee_id, 'status_jab' => 'Aktif', 'tmt_jabatan' => '2026-12-01', 'jabatan' => 'AO Kredit', 'kode_jabatan' => '10', 'unit_kerja' => '002000']);
+        $db->table('tb_master_jabatan')->insert(['kode_jabatan' => '10', 'nama_jabatan' => 'AO Kredit', 'nama_unit_kerja' => 'Kantor Cabang', 'level' => 'Staf', 'lingkup' => 'KC']);
+        try {
+            $metadata = app(\App\Services\TalentaEmployeeMetadata::class)->read(collect([$user]));
+            $this->assertSame(['unit' => 'Kantor Cabang', 'level' => 'Staf', 'job' => 'AO Kredit'], $metadata[$user->employee_id]);
+            $this->assertSame(1, $db->table('tb_jabatan')->count());
+            $this->assertSame($office->id, $user->fresh()->office_id);
+        } finally {
+            \Illuminate\Support\Facades\DB::purge('simpeg');
+            config(['database.connections.simpeg.database' => null]);
+        }
+    }
+
+}

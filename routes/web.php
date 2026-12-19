@@ -77,6 +77,7 @@ Route::middleware(['auth', 'session.lifetime', PreventBrowserCache::class])->gro
             Route::post('/documents', [AdminController::class, 'storeDocument'])->name('admin.documents.store');
             Route::get('/documents/{document}/download', [AdminController::class, 'downloadDocument'])->name('admin.documents.download');
             Route::post('/announcements', [AdminController::class, 'storeAnnouncement'])->name('admin.announcements.store');
+            Route::patch('/announcements/{announcement}', [AdminController::class, 'updateAnnouncement'])->name('admin.announcements.update');
             Route::delete('/announcements/{announcement}', [AdminController::class, 'deleteAnnouncement'])->name('admin.announcements.delete');
         });
         Route::get('/claims', [AdminController::class, 'claims'])->name('admin.claims');
