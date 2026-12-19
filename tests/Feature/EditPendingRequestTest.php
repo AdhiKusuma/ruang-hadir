@@ -13,6 +13,28 @@ class EditPendingRequestTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_pending_correction_cannot_be_moved_to_a_future_date(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-19 00:05:00', 'Asia/Jakarta'));
+        config(['app.timezone' => 'UTC', 'attendance.timezone' => 'Asia/Jakarta']);
+        Storage::fake('local');
+        $user = User::factory()->create(['role' => 'employee']);
+        $row = $this->makeRequest($user);
+        $before = $row->fresh()->getAttributes();
+        $this->actingAs($user)->patch(route('employee.requests.update', $row), [
+            'start_date' => '2026-12-25', 'reason' => 'Koreksi salah tanggal',
+            'correction_action' => 'CHECK_IN', 'correction_time_in' => '07:45',
+            'attachment' => UploadedFile::fake()->create('bukti.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasErrors('start_date');
+        $this->assertSame($before, $row->fresh()->getAttributes());
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->patch(route('employee.requests.update', $row), [
+            'start_date' => '2026-12-19', 'reason' => 'Koreksi hari ini',
+            'correction_action' => 'CHECK_IN', 'correction_time_in' => '07:45',
+        ])->assertSessionHasNoErrors();
+    }
+
     public function test_request_attachments_accept_four_megabytes_and_reject_more_than_five(): void
     {
         Storage::fake('local');

@@ -15,6 +15,27 @@ class ApprovalRetryTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_future_correction_cannot_be_approved_individually_or_in_bulk(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-19 12:00:00', 'Asia/Jakarta'));
+        $employee = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $past = $this->submission($employee);
+        $future = $this->submission($employee);
+        $future->update(['attendance_date' => '2026-12-25']);
+        $before = $future->fresh()->getAttributes();
+        $this->actingAs($admin)->post(route('admin.requests.approve', $future))->assertSessionHasErrors('request');
+        $this->assertSame($before, $future->fresh()->getAttributes());
+        $this->assertDatabaseCount('attendances', 0);
+        $this->assertDatabaseCount('notifications', 0);
+        $this->post(route('admin.requests.approve-all'))->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($text) => str_contains($text, '1 pengajuan berhasil disetujui.') && str_contains($text, '1 pengajuan gagal diproses'));
+        $this->assertSame('APPROVED', $past->fresh()->status);
+        $this->assertSame($before, $future->fresh()->getAttributes());
+        $this->assertDatabaseCount('attendances', 1);
+        $this->assertDatabaseMissing('attendances', ['attendance_date' => '2026-12-25']);
+    }
+
     private function submission(User $employee): AttendanceRequest
     {
         return AttendanceRequest::create([

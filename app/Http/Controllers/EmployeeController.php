@@ -514,6 +514,9 @@ class EmployeeController extends Controller
         ]);
         $start = Carbon::parse($validated['start_date'], config('attendance.timezone'));
         $end = $isCorrection || $isClaim ? $start->copy() : Carbon::parse($validated['end_date'], config('attendance.timezone'));
+        if ($isCorrection && $start->toDateString() > now(config('attendance.timezone'))->toDateString()) {
+            throw ValidationException::withMessages(['start_date' => 'Tanggal koreksi tidak boleh melebihi hari ini (WIB).']);
+        }
         if ($attendanceRequest->request_type === 'DINAS_LUAR' && ($error = AttendanceRequest::dinasLuarDateRangeError($start, $end))) {
             throw ValidationException::withMessages(['end_date' => $error]);
         }

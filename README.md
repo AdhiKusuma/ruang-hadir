@@ -186,6 +186,9 @@ Tidak diperlukan migration untuk fitur pembersihan riwayat.
 - Jika radius aktif, sistem menggunakan radius kantor. Default 100 meter.
 - Jika radius nonaktif, lokasi tetap dicatat dengan status `RADIUS_DISABLED` untuk sampling koordinat.
 - Persetujuan koreksi menggunakan source `attendance-error-approved` dan memperbarui attendance dengan kunci yang sama.
+- Batas tanggal koreksi menggunakan hari ini di zona waktu absensi (WIB), baik
+  saat membuat, mengedit, maupun menyetujui satuan/massal. Pengajuan koreksi lama
+  yang masih menunggu dengan tanggal mendatang tidak dapat menghasilkan absensi.
 - Persetujuan koreksi clock out tanpa clock in membuat clock in default 07:45, lalu mengisi clock out.
 - Koreksi rentang tanggal hanya membuat pengajuan pada hari kerja sesuai jadwal;
   libur rutin dan tanggal libur aktif dilewati. Hari Minggu dan hari libur tetap dapat diajukan
@@ -289,3 +292,26 @@ tersebut. Aturan tampilan ini tidak menghapus catatan transaksi absensi asli.
 
 Kolom Terlambat dan kode LI menghitung clock in melewati jadwal kerja pada hari
 kerja untuk pegawai selain Satpam. Penilaian tidak membutuhkan pengajuan terlambat.
+
+### Memperbaiki koreksi pada tanggal mendatang
+
+Untuk memeriksa semua pegawai dalam rentang yang seluruhnya masih di masa depan:
+
+```bash
+php artisan attendance:repair-future-corrections --from=2026-12-20 --to=2026-12-31
+```
+
+Tambahkan `--apply` untuk menyimpan atau `--employee=102-159` untuk membatasi ID
+pegawai (dapat diulang). Kedua tanggal wajib eksplisit, maksimal 366 hari, dan
+tanggal awal harus sesudah hari ini menurut zona waktu absensi. Hari ini dan
+tanggal lampau tidak dapat dipilih. Satpam mengikuti pembatasan tanggal mendatang
+yang sama dengan pegawai lain.
+
+Command hanya menghapus clock in/out bersumber `attendance-error-approved` dalam
+rentang yang dipilih. Sumber lain, cuti/izin terjadwal, dan tanggal lain tetap
+disimpan. Sebelum perubahan, catatan absensi, fakta rekap, dan pengajuan koreksi
+disetujui yang terkait disalin ke cadangan privat
+`storage/app/private/backups/future-corrections-*.json`. Pengajuan tidak dihapus;
+catatan admin diberi penjelasan pembatalan absensi, dan rekap tanggal terkait
+dihitung ulang dalam transaksi yang sama. Jika cadangan atau perhitungan gagal,
+perubahan database dibatalkan. Tidak ada penghapusan otomatis saat deploy.

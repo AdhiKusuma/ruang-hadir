@@ -250,6 +250,11 @@ class AttendanceService
 
     public function applyCorrection(AttendanceRequest $request, bool $refreshFacts = true): void
     {
+        $today = now(config('attendance.timezone'))->startOfDay();
+        if ($request->attendance_date->toDateString() > $today->toDateString()) {
+            throw new RuntimeException('Koreksi tanggal '.$request->attendance_date->format('d/m/Y')
+                .' tidak dapat disetujui karena melebihi hari ini ('.$today->format('d/m/Y').' WIB).');
+        }
         if ($request->isCorrectionRangeMember() && ! $this->allowsRangeCorrectionOn($request->user, $request->attendance_date)) {
             throw new RuntimeException('Koreksi tanggal '.$request->attendance_date->format('d/m/Y')
                 .' merupakan hari libur dalam pengajuan rentang tanggal dan tidak dapat disetujui. Hari libur tidak dibuatkan absensi otomatis.');
