@@ -41,10 +41,10 @@ class RepairHolidayCorrections extends Command
             $apply = (bool) $this->option('apply');
             $includeSkipped = (bool) $this->option('include-skipped');
             if ($includeSkipped) {
-                $this->warn('Mode perluasan: koreksi disetujui pada hari libur disertakan meskipun bukan rentang atau memiliki metadata lama. Sumber selain attendance-error-approved tetap dipertahankan.');
+                $this->warn('Mode perluasan: koreksi disetujui pada hari libur disertakan meskipun bukan rentang atau memiliki metadata lama. Sumber selain attendance-error-approved dan kehadiran Satpam pada hari Minggu maupun hari libur lain tetap dipertahankan.');
             }
             $result = DB::transaction(function () use ($from, $to, $employees, $apply, $includeSkipped, $attendance, $facts): array {
-                $requests = AttendanceRequest::query()->where('request_type', 'ATTENDANCE_ERROR')
+                $requests = AttendanceRequest::query()->with('user:id,employee_id,department,role')->where('request_type', 'ATTENDANCE_ERROR')
                     ->where('status', 'APPROVED')
                     ->whereBetween('attendance_date', [$from->toDateString(), $to->toDateString()])
                     ->when($employees !== [], fn ($query) => $query->whereIn('employee_id', $employees))
@@ -53,7 +53,7 @@ class RepairHolidayCorrections extends Command
                 $skipped = 0;
                 foreach ($requests->groupBy(fn ($row) => $row->employee_id.':'.$row->attendance_date->toDateString()) as $dayRequests) {
                     $first = $dayRequests->first();
-                    if ($attendance->scheduleFor($first->attendance_date) !== null) {
+                    if ($attendance->allowsRangeCorrectionOn($first->user, $first->attendance_date)) {
                         continue;
                     }
                     $records = Attendance::query()->where('employee_id', $first->employee_id)

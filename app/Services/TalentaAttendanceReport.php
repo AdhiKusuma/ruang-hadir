@@ -45,13 +45,14 @@ class TalentaAttendanceReport
                 $schedule = $stored
                     ? ($stored->active && $stored->clock_in && $stored->clock_out ? ['start' => substr($stored->clock_in, 0, 5), 'end' => substr($stored->clock_out, 0, 5)] : null)
                     : config('attendance.weekly_schedule.'.$date->isoWeekday());
+                $guard = $user->isSecurityGuard();
+                $sundayOff = $date->isSunday() && ! $guard;
                 $holiday = $holidays->has($key);
-                if ($holiday) {
+                if ($holiday || $sundayOff) {
                     $schedule = null;
                 }
                 $working = is_array($schedule);
                 $scheduledDay = $working;
-                $guard = $user->isSecurityGuard();
                 // Flexible guards have no fixed clock-in/clock-out deadline.
                 if ($guard) {
                     $working = false;
@@ -61,6 +62,10 @@ class TalentaAttendanceReport
                 } else {
                     // Include weekly rest days as well as configured holidays.
                     $totals[2]++;
+                }
+                if (! $scheduledDay && ! $guard) {
+                    $cells[$key] = '';
+                    continue;
                 }
                 $in = $row['check_in'];
                 $out = $row['check_out'];

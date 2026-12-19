@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Attendance;
 use App\Models\AttendanceDailyFact;
 use App\Models\AttendanceRequest;
+use App\Models\Holiday;
 use App\Models\User;
 use App\Models\WorkSchedule;
 use App\Services\AttendanceFactService;
@@ -115,13 +116,42 @@ class RepairHolidayCorrectionsTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
-    public function test_sunday_configured_as_a_workday_is_not_repaired(): void
+    public function test_regular_employee_sunday_is_repaired_even_when_global_schedule_is_active(): void
     {
         [$employee] = $this->oldRange();
         WorkSchedule::updateOrCreate(['weekday' => 7], ['active' => true, 'clock_in' => '08:00', 'clock_out' => '13:00']);
         $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(0);
         $this->artisan(self::COMMAND, array_merge($this->commandOptions($employee, true), ['--include-skipped' => true]))->assertExitCode(0);
+        $this->assertDatabaseCount('attendances', 0);
+    }
+
+    public function test_guard_sunday_is_preserved_even_with_include_skipped(): void
+    {
+        [$employee, $request] = $this->oldRange();
+        $employee->update(['department' => 'Satpam']);
+        $before = $request->fresh()->getAttributes();
+        $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(0);
+        $this->artisan(self::COMMAND, array_merge($this->commandOptions($employee, true), ['--include-skipped' => true]))->assertExitCode(0);
         $this->assertDatabaseCount('attendances', 2);
+        $this->assertSame($before, $request->fresh()->getAttributes());
+        $this->assertDatabaseHas('attendance_daily_facts', ['employee_id' => $employee->employee_id,
+            'attendance_date' => '2026-12-13', 'work_status' => 'PRESENT']);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_guard_corrections_on_other_holidays_are_also_preserved(): void
+    {
+        [$employee, $request, $records] = $this->oldRange();
+        $employee->update(['department' => 'Satpam']);
+        $request->update(['request_id' => str_replace('2026-12-13', '2026-12-14', $request->request_id),
+            'attendance_date' => '2026-12-14', 'start_date' => '2026-12-14', 'end_date' => '2026-12-14']);
+        foreach ($records as $record) $record->update(['attendance_date' => '2026-12-14', 'logged_at' => $record->logged_at->copy()->addDay()]);
+        Holiday::create(['holiday_date' => '2026-12-14', 'name' => 'Libur uji', 'active' => true]);
+        $options = array_merge($this->commandOptions($employee, true), ['--to' => '2026-12-14', '--include-skipped' => true]);
+        $this->artisan(self::COMMAND, $options)->assertExitCode(0);
+        $this->assertDatabaseCount('attendances', 2);
+        $this->assertSame('Catatan admin asli', $request->fresh()->admin_note);
+        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
     public function test_include_skipped_repairs_old_corrections_and_backs_up_the_selection_reason(): void

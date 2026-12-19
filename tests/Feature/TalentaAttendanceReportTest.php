@@ -156,6 +156,52 @@ class TalentaAttendanceReportTest extends TestCase
         }
     }
 
+    public function test_holiday_attendance_is_counted_only_for_guards_without_deleting_regular_employee_logs(): void
+    {
+        $regular = User::factory()->create(['name' => 'A Regular', 'department' => 'Staf TI']);
+        $guard = User::factory()->create(['name' => 'B Guard', 'department' => 'Satpam']);
+        $outOnly = User::factory()->create(['name' => 'C Guard', 'department' => 'Satpam']);
+        Holiday::create(['holiday_date' => '2026-12-11', 'name' => 'Libur uji', 'active' => true]);
+        foreach ([$regular, $guard] as $employee) {
+            $this->attendance($employee, '2026-12-13', 'CHECK_IN', '07:45:00');
+            $this->attendance($employee, '2026-12-13', 'CHECK_OUT', '16:00:00');
+            $this->attendance($employee, '2026-12-11', 'CHECK_IN', '07:45:00');
+            $this->attendance($employee, '2026-12-11', 'CHECK_OUT', '16:00:00');
+        }
+        $this->attendance($guard, '2026-12-06', 'CHECK_IN', '07:45:00');
+        $this->attendance($outOnly, '2026-12-13', 'CHECK_OUT', '16:00:00');
+        $f = $this->filters('2026-12-06', '2026-12-13');
+        foreach ([false, true] as $withFacts) {
+            if ($withFacts) app(\App\Services\AttendanceFactService::class)->refreshRange($f['from'], $f['to']);
+            $report = app(TalentaAttendanceReport::class)->build(
+                app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']), $f,
+            );
+            $regularRow = $report['employees']->firstWhere('employee_id', $regular->employee_id);
+            $guardRow = $report['employees']->firstWhere('employee_id', $guard->employee_id);
+            $this->assertSame('', $regularRow['days']['2026-12-13']);
+            $this->assertSame('', $regularRow['days']['2026-12-11']);
+            $this->assertSame(0, $regularRow['totals'][1]);
+            $this->assertSame(3, $regularRow['totals'][2]);
+            $this->assertSame('H', $guardRow['days']['2026-12-13']);
+            $this->assertSame('H', $guardRow['days']['2026-12-11']);
+            $this->assertSame('', $report['employees']->firstWhere('employee_id', $outOnly->employee_id)['days']['2026-12-11']);
+            $this->assertSame('H/NCO', $guardRow['days']['2026-12-06']);
+            $this->assertSame('H/NCI', $report['employees']->firstWhere('employee_id', $outOnly->employee_id)['days']['2026-12-13']);
+            $this->assertSame(4, Attendance::where('employee_id', $regular->employee_id)->count());
+            $book = app(TalentaAttendanceExport::class)->build($report, $f);
+            try {
+                $sheet = $book->getActiveSheet();
+                $this->assertSame('', $sheet->getCell('P6')->getValue());
+                $this->assertSame('H', $sheet->getCell('P7')->getValue());
+                $this->assertSame('', $sheet->getCell('N6')->getValue());
+                $this->assertSame('H', $sheet->getCell('N7')->getValue());
+                $this->assertSame(0, $sheet->getCell('R6')->getValue());
+            } finally {
+                $book->disconnectWorksheets();
+            }
+        }
+    }
+
     public function test_export_round_trip_matches_template_headers_month_groups_and_literal_identifiers(): void
     {
         User::factory()->create(['employee_id' => '001-002', 'name' => '=Literal employee']);

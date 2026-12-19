@@ -110,7 +110,7 @@ class TalentaAttendanceExport
         $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)->setPaperSize(PageSetup::PAPERSIZE_A3)->setFitToWidth(1)->setFitToHeight(0)->setRowsToRepeatAtTopByStartAndEnd(1, 5);
         $sheet->getPageSetup()->setPrintArea('A1:'.$lastColumn.$lastRow);
         $sheet->getPageMargins()->setTop(0.3)->setBottom(0.3)->setLeft(0.25)->setRight(0.25);
-        $sheet->getComment('A2')->getText()->createTextRun('Rekap berasal dari data Ruang Hadir dan mengikuti filter/cakupan admin. Hari mendatang tidak dihitung. Satpam mengikuti shift fleksibel; hari kerja yang sudah lewat tanpa clock in/out dihitung Absent. Level kosong berarti metadata SIMPEG tidak tersedia. Filter status membatasi hari yang dihitung.');
+        $sheet->getComment('A2')->getText()->createTextRun('Rekap berasal dari data Ruang Hadir dan mengikuti filter/cakupan admin. Hari mendatang tidak dihitung. Kehadiran hari Minggu dan hari libur hanya dihitung untuk Satpam. Satpam mengikuti shift fleksibel; hari kerja yang sudah lewat tanpa clock in/out dihitung Absent. Level kosong berarti metadata SIMPEG tidak tersedia. Filter status membatasi hari yang dihitung.');
 
         return $book;
     }

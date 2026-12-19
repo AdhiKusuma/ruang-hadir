@@ -188,7 +188,8 @@ Tidak diperlukan migration untuk fitur pembersihan riwayat.
 - Persetujuan koreksi menggunakan source `attendance-error-approved` dan memperbarui attendance dengan kunci yang sama.
 - Persetujuan koreksi clock out tanpa clock in membuat clock in default 07:45, lalu mengisi clock out.
 - Koreksi rentang tanggal hanya membuat pengajuan pada hari kerja sesuai jadwal;
-  libur rutin dan tanggal libur aktif dilewati. Rentang tanpa hari kerja ditolak
+  libur rutin dan tanggal libur aktif dilewati. Hari Minggu dan hari libur tetap dapat diajukan
+  oleh Satpam, sedangkan pegawai lain melewatinya. Rentang tanpa hari kerja ditolak
   sebelum lampiran disimpan. Baris libur dari rentang lama yang masih menunggu
   tidak dapat disetujui menjadi absensi otomatis. Koreksi satu tanggal untuk
   pekerjaan nyata di hari libur tetap tersedia. Catatan yang sudah disetujui
@@ -261,10 +262,12 @@ pasti dilewati untuk diperiksa manual. Pesan pratinjau menyebutkan penyebabnya.
 Untuk menyertakan koreksi hari libur yang sebelumnya dilewati, gunakan
 `--include-skipped`, lalu tambahkan `--apply` setelah melihat kandidat. Mode ini
 dapat membatalkan koreksi satu tanggal, koreksi yang pernah diperbarui, atau
-koreksi bermetadata lokasi/wajah lama. Mode ini tetap hanya menghapus baris dengan
+koreksi bermetadata lokasi/wajah lama. Kehadiran Satpam pada hari Minggu dan hari libur selalu
+dipertahankan, termasuk dengan opsi ini. Mode ini tetap hanya menghapus baris dengan
 sumber tepat `attendance-error-approved` dan aksi clock in/out pada tanggal libur
 yang mempunyai pengajuan koreksi disetujui. Catatan dengan sumber lain dan tanggal
-yang masih memiliki jadwal kerja dipertahankan. Cadangan menyimpan alasan
+yang masih memiliki jadwal kerja dipertahankan (Minggu pegawai selain Satpam tetap
+dianggap libur). Cadangan menyimpan alasan
 perluasan pemilihan dan catatan sumber lain yang dipertahankan; riwayat pengajuan
 tetap ada dengan catatan pembatalan absensi koreksi.
 
@@ -274,3 +277,8 @@ Riwayat pengajuan tetap disimpan dengan catatan perbaikan; status dan pemeriksa
 aslinya tidak diganti. Rekap dihitung ulang dalam transaksi yang sama. Jika
 cadangan atau perhitungan gagal, perubahan database dibatalkan. Command tidak
 dijalankan otomatis saat deploy atau oleh scheduler.
+
+Pada tabel dan ekspor Rekap Breakdown, hari Minggu dan hari libur hanya menampilkan H, H/NCI, atau
+H/NCO untuk Satpam. Pegawai lainnya mendapat
+sel kosong dan total Hari libur, tanpa menambah Kehadiran atau NCI/NCO pada tanggal
+tersebut. Aturan tampilan ini tidak menghapus catatan transaksi absensi asli.

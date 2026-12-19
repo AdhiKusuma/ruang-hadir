@@ -236,9 +236,21 @@ class AttendanceService
         return $checkIn;
     }
 
+    public function allowsRangeCorrectionOn(?User $employee, Carbon $date): bool
+    {
+        if ($employee?->isSecurityGuard()) {
+            return true;
+        }
+        if ($date->isSunday()) {
+            return false;
+        }
+
+        return $this->scheduleFor($date) !== null;
+    }
+
     public function applyCorrection(AttendanceRequest $request, bool $refreshFacts = true): void
     {
-        if ($this->scheduleFor($request->attendance_date) === null && $request->isCorrectionRangeMember()) {
+        if ($request->isCorrectionRangeMember() && ! $this->allowsRangeCorrectionOn($request->user, $request->attendance_date)) {
             throw new RuntimeException('Koreksi tanggal '.$request->attendance_date->format('d/m/Y')
                 .' merupakan hari libur dalam pengajuan rentang tanggal dan tidak dapat disetujui. Hari libur tidak dibuatkan absensi otomatis.');
         }

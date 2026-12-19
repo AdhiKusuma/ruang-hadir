@@ -382,7 +382,7 @@ class EmployeeController extends Controller
         $dates = [];
         $skipped = 0;
         for ($day = $start->copy(); $day->lte($end); $day->addDay()) {
-            if (! $start->isSameDay($end) && $this->attendance->scheduleFor($day) === null) {
+            if (! $start->isSameDay($end) && ! $this->attendance->allowsRangeCorrectionOn($request->user(), $day)) {
                 $skipped++;
                 continue;
             }

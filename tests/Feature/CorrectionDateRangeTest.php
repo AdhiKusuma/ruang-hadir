@@ -204,14 +204,34 @@ class CorrectionDateRangeTest extends TestCase
             'attendance_date' => '2026-12-13', 'action' => 'CHECK_IN']);
     }
 
-    public function test_range_respects_a_sunday_explicitly_configured_as_a_workday(): void
+    public function test_regular_employee_range_still_skips_sunday_when_global_schedule_is_active(): void
     {
         WorkSchedule::updateOrCreate(['weekday' => 7], ['active' => true, 'clock_in' => '08:00', 'clock_out' => '13:00']);
         $this->actingAs(User::factory()->create())->post(route('employee.requests.correction'), $this->payload([
             'attendance_date' => '2026-12-12', 'end_date' => '2026-12-14',
         ]))->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('attendance_requests', 2);
+        $this->assertDatabaseMissing('attendance_requests', ['attendance_date' => '2026-12-13']);
+    }
+
+    public function test_guard_range_includes_sunday_and_approval_preserves_its_attendance(): void
+    {
+        $employee = User::factory()->create(['role' => 'employee', 'department' => 'Satpam']);
+        $admin = User::factory()->create(['role' => 'admin']);
+        Holiday::create(['holiday_date' => '2026-12-14', 'name' => 'Libur uji Satpam', 'active' => true]);
+        $this->actingAs($employee)->post(route('employee.requests.correction'), $this->payload([
+            'attendance_date' => '2026-12-12', 'end_date' => '2026-12-14',
+            'correction_action' => 'BOTH', 'correction_time_out' => '16:00',
+        ]))->assertSessionHasNoErrors();
         $this->assertDatabaseCount('attendance_requests', 3);
-        $this->assertDatabaseHas('attendance_requests', ['attendance_date' => '2026-12-13']);
+        $this->actingAs($admin)->post(route('admin.requests.approve-all'))->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('attendances', 6);
+        $this->assertDatabaseHas('attendances', ['employee_id' => $employee->employee_id,
+            'attendance_date' => '2026-12-13', 'action' => 'CHECK_IN', 'source' => 'attendance-error-approved']);
+        $this->assertDatabaseHas('attendances', ['employee_id' => $employee->employee_id,
+            'attendance_date' => '2026-12-13', 'action' => 'CHECK_OUT', 'source' => 'attendance-error-approved']);
+        $this->assertDatabaseHas('attendances', ['employee_id' => $employee->employee_id,
+            'attendance_date' => '2026-12-14', 'action' => 'CHECK_IN', 'source' => 'attendance-error-approved']);
     }
 
 }
