@@ -187,6 +187,12 @@ Tidak diperlukan migration untuk fitur pembersihan riwayat.
 - Jika radius nonaktif, lokasi tetap dicatat dengan status `RADIUS_DISABLED` untuk sampling koordinat.
 - Persetujuan koreksi menggunakan source `attendance-error-approved` dan memperbarui attendance dengan kunci yang sama.
 - Persetujuan koreksi clock out tanpa clock in membuat clock in default 07:45, lalu mengisi clock out.
+- Koreksi rentang tanggal hanya membuat pengajuan pada hari kerja sesuai jadwal;
+  libur rutin dan tanggal libur aktif dilewati. Rentang tanpa hari kerja ditolak
+  sebelum lampiran disimpan. Baris libur dari rentang lama yang masih menunggu
+  tidak dapat disetujui menjadi absensi otomatis. Koreksi satu tanggal untuk
+  pekerjaan nyata di hari libur tetap tersedia. Catatan yang sudah disetujui
+  tidak dihapus atau diubah otomatis oleh aturan ini.
 
 ## Verifikasi
 

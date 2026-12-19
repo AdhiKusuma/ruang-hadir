@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\AttendanceRequest;
+use App\Models\Attendance;
+use App\Models\Holiday;
 use App\Models\User;
+use App\Models\WorkSchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -121,8 +124,94 @@ class CorrectionDateRangeTest extends TestCase
         $this->post(route('employee.requests.correction'), $this->payload([
             'attendance_date' => '2026-11-21', 'end_date' => '2026-11-25',
         ]))->assertSessionHasNoErrors();
-        $this->assertSame(['2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25'],
+        $this->assertSame(['2026-11-21', '2026-11-23', '2026-11-24', '2026-11-25'],
             AttendanceRequest::orderBy('attendance_date')->get()->map(fn ($r) => $r->attendance_date->toDateString())->all());
+    }
+
+    public function test_range_skips_weekly_rest_days_and_holidays_and_bulk_approval_only_creates_workday_attendance(): void
+    {
+        $employee = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        Holiday::create(['holiday_date' => '2026-12-15', 'name' => 'Libur uji', 'active' => true]);
+        $this->actingAs($employee)->post(route('employee.requests.correction'), $this->payload([
+            'attendance_date' => '2026-12-12', 'end_date' => '2026-12-16',
+            'correction_action' => 'BOTH', 'correction_time_out' => '16:00',
+        ]))->assertSessionHasNoErrors()->assertSessionHas('success', fn ($text) => str_contains($text, '2 hari libur dilewati'));
+        $this->assertSame(['2026-12-12', '2026-12-14', '2026-12-16'],
+            AttendanceRequest::orderBy('attendance_date')->get()->map(fn ($row) => $row->attendance_date->toDateString())->all());
+        $this->actingAs($admin)->post(route('admin.requests.approve-all'))->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('attendances', 6);
+        foreach (['2026-12-13', '2026-12-15'] as $day) {
+            $this->assertDatabaseMissing('attendances', ['employee_id' => $employee->employee_id, 'attendance_date' => $day]);
+        }
+        $this->assertSame(3, AttendanceRequest::where('status', 'APPROVED')->count());
+    }
+
+    public function test_range_without_workdays_is_rejected_before_storing_its_attachment(): void
+    {
+        Storage::fake('local');
+        Holiday::create(['holiday_date' => '2026-12-14', 'name' => 'Libur uji', 'active' => true]);
+        $this->actingAs(User::factory()->create())->post(route('employee.requests.correction'), $this->payload([
+            'attendance_date' => '2026-12-13', 'end_date' => '2026-12-14',
+            'attachment' => UploadedFile::fake()->create('bukti.pdf', 10, 'application/pdf'),
+        ]))->assertSessionHasErrors('attendance_date');
+        $this->assertDatabaseCount('attendance_requests', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_pending_holiday_rows_from_old_ranges_cannot_create_or_overwrite_attendance(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        foreach ([true, false] as $withBatchId) {
+            $employee = User::factory()->create();
+            $batch = (string) str()->uuid();
+            $rows = [];
+            foreach (['2026-12-12', '2026-12-13'] as $day) {
+                $rows[] = AttendanceRequest::create([
+                    'request_id' => $withBatchId ? 'CORR-'.$batch.'-'.$day : 'LEGACY-'.$employee->id.'-'.$day,
+                    'employee_id' => $employee->employee_id, 'employee_name' => $employee->name,
+                    'attendance_date' => $day, 'start_date' => $day, 'end_date' => $day, 'submitted_at' => now(),
+                    'request_type' => 'ATTENDANCE_ERROR', 'status' => 'PENDING',
+                    'correction_action' => 'BOTH', 'correction_time_in' => '07:45', 'correction_time_out' => '16:00',
+                    'reason' => 'Koreksi rentang lama',
+                ]);
+            }
+            $realIn = Attendance::create(['employee_id' => $employee->employee_id, 'employee_name' => $employee->name,
+                'attendance_date' => '2026-12-13', 'logged_at' => '2026-12-13 09:00:00', 'action' => 'CHECK_IN',
+                'source' => 'browser-geolocation']);
+            $before = $realIn->fresh()->getAttributes();
+            $this->actingAs($admin)->post(route('admin.requests.approve', $rows[1]))->assertSessionHasErrors('request');
+            $this->assertSame('PENDING', $rows[1]->fresh()->status);
+            $this->assertSame($before, $realIn->fresh()->getAttributes());
+            $this->assertDatabaseMissing('attendances', ['employee_id' => $employee->employee_id,
+                'attendance_date' => '2026-12-13', 'action' => 'CHECK_OUT']);
+            $this->post(route('admin.requests.approve-all'))->assertSessionHasNoErrors()
+                ->assertSessionHas('success', fn ($text) => str_contains($text, 'gagal diproses'));
+            $this->assertSame('PENDING', $rows[1]->fresh()->status);
+            $this->assertSame('APPROVED', $rows[0]->fresh()->status);
+        }
+    }
+
+    public function test_explicit_single_day_correction_can_still_correct_actual_work_on_a_day_off(): void
+    {
+        $employee = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($employee)->post(route('employee.requests.correction'), $this->payload([
+            'attendance_date' => '2026-12-13', 'end_date' => null,
+        ]))->assertSessionHasNoErrors();
+        $this->actingAs($admin)->post(route('admin.requests.approve', AttendanceRequest::firstOrFail()))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('attendances', ['employee_id' => $employee->employee_id,
+            'attendance_date' => '2026-12-13', 'action' => 'CHECK_IN']);
+    }
+
+    public function test_range_respects_a_sunday_explicitly_configured_as_a_workday(): void
+    {
+        WorkSchedule::updateOrCreate(['weekday' => 7], ['active' => true, 'clock_in' => '08:00', 'clock_out' => '13:00']);
+        $this->actingAs(User::factory()->create())->post(route('employee.requests.correction'), $this->payload([
+            'attendance_date' => '2026-12-12', 'end_date' => '2026-12-14',
+        ]))->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('attendance_requests', 3);
+        $this->assertDatabaseHas('attendance_requests', ['attendance_date' => '2026-12-13']);
     }
 
 }

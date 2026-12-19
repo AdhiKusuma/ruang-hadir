@@ -47,9 +47,9 @@ class EmployeeRequestGroupsTest extends TestCase
         $this->row($user, '2026-11-26');
         $this->row($other, '2026-11-27');
         $this->actingAs($user)->get(route('employee.dashboard'))->assertOk()
-            ->assertViewHas('requestGroups', fn ($groups) => $groups->count() === 2 && $groups->contains(fn ($group) => $group->count() === 5))
+            ->assertViewHas('requestGroups', fn ($groups) => $groups->count() === 2 && $groups->contains(fn ($group) => $group->count() === 4))
             ->assertSee('Ditinjau sebagian');
-        $this->assertDatabaseCount('attendance_requests', 7);
+        $this->assertDatabaseCount('attendance_requests', 6);
     }
 
     public function test_legacy_rows_with_different_actions_or_non_contiguous_dates_are_not_combined(): void

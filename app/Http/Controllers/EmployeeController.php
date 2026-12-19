@@ -379,16 +379,28 @@ class EmployeeController extends Controller
         if ($start->diffInDays($end) >= 31) {
             throw ValidationException::withMessages(['end_date' => 'Maksimal 31 tanggal dalam satu pengajuan koreksi.']);
         }
+        $dates = [];
+        $skipped = 0;
+        for ($day = $start->copy(); $day->lte($end); $day->addDay()) {
+            if (! $start->isSameDay($end) && $this->attendance->scheduleFor($day) === null) {
+                $skipped++;
+                continue;
+            }
+            $dates[] = $day->toDateString();
+        }
+        if ($dates === []) {
+            throw ValidationException::withMessages(['attendance_date' => 'Rentang koreksi tidak memiliki hari kerja. Hari libur otomatis dilewati.']);
+        }
         $path = $request->file('attachment')?->store('attendance-requests');
         try {
-            $count = DB::transaction(function () use ($request, $validated, $start, $end, $path): int {
+            $count = DB::transaction(function () use ($request, $validated, $dates, $path): int {
                 // Serialize submissions for one employee to prevent duplicate pending corrections.
                 $request->user()->newQuery()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
                 $actions = $validated['correction_action'] === 'BOTH'
                     ? ['CHECK_IN', 'CHECK_OUT', 'BOTH'] : [$validated['correction_action'], 'BOTH'];
                 $conflict = AttendanceRequest::query()->where('employee_id', $request->user()->employee_id)
                     ->where('request_type', 'ATTENDANCE_ERROR')->where('status', 'PENDING')
-                    ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
+                    ->whereIn('attendance_date', $dates)
                     ->whereIn('correction_action', $actions)->orderBy('attendance_date')->first();
                 if ($conflict) {
                     throw ValidationException::withMessages(['attendance_date' => 'Koreksi untuk bagian absensi yang sama pada '.$conflict->attendance_date->format('d/m/Y').' masih menunggu persetujuan. Sesuaikan rentang atau edit pengajuan tersebut.']);
@@ -396,13 +408,13 @@ class EmployeeController extends Controller
                 $count = 0;
                 $batchId = (string) str()->uuid();
                 $submittedAt = now(config('attendance.timezone'));
-                for ($day = $start->copy(); $day->lte($end); $day->addDay()) {
+                foreach ($dates as $day) {
                     AttendanceRequest::create([
-                        'request_id' => 'CORR-'.$batchId.'-'.$day->toDateString(),
+                        'request_id' => 'CORR-'.$batchId.'-'.$day,
                         'submitted_at' => $submittedAt,
-                        'attendance_date' => $day->toDateString(),
-                        'start_date' => $day->toDateString(),
-                        'end_date' => $day->toDateString(),
+                        'attendance_date' => $day,
+                        'start_date' => $day,
+                        'end_date' => $day,
                         'employee_id' => $request->user()->employee_id,
                         'employee_name' => $request->user()->name,
                         'department' => $request->user()->department,
@@ -424,7 +436,8 @@ class EmployeeController extends Controller
             throw $error;
         }
 
-        return back()->with('success', $count.' pengajuan koreksi absensi dikirim untuk ditinjau admin per tanggal.');
+        return back()->with('success', $count.' pengajuan koreksi absensi dikirim untuk ditinjau admin per tanggal.'
+            .($skipped > 0 ? ' '.$skipped.' hari libur dilewati.' : ''));
     }
 
     public function requestGeneral(Request $request): RedirectResponse

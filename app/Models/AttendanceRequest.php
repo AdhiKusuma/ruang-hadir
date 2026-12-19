@@ -71,6 +71,34 @@ class AttendanceRequest extends Model
         'status', 'admin_note', 'reviewed_at', 'reviewed_by',
     ];
 
+    public function isCorrectionRangeMember(): bool
+    {
+        if ($this->request_type !== 'ATTENDANCE_ERROR') {
+            return false;
+        }
+        if ($this->start_date && $this->end_date && ! $this->start_date->isSameDay($this->end_date)) {
+            return true;
+        }
+        $siblings = self::query()->where('employee_id', $this->employee_id)
+            ->where('request_type', 'ATTENDANCE_ERROR')
+            ->where('attendance_date', '!=', $this->attendance_date->toDateString());
+        if (preg_match('/^CORR-([a-f0-9-]{36})-\d{4}-\d{2}-\d{2}$/i', (string) $this->request_id, $match)) {
+            return $siblings->where('request_id', 'like', 'CORR-'.$match[1].'-%')->exists();
+        }
+        // Older ranges have daily rows sharing submission time and payload.
+        if (! $this->submitted_at) {
+            return false;
+        }
+        foreach (['submitted_at', 'correction_action', 'correction_time_in', 'correction_time_out', 'reason', 'attachment_path'] as $field) {
+            $siblings->where($field, $this->getRawOriginal($field));
+        }
+
+        return $siblings->whereBetween('attendance_date', [
+            $this->attendance_date->copy()->subDay()->toDateString(),
+            $this->attendance_date->copy()->addDay()->toDateString(),
+        ])->exists();
+    }
+
     protected function casts(): array
     {
         return [

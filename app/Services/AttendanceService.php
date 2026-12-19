@@ -238,6 +238,10 @@ class AttendanceService
 
     public function applyCorrection(AttendanceRequest $request, bool $refreshFacts = true): void
     {
+        if ($this->scheduleFor($request->attendance_date) === null && $request->isCorrectionRangeMember()) {
+            throw new RuntimeException('Koreksi tanggal '.$request->attendance_date->format('d/m/Y')
+                .' merupakan hari libur dalam pengajuan rentang tanggal dan tidak dapat disetujui. Hari libur tidak dibuatkan absensi otomatis.');
+        }
         DB::transaction(function () use ($request) {
             $existingIn = $this->findAttendance($request->employee_id, $request->attendance_date, 'CHECK_IN');
             $existingOut = $this->findAttendance($request->employee_id, $request->attendance_date, 'CHECK_OUT');
