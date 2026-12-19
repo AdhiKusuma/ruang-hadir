@@ -94,9 +94,8 @@ class TalentaAttendanceReport
                         $totals[9]++;
                     }
                 } elseif ($scheduledDay && $due) {
-                    $codes = ['A', 'NCI'];
+                    $codes = ['A'];
                     $totals[3]++;
-                    $totals[8]++;
                 }
                 $cells[$key] = implode('/', $codes);
             }

@@ -62,7 +62,7 @@ class TalentaAttendanceExport
             foreach (array_values($employee['days']) as $j => $code) {
                 $cell = Coordinate::stringFromColumnIndex(9 + $j).$row;
                 $sheet->setCellValueExplicit($cell, $code, DataType::TYPE_STRING);
-                $color = str_starts_with($code, 'A/') ? 'FEE2E2' : (str_starts_with($code, 'H') ? 'DCFCE7' : ($code !== '' ? 'DBEAFE' : 'F3F4F6'));
+                $color = $code === 'A' ? 'FEE2E2' : (str_starts_with($code, 'H') ? 'DCFCE7' : ($code !== '' ? 'DBEAFE' : 'F3F4F6'));
                 $sheet->getStyle($cell)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB($color);
             }
             $sheet->fromArray([$employee['totals']], null, $totalStart.$row, true);

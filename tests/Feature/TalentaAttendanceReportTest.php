@@ -50,8 +50,8 @@ class TalentaAttendanceReportTest extends TestCase
         $f = $this->filters();
         $report = app(TalentaAttendanceReport::class)->build(app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']), $f);
         $employee = $report['employees']->first();
-        $this->assertSame(['2026-12-14' => 'H', '2026-12-15' => 'A/NCI', '2026-12-16' => '', '2026-12-17' => 'CT', '2026-12-18' => 'H/NCI'], $employee['days']);
-        $this->assertSame([4, 2, 1, 1, 0, 1, 0, 0, 2, 0], $employee['totals']);
+        $this->assertSame(['2026-12-14' => 'H', '2026-12-15' => 'A', '2026-12-16' => '', '2026-12-17' => 'CT', '2026-12-18' => 'H/NCI'], $employee['days']);
+        $this->assertSame([4, 2, 1, 1, 0, 1, 0, 0, 1, 0], $employee['totals']);
         $this->assertSame('—', $employee['level']);
     }
 
@@ -94,15 +94,15 @@ class TalentaAttendanceReportTest extends TestCase
             );
             $row = $report['employees']->firstWhere('employee_id', $guard->employee_id);
             $this->assertSame([
-                '2026-12-13' => '', '2026-12-14' => 'A/NCI', '2026-12-15' => '',
-                '2026-12-16' => 'H', '2026-12-17' => 'CT', '2026-12-18' => 'A/NCI',
+                '2026-12-13' => '', '2026-12-14' => 'A', '2026-12-15' => '',
+                '2026-12-16' => 'H', '2026-12-17' => 'CT', '2026-12-18' => 'A',
                 '2026-12-19' => '', '2026-12-20' => '',
             ], $row['days']);
             $this->assertSame(5, $row['totals'][0]);
             $this->assertSame(2, $row['totals'][2]);
             $this->assertSame(2, $row['totals'][3]);
             $this->assertSame(1, $row['totals'][5]);
-            $this->assertSame(2, $row['totals'][8]);
+            $this->assertSame(0, $row['totals'][8]);
         }
     }
 
@@ -130,7 +130,7 @@ class TalentaAttendanceReportTest extends TestCase
         $this->assertSame('H', $report['employees']->firstWhere('employee_id', $late->employee_id)['days']['2026-12-16']);
         $this->assertSame(['2026-12-14' => 'DLK', '2026-12-15' => 'CT', '2026-12-16' => 'SDS'], $travelRow['days']);
         $this->assertSame([3, 0, 0, 0, 1, 1, 0, 1, 0, 0], $travelRow['totals']);
-        $this->assertSame(['2026-12-14' => 'H', '2026-12-15' => 'H/NCO', '2026-12-16' => 'A/NCI'], $earlyRow['days']);
+        $this->assertSame(['2026-12-14' => 'H', '2026-12-15' => 'H/NCO', '2026-12-16' => 'A'], $earlyRow['days']);
 
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin)->get(route('admin.attendance', [
@@ -181,6 +181,8 @@ class TalentaAttendanceReportTest extends TestCase
             $this->assertSame('=Literal employee', $sheet->getCell('C6')->getValue());
             $this->assertSame('s', $sheet->getCell('C6')->getDataType());
             $this->assertSame(21, $sheet->getCell('I5')->getValue());
+            $this->assertSame('A', $sheet->getCell('I6')->getValue());
+            $this->assertSame('FEE2E2', $sheet->getStyle('I6')->getFill()->getStartColor()->getRGB());
             $this->assertSame(20, $sheet->getCell('AL5')->getValue());
             $this->assertSame($report['employees']->first()['totals'][0], $sheet->getCell('AM6')->getValue());
             $saved->disconnectWorksheets();

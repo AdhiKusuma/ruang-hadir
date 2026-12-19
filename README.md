@@ -221,7 +221,7 @@ sel kosong dapat berarti hari tanpa jadwal, hari mendatang, atau tanggal yang
 tersaring. Hari mendatang tidak menghasilkan absent. Absensi hari ini tanpa
 clock in/out belum dianggap absent/tidak lengkap sampai batas jadwal terlewati.
 Satpam tetap mengikuti shift fleksibel. Hari kerja yang sudah
-lewat tanpa clock in dan clock out dihitung sebagai Absent (A/NCI); hari berjalan
+lewat tanpa clock in dan clock out dihitung sebagai Absent (A); hari berjalan
 belum dinilai Absent untuk Satpam.
 
 Kode umum: H hadir, A absent, NCI tanpa clock in, NCO tanpa clock out. Pengajuan disetujui dipetakan dari
@@ -238,3 +238,6 @@ berkas template yang diimpor, dan tidak diperlukan migration database.
 Total Dinas luar kota menghitung kode DLK tersendiri dan tidak digabung ke Izin.
 Kode EI, EO, dan LI tidak digunakan dalam Rekap Breakdown. Libur rutin dan tanggal libur terdaftar masuk Hari libur;
 kolom Hadir di luar hari kerja dan Hari tanpa jadwal tidak ditampilkan.
+
+Absent (A) tidak menambah total No Clock In. H/NCI hanya untuk clock out tanpa
+clock in, dan H/NCO untuk clock in tanpa clock out setelah batas penilaian.
