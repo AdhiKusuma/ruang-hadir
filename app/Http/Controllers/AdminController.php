@@ -892,10 +892,10 @@ class AdminController extends Controller
             ->count();
         $summary = [
             'rows' => $filteredRows->count(),
-            'checked_in' => $filteredRows->filter(fn (array $row) => $row['check_in'] !== null)->count(),
-            'complete' => $filteredRows->where('status', 'complete')->count(),
-            'late' => $filteredRows->where('arrival', 'late')->count(),
-            'absent' => $filteredRows->where('status', 'absent')->count(),
+            'checked_in' => $filteredRows->filter(fn (array $row) => $this->attendanceStatusMatches($row, 'present'))->count(),
+            'complete' => $filteredRows->filter(fn (array $row) => $this->attendanceStatusMatches($row, 'complete'))->count(),
+            'late' => $filteredRows->filter(fn (array $row) => $this->attendanceStatusMatches($row, 'late'))->count(),
+            'absent' => $filteredRows->filter(fn (array $row) => $this->attendanceStatusMatches($row, 'absent'))->count(),
         ];
 
         $officeGroups = app(OfficeDirectory::class)->reportGroups();
