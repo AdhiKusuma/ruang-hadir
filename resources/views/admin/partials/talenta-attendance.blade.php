@@ -2,7 +2,7 @@
 <summary>Keterangan dan aturan perhitungan</summary>
 <div class="talenta-report-notes">
     <p><strong>Perhitungan sampai {{ now(config('attendance.timezone'))->format('d/m/Y') }}.</strong> Hari mendatang kosong dan tidak dihitung sebagai absent. Hari libur tanpa absensi dibiarkan kosong sesuai template.</p>
-    <p>Satpam mengikuti shift fleksibel; tanpa penilaian terlambat/pulang cepat atau absent otomatis. Level <strong>—</strong> berarti metadata SIMPEG belum tersedia. Filter status membatasi tanggal yang masuk perhitungan.</p>
+    <p>Satpam mengikuti shift fleksibel tanpa penilaian terlambat/pulang cepat. Hari kerja yang sudah lewat tanpa clock in dan clock out dihitung sebagai Absent. Level <strong>—</strong> berarti metadata SIMPEG belum tersedia. Filter status membatasi tanggal yang masuk perhitungan.</p>
     <p>Pemetaan pengajuan: SAKIT → SDS, CUTI → CT, DINAS_LUAR → DLK. Kode khusus CT/CM/CKM/CL/CIM dan kode izin yang sesuai template tetap dipertahankan.</p>
 </div>
 <details class="talenta-legend"><summary>Keterangan kode kehadiran</summary><p>{{ $talentaReport['legend'] }}</p></details>

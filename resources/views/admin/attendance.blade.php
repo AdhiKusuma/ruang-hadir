@@ -63,7 +63,7 @@
             <div><span class="eyebrow">REKAP ABSENSI</span><h2>{{ $reportView === 'talenta' ? 'Rekap Breakdown pegawai' : 'Riwayat pegawai' }}</h2></div>
             <span>{{ number_format($reportView === 'talenta' ? $talentaEmployees->total() : $summary['rows'], 0, ',', '.') }} {{ $reportView === 'talenta' ? 'pegawai' : 'baris' }}</span>
         </div>
-        <p class="admin-card-description">{{ $reportView === 'talenta' ? 'Kode kehadiran harian dan total per pegawai · Periode cutoff 21–20.' : 'Gunakan rentang tanggal untuk memeriksa jam masuk, jam pulang, keterlambatan, dan hasil verifikasi wajah.' }}</p>
+        <p class="admin-card-description">{{ $reportView === 'talenta' ? 'Kode kehadiran harian dan total per pegawai sesuai rentang tanggal yang dipilih.' : 'Gunakan rentang tanggal untuk memeriksa jam masuk, jam pulang, keterlambatan, dan hasil verifikasi wajah.' }}</p>
 
         <form class="admin-report-filters" method="get" action="{{ route('admin.attendance') }}">
             <input type="hidden" name="report_view" value="{{ $reportView }}">

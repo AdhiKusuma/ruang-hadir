@@ -56,7 +56,7 @@ class TalentaAttendanceReport
                 if ($guard) {
                     $working = false;
                 }
-                if ($working) {
+                if ($scheduledDay) {
                     $totals[0]++;
                 } elseif ($holiday) {
                     $totals[4]++;
@@ -103,7 +103,7 @@ class TalentaAttendanceReport
                         $codes[] = 'EO';
                         $totals[10]++;
                     }
-                } elseif ($working && $due) {
+                } elseif ($scheduledDay && $due) {
                     $codes = ['A', 'NCI'];
                     $totals[5]++;
                     $totals[11]++;

@@ -74,6 +74,41 @@ class TalentaAttendanceReportTest extends TestCase
         $this->assertSame(0, $flex['totals'][10]);
     }
 
+    public function test_guard_absence_counts_past_workdays_but_preserves_flexible_hours_leave_and_holidays(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-19 18:00:00', 'Asia/Jakarta'));
+        $guard = User::factory()->create(['role' => 'employee', 'active' => true, 'department' => 'Satpam']);
+        Holiday::create(['holiday_date' => '2026-12-15', 'name' => 'Libur uji', 'active' => true]);
+        $this->attendance($guard, '2026-12-16', 'CHECK_IN', '12:00:00');
+        $this->attendance($guard, '2026-12-16', 'CHECK_OUT', '14:00:00');
+        AttendanceRequest::create(['request_id' => 'GUARD-LEAVE', 'employee_id' => $guard->employee_id,
+            'employee_name' => $guard->name, 'submitted_at' => now(), 'attendance_date' => '2026-12-17',
+            'request_type' => 'CUTI', 'status' => 'APPROVED']);
+        $f = $this->filters('2026-12-13', '2026-12-20');
+
+        // Verify both raw attendance and the historical daily-fact path.
+        foreach ([false, true] as $withFacts) {
+            if ($withFacts) {
+                app(\App\Services\AttendanceFactService::class)->refreshRange($f['from'], $f['to']);
+            }
+            $report = app(TalentaAttendanceReport::class)->build(
+                app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']), $f,
+            );
+            $row = $report['employees']->firstWhere('employee_id', $guard->employee_id);
+            $this->assertSame([
+                '2026-12-13' => '', '2026-12-14' => 'A/NCI', '2026-12-15' => '',
+                '2026-12-16' => 'H', '2026-12-17' => 'CT', '2026-12-18' => 'A/NCI',
+                '2026-12-19' => '', '2026-12-20' => '',
+            ], $row['days']);
+            $this->assertSame(5, $row['totals'][0]);
+            $this->assertSame(2, $row['totals'][5]);
+            $this->assertSame(1, $row['totals'][7]);
+            $this->assertSame(0, $row['totals'][9]);
+            $this->assertSame(0, $row['totals'][10]);
+            $this->assertSame(2, $row['totals'][11]);
+        }
+    }
+
     public function test_export_round_trip_matches_template_headers_month_groups_and_literal_identifiers(): void
     {
         User::factory()->create(['employee_id' => '001-002', 'name' => '=Literal employee']);
@@ -89,7 +124,8 @@ class TalentaAttendanceReportTest extends TestCase
             $this->assertSame('AY', $sheet->getHighestColumn());
             $this->assertContains('I4:R4', array_values($sheet->getMergeCells()));
             $this->assertContains('S4:AL4', array_values($sheet->getMergeCells()));
-            $this->assertSame('I6', $sheet->getFreezePane());
+            $this->assertSame('D6', $sheet->getFreezePane());
+            $this->assertSame('Periode: 21/11/2026 – 20/12/2026', $sheet->getCell('A2')->getValue());
             $this->assertSame('Level', $sheet->getCell('G4')->getValue());
             $this->assertSame('Hari kerja', $sheet->getCell('AM5')->getValue());
             $this->assertSame('No Clock Out', $sheet->getCell('AY5')->getValue());

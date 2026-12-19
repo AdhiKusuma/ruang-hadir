@@ -214,7 +214,9 @@ sebelum agregasi dan ekspor. Filter status hanya menghitung hari yang lolos filt
 sel kosong dapat berarti hari tanpa jadwal, hari mendatang, atau tanggal yang
 tersaring. Hari mendatang tidak menghasilkan absent. Absensi hari ini tanpa
 clock in/out belum dianggap absent/tidak lengkap sampai batas jadwal terlewati.
-Satpam tetap mengikuti shift fleksibel tanpa absent otomatis atau LI/EI/EO.
+Satpam tetap mengikuti shift fleksibel tanpa LI/EI/EO. Hari kerja yang sudah
+lewat tanpa clock in dan clock out dihitung sebagai Absent (A/NCI); hari berjalan
+belum dinilai Absent untuk Satpam.
 
 Kode umum: H hadir, A absent, NCI tanpa clock in, NCO tanpa clock out, LI
 terlambat, EI masuk awal, EO pulang awal. Pengajuan disetujui dipetakan dari
