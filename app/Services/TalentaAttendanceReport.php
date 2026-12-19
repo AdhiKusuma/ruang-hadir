@@ -40,6 +40,7 @@ class TalentaAttendanceReport
             $info = $metadata[$user->employee_id] ?? [];
             $cells = [];
             $totals = array_fill(0, count(self::TOTALS), 0);
+            $completeDays = 0;
             foreach ($dates as $date) {
                 $key = $date->toDateString();
                 $row = $byDate->get($key);
@@ -97,6 +98,7 @@ class TalentaAttendanceReport
                 if ($realIn || $realOut) {
                     $codes[] = 'H';
                     $totals[1]++;
+                    if ($realIn && $realOut) $completeDays++;
                     if (! $realIn) {
                         $codes[] = 'NCI';
                         $totals[9]++;
@@ -115,9 +117,20 @@ class TalentaAttendanceReport
                 }
                 $cells[$key] = implode('/', $codes);
             }
+            // A monthly status filter selects employees without dropping other dates.
+            $matchesStatus = match ($filters['status'] ?? '') {
+                'present' => $totals[1] > 0,
+                'complete' => $completeDays > 0,
+                'late' => $totals[8] > 0,
+                'leave' => $totals[4] + $totals[5] + $totals[6] + $totals[7] > 0,
+                'absent' => $totals[3] > 0,
+                'off' => $totals[2] > 0,
+                default => true,
+            };
+            if (! $matchesStatus) continue;
             $result->push([
                 'employee_id' => $user->employee_id, 'name' => $user->name,
-                'unit' => $info['unit'] ?? $office?->office_type ?? '—',
+                'unit' => $info['unit'] ?? '—',
                 'office' => $office?->display_name ?: Office::displayName($group->first()['office_name']),
                 'job' => $info['job'] ?? $user->department ?: '—', 'level' => $info['level'] ?? '—',
                 'employment_status' => ($user->active ?? true) ? 'Aktif' : 'Nonaktif',

@@ -220,9 +220,11 @@ bulan bertingkat, kolom tanggal dinamis, freeze pane, dan kolom total yang sama
 seperti tabel. Ekspor Excel standar tetap tersedia.
 
 Pencarian, kantor, cabang induk, jenis kantor, status, dan cakupan admin diterapkan
-sebelum agregasi dan ekspor. Filter status hanya menghitung hari yang lolos filter;
-sel kosong dapat berarti hari tanpa jadwal, hari mendatang, atau tanggal yang
-tersaring. Hari mendatang tidak menghasilkan absent. Absensi hari ini tanpa
+sebelum agregasi dan ekspor. Pada Rekap Breakdown, filter status memilih pegawai
+yang memiliki status tersebut dalam periode; tanggal lain milik pegawai terpilih
+tetap dihitung sesuai cakupan akses. Riwayat harian tetap menyaring per tanggal.
+Sel kosong dapat berarti hari libur, hari mendatang, atau tanggal di luar filter
+kantor/cakupan akses. Hari mendatang tidak menghasilkan absent. Absensi hari ini tanpa
 clock in/out belum dianggap absent/tidak lengkap sampai batas jadwal terlewati.
 Satpam tetap mengikuti shift fleksibel. Hari kerja yang sudah
 lewat tanpa clock in dan clock out dihitung sebagai Absent (A); hari berjalan
@@ -239,8 +241,12 @@ pengajuan izin sesuai jadwal tidak dihitung sebagai clock in/out nyata.
 
 Unit kerja dan level dibaca secara read-only dari jabatan aktif SIMPEG yang
 sudah berlaku dan master jabatan dengan lingkup kantor yang sesuai. Jika koneksi
-atau metadata tidak tersedia/ambigu, gunakan jenis kantor serta jabatan yang
-tersimpan di Ruang Hadir, dengan level `—`. Tidak ada data contoh pegawai dari
+atau metadata tidak tersedia/ambigu, Unit kerja dan Level ditampilkan `—` untuk
+field yang belum dapat dipastikan; jabatan tetap memakai data Ruang Hadir jika
+tidak tersedia di SIMPEG. Jenis kantor tidak digunakan sebagai pengganti Unit kerja.
+Kode kantor lama 3 digit disetarakan dengan kantor induk berkode 6 digit. Nama
+jabatan dan lingkup harus cocok; kode jabatan hanya membantu memilih bila ada
+beberapa master bernama sama pada lingkup yang sama. Tidak ada data contoh pegawai dari
 berkas template yang diimpor, dan tidak diperlukan migration database.
 
 Total Dinas luar kota menghitung kode DLK tersendiri dan tidak digabung ke Izin.

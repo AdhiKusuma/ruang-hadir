@@ -54,6 +54,7 @@ class TalentaAttendanceReportTest extends TestCase
         $this->assertSame(['2026-12-14' => 'H', '2026-12-15' => 'A', '2026-12-16' => '', '2026-12-17' => 'CT', '2026-12-18' => 'H/NCI'], $employee['days']);
         $this->assertSame([4, 2, 1, 1, 0, 1, 0, 0, 0, 1, 0], $employee['totals']);
         $this->assertSame('—', $employee['level']);
+        $this->assertSame('—', $employee['unit']);
         $this->assertSame(TalentaAttendanceReport::LEGEND, $report['legend']);
         $this->assertStringNotContainsString('IPC =', $report['legend']);
         $this->assertStringNotContainsString('CM =', $report['legend']);
@@ -237,6 +238,63 @@ class TalentaAttendanceReportTest extends TestCase
         }
     }
 
+    public function test_status_filter_selects_employees_but_preserves_all_dates_and_totals_in_table_and_export(): void
+    {
+        $employee = User::factory()->create(['role' => 'employee', 'active' => true, 'department' => 'AO Kredit']);
+        User::factory()->create(['role' => 'employee', 'active' => true, 'department' => 'AO Kredit']);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->attendance($employee, '2026-12-12', 'CHECK_IN', '07:30:00');
+        $this->attendance($employee, '2026-12-12', 'CHECK_OUT', '13:00:00');
+        $this->attendance($employee, '2026-12-16', 'CHECK_IN', '07:30:00');
+        $this->attendance($employee, '2026-12-17', 'CHECK_IN', '09:00:00');
+        $this->attendance($employee, '2026-12-17', 'CHECK_OUT', '16:00:00');
+        AttendanceRequest::create(['request_id' => 'FILTER-PERIOD-LEAVE', 'employee_id' => $employee->employee_id,
+            'employee_name' => $employee->name, 'submitted_at' => now(), 'attendance_date' => '2026-12-15',
+            'request_type' => 'CUTI', 'status' => 'APPROVED']);
+        $totals = [6, 3, 1, 2, 0, 1, 0, 0, 1, 0, 1];
+        $query = ['report_view' => 'talenta', 'from' => '2026-12-12', 'to' => '2026-12-18', 'status' => 'present'];
+        foreach (['present', 'complete', 'late', 'leave'] as $status) {
+            $this->actingAs($admin)->get(route('admin.attendance', array_merge($query, ['status' => $status])))
+                ->assertOk()->assertViewHas('talentaEmployees', function ($rows) use ($employee, $totals) {
+                    $row = $rows->first();
+                    return $rows->total() === 1 && $row['employee_id'] === $employee->employee_id
+                        && $row['days']['2026-12-13'] === '' && $row['days']['2026-12-14'] === 'A'
+                        && $row['days']['2026-12-15'] === 'CT' && $row['days']['2026-12-16'] === 'H/NCO'
+                        && $row['totals'] === $totals;
+                });
+        }
+        $response = $this->get(route('admin.attendance.export', array_merge($query, ['format' => 'talenta'])))->assertOk();
+        $path = tempnam(sys_get_temp_dir(), 'breakdown-status-').'.xlsx';
+        try {
+            file_put_contents($path, $response->streamedContent());
+            $book = IOFactory::load($path);
+            $sheet = $book->getActiveSheet();
+            $this->assertSame('', (string) $sheet->getCell('J6')->getValue());
+            $this->assertSame('A', $sheet->getCell('K6')->getValue());
+            $this->assertSame('CT', $sheet->getCell('L6')->getValue());
+            $this->assertSame($totals, $sheet->rangeToArray('P6:Z6', null, true, false)[0]);
+            $this->assertSame(6, $sheet->getHighestRow());
+            $book->disconnectWorksheets();
+        } finally {
+            @unlink($path);
+        }
+        // Daily history retains its existing per-date filter.
+        $this->get(route('admin.attendance', array_merge($query, ['report_view' => 'daily'])))
+            ->assertOk()->assertViewHas('rows', fn ($rows) => $rows->total() === 3);
+    }
+
+    public function test_complete_status_requires_both_clock_in_and_clock_out_even_before_end_of_day(): void
+    {
+        $employee = User::factory()->create(['department' => 'AO Kredit']);
+        $this->attendance($employee, '2026-12-19', 'CHECK_IN', '07:30:00');
+        $f = $this->filters('2026-12-19', '2026-12-19');
+        $rows = app(AdminReportService::class)->attendanceReportRows($f['from'], $f['to']);
+        $complete = app(TalentaAttendanceReport::class)->build($rows, array_merge($f, ['status' => 'complete']));
+        $present = app(TalentaAttendanceReport::class)->build($rows, array_merge($f, ['status' => 'present']));
+        $this->assertCount(0, $complete['employees']);
+        $this->assertSame('H', $present['employees']->first()['days']['2026-12-19']);
+    }
+
     public function test_export_round_trip_matches_template_headers_month_groups_and_literal_identifiers(): void
     {
         User::factory()->create(['employee_id' => '001-002', 'name' => '=Literal employee']);
@@ -321,7 +379,7 @@ class TalentaAttendanceReportTest extends TestCase
         $db->table('tb_master_jabatan')->insert(['kode_jabatan' => '10', 'nama_jabatan' => 'AO Kredit', 'nama_unit_kerja' => 'Kantor Cabang', 'level' => 'Staf', 'lingkup' => 'KC']);
         try {
             $metadata = app(\App\Services\TalentaEmployeeMetadata::class)->read(collect([$user]));
-            $this->assertSame(['unit' => 'Kantor Cabang', 'level' => 'Staf', 'job' => 'AO Kredit'], $metadata[$user->employee_id]);
+            $this->assertEquals(['unit' => 'Kantor Cabang', 'level' => 'Staf', 'job' => 'AO Kredit'], $metadata[$user->employee_id]);
             $this->assertSame(1, $db->table('tb_jabatan')->count());
             $this->assertSame($office->id, $user->fresh()->office_id);
         } finally {

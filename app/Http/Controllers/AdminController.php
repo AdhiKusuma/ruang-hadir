@@ -865,7 +865,7 @@ class AdminController extends Controller
         $selectedBranch = $filters['branch_office_id'] !== '' ? Office::find($filters['branch_office_id']) : null;
 
         $filteredRows = $rows
-            ->filter(function (array $row) use ($filters, $search, $selectedOffice, $selectedBranch): bool {
+            ->filter(function (array $row) use ($filters, $search, $selectedOffice, $selectedBranch, $reportView): bool {
                 $user = $row['user'];
                 $matchesSearch = $search === ''
                     || str_contains(mb_strtolower((string) $user->name), $search)
@@ -874,7 +874,7 @@ class AdminController extends Controller
                 $matchesOffice = $filters['office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedOffice);
                 $matchesBranch = $filters['branch_office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedBranch);
                 $matchesType = $filters['office_type'] === '' || $this->attendanceOfficeTypeMatches($row, $filters['office_type']);
-                $matchesStatus = $filters['status'] === '' || $this->attendanceStatusMatches($row, $filters['status']);
+                $matchesStatus = $reportView === 'talenta' || $filters['status'] === '' || $this->attendanceStatusMatches($row, $filters['status']);
 
                 return $matchesSearch && $matchesOffice && $matchesBranch && $matchesType && $matchesStatus;
             })
@@ -944,7 +944,7 @@ class AdminController extends Controller
             $this->reports->attendanceReportRows($filters['from'], $filters['to']),
             $request->user(),
         )
-            ->filter(function (array $row) use ($filters, $selectedOffice, $selectedBranch): bool {
+            ->filter(function (array $row) use ($filters, $selectedOffice, $selectedBranch, $isTalenta): bool {
                 $search = mb_strtolower($filters['search']);
                 $user = $row['user'];
 
@@ -955,7 +955,7 @@ class AdminController extends Controller
                     && ($filters['office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedOffice))
                     && ($filters['branch_office_id'] === '' || $this->attendanceOfficeMatches($row, $selectedBranch))
                     && ($filters['office_type'] === '' || $this->attendanceOfficeTypeMatches($row, $filters['office_type']))
-                    && ($filters['status'] === '' || $this->attendanceStatusMatches($row, $filters['status']));
+                    && ($isTalenta || $filters['status'] === '' || $this->attendanceStatusMatches($row, $filters['status']));
             });
 
         // Default exports focus on working/attendance rows. A deliberate

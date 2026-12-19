@@ -29,22 +29,32 @@ class TalentaEmployeeMetadata
                     continue;
                 }
                 $latestPositions = $positions->where('tmt_jabatan', $position->tmt_jabatan)
-                    ->unique(fn ($row) => json_encode([$row->unit_kerja, $row->jabatan, $row->kode_jabatan]));
+                    ->unique(fn ($row) => json_encode([$this->officeCode((string) $row->unit_kerja), $this->normalize($row->jabatan), $this->jobCode($row->kode_jabatan)]));
                 if ($latestPositions->count() !== 1) {
                     continue;
                 }
                 $office = $offices->get($user->office_id);
-                if ($office?->office_code && trim((string) $position->unit_kerja) !== $office->office_code) {
+                if (! $office || ! $office->office_code
+                    || $this->officeCode((string) $position->unit_kerja) !== $this->officeCode($office->office_code)) {
                     continue;
                 }
+                $result[$user->employee_id] = array_filter(['job' => trim((string) $position->jabatan)], fn ($value) => $value !== '');
                 $type = mb_strtolower((string) $office?->office_type);
                 $scope = in_array($type, ['kantor cabang', 'kantor kas']) ? 'KC' : ($type === 'kantor wilayah' ? 'KANWIL' : 'KP');
-                $matches = $masters->filter(fn ($m) => mb_strtolower(trim((string) $m->nama_jabatan)) === mb_strtolower(trim((string) $position->jabatan)) && strtoupper(trim((string) $m->lingkup)) === $scope);
-                if ($matches->count() !== 1) {
-                    continue;
+                $matches = $masters->filter(fn ($m) => $this->normalize($m->nama_jabatan) === $this->normalize($position->jabatan) && strtoupper(trim((string) $m->lingkup)) === $scope);
+                if ($matches->count() > 1) {
+                    // Use a job code only within candidates matching both name and scope.
+                    // Old SIMPEG codes can refer to a different role after master revisions.
+                    $byCode = $matches->filter(fn ($m) => $this->jobCode($m->kode_jabatan) === $this->jobCode($position->kode_jabatan));
+                    if ($byCode->count() === 1) $matches = $byCode;
                 }
-                $master = $matches->first();
-                $result[$user->employee_id] = array_filter(['unit' => $master->nama_unit_kerja, 'level' => $master->level, 'job' => $position->jabatan], fn ($v) => trim((string) $v) !== '');
+                // Duplicate masters may still agree on unit or level. Resolve each
+                // field independently, leaving conflicting values unavailable.
+                foreach (['unit' => 'nama_unit_kerja', 'level' => 'level'] as $field => $column) {
+                    $values = $matches->pluck($column)->map(fn ($value) => trim((string) $value))
+                        ->filter(fn ($value) => $value !== '')->unique(fn ($value) => $this->normalize($value));
+                    if ($values->count() === 1) $result[$user->employee_id][$field] = $values->first();
+                }
             }
 
             return $result;
@@ -53,5 +63,24 @@ class TalentaEmployeeMetadata
 
             return [];
         }
+    }
+
+    private function normalize(?string $value): string
+    {
+        return mb_strtolower(preg_replace('/\s+/u', ' ', trim((string) $value)));
+    }
+
+    private function officeCode(string $code): string
+    {
+        $code = trim($code);
+
+        return preg_match('/^\d{3}$/', $code) ? $code.'000' : $code;
+    }
+
+    private function jobCode(string|int|null $code): string
+    {
+        $code = trim((string) $code);
+
+        return ctype_digit($code) ? (string) (int) $code : $code;
     }
 }
