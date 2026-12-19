@@ -209,7 +209,7 @@ Jangan jalankan `migrate:fresh` pada database produksi karena menghapus tabel ap
 
 Menu **Laporan kehadiran → Rekap Breakdown** menyediakan matriks satu baris per
 pegawai, sesuai susunan template Rekap Breakdown: No, NIP, Pegawai, Unit kerja,
-Kantor, Jabatan, Level, Status pegawai, kode per tanggal, dan 10 total hari.
+Kantor, Jabatan, Level, Status pegawai, kode per tanggal, dan 11 total hari.
 Periode awal memakai siklus tanggal 21 sampai 20 yang mencakup tanggal berjalan;
 filter tanggal tetap bisa diubah, maksimal 31 hari sesuai batas laporan yang ada.
 Tombol **Ekspor Rekap Breakdown** mengunduh sheet `Rekap Breakdown` dengan header
@@ -237,7 +237,7 @@ tersimpan di Ruang Hadir, dengan level `—`. Tidak ada data contoh pegawai dari
 berkas template yang diimpor, dan tidak diperlukan migration database.
 
 Total Dinas luar kota menghitung kode DLK tersendiri dan tidak digabung ke Izin.
-Kode EI, EO, dan LI tidak digunakan dalam Rekap Breakdown. Libur rutin dan tanggal libur terdaftar masuk Hari libur;
+Kode EI dan EO tidak digunakan dalam Rekap Breakdown. Libur rutin dan tanggal libur terdaftar masuk Hari libur;
 kolom Hadir di luar hari kerja dan Hari tanpa jadwal tidak ditampilkan.
 
 Absent (A) tidak menambah total No Clock In. H/NCI hanya untuk clock out tanpa
@@ -282,3 +282,6 @@ Pada tabel dan ekspor Rekap Breakdown, hari Minggu dan hari libur hanya menampil
 H/NCO untuk Satpam. Pegawai lainnya mendapat
 sel kosong dan total Hari libur, tanpa menambah Kehadiran atau NCI/NCO pada tanggal
 tersebut. Aturan tampilan ini tidak menghapus catatan transaksi absensi asli.
+
+Kolom Terlambat dan kode LI menghitung clock in melewati jadwal kerja pada hari
+kerja untuk pegawai selain Satpam. Penilaian tidak membutuhkan pengajuan terlambat.

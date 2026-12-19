@@ -9,9 +9,9 @@ use Illuminate\Support\Collection;
 
 class TalentaAttendanceReport
 {
-    public const TOTALS = ['Hari kerja', 'Kehadiran', 'Hari libur', 'Absent', 'Sakit', 'Cuti', 'Izin', 'Dinas luar kota', 'No Clock In', 'No Clock Out'];
+    public const TOTALS = ['Hari kerja', 'Kehadiran', 'Hari libur', 'Absent', 'Sakit', 'Cuti', 'Izin', 'Dinas luar kota', 'Terlambat', 'No Clock In', 'No Clock Out'];
 
-    public const LEGEND = 'H = Hadir | A = Absence | NCI = No Check In | NCO = No Clock Out | DLK = Dinas Luar Kota | SDS = Sakit Dengan Surat Dokter | IZN = Izin | IPC = Izin Pulang Cepat | IPCAB = Izin Pulang Cepat After Break | IDT = Izin Datang Terlambat | IDTBB = Izin Datang Terlambat Before Break | CT = Cuti tahunan | CM = Cuti Menikah | CKM = Cuti Keluarga Meninggal | CL = Cuti Melahirkan | CIM = Cuti Istri Melahirkan atau Keguguran';
+    public const LEGEND = 'H = Hadir | A = Absence | LI = Terlambat | NCI = No Check In | NCO = No Clock Out | DLK = Dinas Luar Kota | SDS = Sakit Dengan Surat Dokter | IZN = Izin | IPC = Izin Pulang Cepat | IPCAB = Izin Pulang Cepat After Break | IDT = Izin Datang Terlambat | IDTBB = Izin Datang Terlambat Before Break | CT = Cuti tahunan | CM = Cuti Menikah | CKM = Cuti Keluarga Meninggal | CL = Cuti Melahirkan | CIM = Cuti Istri Melahirkan atau Keguguran';
 
     public function build(Collection $rows, array $filters): array
     {
@@ -92,11 +92,15 @@ class TalentaAttendanceReport
                     $totals[1]++;
                     if (! $realIn) {
                         $codes[] = 'NCI';
-                        $totals[8]++;
+                        $totals[9]++;
                     }
                     if (! $realOut && $due) {
                         $codes[] = 'NCO';
-                        $totals[9]++;
+                        $totals[10]++;
+                    }
+                    if ($working && $realIn?->logged_at && $row['arrival'] === 'late') {
+                        $codes[] = 'LI';
+                        $totals[8]++;
                     }
                 } elseif ($scheduledDay && $due) {
                     $codes = ['A'];
