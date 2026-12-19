@@ -321,3 +321,9 @@ disetujui yang terkait disalin ke cadangan privat
 catatan admin diberi penjelasan pembatalan absensi, dan rekap tanggal terkait
 dihitung ulang dalam transaksi yang sama. Jika cadangan atau perhitungan gagal,
 perubahan database dibatalkan. Tidak ada penghapusan otomatis saat deploy.
+
+Fallback unit terkonfirmasi di `config/simpeg.php`: 111-013 memakai Divisi
+Pemasaran hanya ketika jabatan aktif Staf Analis Kredit dan Appraisal di kantor
+000000 tidak mempunyai master sesuai lingkup. Level terkonfirmasi untuk jabatan
+tersebut adalah Staf. Fallback tidak berlaku setelah kantor/jabatan berubah, dan master SIMPEG yang sudah sesuai
+selalu diutamakan. Database SIMPEG tidak diubah oleh pemetaan laporan ini.

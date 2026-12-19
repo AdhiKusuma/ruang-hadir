@@ -114,6 +114,25 @@ class TalentaEmployeeMetadataTest extends TestCase
         }
     }
 
+    public function test_confirmed_unit_fallback_is_scoped_and_yields_to_a_matching_master(): void
+    {
+        $employee = $this->employee(['kode_jabatan' => '92']);
+        DB::connection('simpeg')->table('tb_jabatan')->where('id_peg', $employee->employee_id)->update(['id_peg' => '111-013']);
+        $employee->update(['employee_id' => '111-013']);
+        $this->master(['kode_jabatan' => '92', 'lingkup' => 'KC', 'nama_unit_kerja' => 'Kantor Cabang']);
+        $this->assertSame('Divisi Pemasaran', $this->metadata($employee)['unit']);
+        $this->assertSame('Staf', $this->metadata($employee)['level']);
+        $other = $this->employee(['kode_jabatan' => '92']);
+        $this->assertArrayNotHasKey('unit', $this->metadata($other));
+        $this->assertArrayNotHasKey('level', $this->metadata($other));
+        $this->master(['nama_unit_kerja' => 'Divisi Pemasaran Terbaru']);
+        $this->assertSame('Divisi Pemasaran Terbaru', $this->metadata($employee)['unit']);
+        $this->assertSame('Staf', $this->metadata($employee)['level']);
+        DB::connection('simpeg')->table('tb_jabatan')->where('id_peg', '111-013')->update(['jabatan' => 'Jabatan Baru']);
+        $this->assertArrayNotHasKey('unit', $this->metadata($employee));
+        $this->assertArrayNotHasKey('level', $this->metadata($employee));
+    }
+
     public function test_future_position_does_not_replace_the_effective_position(): void
     {
         $employee = $this->employee();

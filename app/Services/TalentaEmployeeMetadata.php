@@ -55,6 +55,17 @@ class TalentaEmployeeMetadata
                         ->filter(fn ($value) => $value !== '')->unique(fn ($value) => $this->normalize($value));
                     if ($values->count() === 1) $result[$user->employee_id][$field] = $values->first();
                 }
+                $fallback = config('simpeg.report_unit_fallbacks.'.$user->employee_id);
+                if ($matches->isEmpty()
+                    && is_array($fallback)
+                    && $this->officeCode((string) ($fallback['office_code'] ?? '')) === $this->officeCode($office->office_code)
+                    && $this->normalize($fallback['job'] ?? '') === $this->normalize($position->jabatan)) {
+                    foreach (['unit', 'level'] as $field) {
+                        if (! isset($result[$user->employee_id][$field]) && trim((string) ($fallback[$field] ?? '')) !== '') {
+                            $result[$user->employee_id][$field] = trim($fallback[$field]);
+                        }
+                    }
+                }
             }
 
             return $result;
