@@ -120,7 +120,62 @@ class RepairHolidayCorrectionsTest extends TestCase
         [$employee] = $this->oldRange();
         WorkSchedule::updateOrCreate(['weekday' => 7], ['active' => true, 'clock_in' => '08:00', 'clock_out' => '13:00']);
         $this->artisan(self::COMMAND, $this->commandOptions($employee, true))->assertExitCode(0);
+        $this->artisan(self::COMMAND, array_merge($this->commandOptions($employee, true), ['--include-skipped' => true]))->assertExitCode(0);
         $this->assertDatabaseCount('attendances', 2);
+    }
+
+    public function test_include_skipped_repairs_old_corrections_and_backs_up_the_selection_reason(): void
+    {
+        foreach (['gps', 'updated', 'single', 'note'] as $case) {
+            [$employee, $request, $records] = $this->oldRange();
+            if ($case === 'gps') $records[0]->update(['latitude' => -7.0, 'office_id' => $employee->office_id]);
+            if ($case === 'updated') $records[0]->forceFill(['created_at' => now()->subDay()])->save();
+            if ($case === 'single') AttendanceRequest::where('employee_id', $employee->employee_id)->where('attendance_date', '2026-12-12')->delete();
+            if ($case === 'note') $records[0]->update(['note' => 'Keterangan lama']);
+            $options = array_merge($this->commandOptions($employee), ['--include-skipped' => true]);
+            $this->artisan(self::COMMAND, $options)->assertExitCode(0);
+            $this->assertSame(2, Attendance::where('employee_id', $employee->employee_id)->count());
+            $this->artisan(self::COMMAND, array_merge($options, ['--apply' => true]))->assertExitCode(0);
+            $this->assertSame(0, Attendance::where('employee_id', $employee->employee_id)->count());
+            $this->assertSame('APPROVED', $request->fresh()->status);
+            $this->assertDatabaseHas('attendance_daily_facts', ['employee_id' => $employee->employee_id,
+                'attendance_date' => '2026-12-13', 'work_status' => 'OFF']);
+        }
+        $files = Storage::disk('local')->allFiles('backups');
+        $this->assertCount(4, $files);
+        foreach ($files as $file) {
+            $backup = json_decode(Storage::disk('local')->get($file), true);
+            $this->assertTrue($backup['include_skipped']);
+            $this->assertNotEmpty($backup['days'][0]['expanded_selection_reason']);
+            $this->assertCount(2, $backup['days'][0]['attendances']);
+        }
+    }
+
+    public function test_include_skipped_preserves_real_attendance_on_mixed_source_dates(): void
+    {
+        [$employee, $request, $records] = $this->oldRange();
+        $records[0]->update(['source' => 'browser-geolocation', 'latitude' => -7.0]);
+        $before = $records[0]->fresh()->getAttributes();
+        $this->artisan(self::COMMAND, array_merge($this->commandOptions($employee, true), ['--include-skipped' => true]))->assertExitCode(0);
+        $this->assertSame($before, $records[0]->fresh()->getAttributes());
+        $this->assertDatabaseMissing('attendances', ['id' => $records[1]->id]);
+        $this->assertDatabaseHas('attendance_daily_facts', ['employee_id' => $employee->employee_id,
+            'attendance_date' => '2026-12-13', 'work_status' => 'PRESENT', 'check_out_at' => null]);
+        $file = Storage::disk('local')->allFiles('backups')[0];
+        $backup = json_decode(Storage::disk('local')->get($file), true);
+        $this->assertCount(1, $backup['days'][0]['attendances']);
+        $this->assertCount(1, $backup['days'][0]['preserved_attendances']);
+        $this->assertSame($records[0]->id, $backup['days'][0]['preserved_attendances'][0]['id']);
+    }
+
+    public function test_include_skipped_does_not_delete_a_day_with_only_real_attendance(): void
+    {
+        [$employee, $request, $records] = $this->oldRange();
+        foreach ($records as $record) $record->update(['source' => 'browser-geolocation']);
+        $this->artisan(self::COMMAND, array_merge($this->commandOptions($employee, true), ['--include-skipped' => true]))->assertExitCode(0);
+        $this->assertDatabaseCount('attendances', 2);
+        $this->assertSame('Catatan admin asli', $request->fresh()->admin_note);
+        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
     public function test_failed_backup_prevents_deletion(): void

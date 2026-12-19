@@ -256,7 +256,17 @@ ini. Mode pratinjau tidak mengubah data. Proses hanya menangani catatan otomatis
 `attendance-error-approved` pada hari tanpa jadwal kerja, dengan pengajuan rentang
 yang disetujui dan alasan yang cocok. Hari kerja, koreksi satu tanggal, catatan
 dengan jejak lokasi/wajah, catatan yang pernah diperbarui, dan asal yang tidak
-pasti dilewati untuk diperiksa manual.
+pasti dilewati untuk diperiksa manual. Pesan pratinjau menyebutkan penyebabnya.
+
+Untuk menyertakan koreksi hari libur yang sebelumnya dilewati, gunakan
+`--include-skipped`, lalu tambahkan `--apply` setelah melihat kandidat. Mode ini
+dapat membatalkan koreksi satu tanggal, koreksi yang pernah diperbarui, atau
+koreksi bermetadata lokasi/wajah lama. Mode ini tetap hanya menghapus baris dengan
+sumber tepat `attendance-error-approved` dan aksi clock in/out pada tanggal libur
+yang mempunyai pengajuan koreksi disetujui. Catatan dengan sumber lain dan tanggal
+yang masih memiliki jadwal kerja dipertahankan. Cadangan menyimpan alasan
+perluasan pemilihan dan catatan sumber lain yang dipertahankan; riwayat pengajuan
+tetap ada dengan catatan pembatalan absensi koreksi.
 
 Sebelum penghapusan, data absensi, pengajuan, dan fakta rekap terkait dicadangkan
 ke disk lokal privat `storage/app/private/backups/holiday-corrections-*.json`.

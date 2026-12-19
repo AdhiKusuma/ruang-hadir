@@ -21,6 +21,7 @@ class RepairHolidayCorrections extends Command
         {--from= : Tanggal awal YYYY-MM-DD (wajib)}
         {--to= : Tanggal akhir YYYY-MM-DD (wajib)}
         {--employee=* : Batasi ID pegawai; dapat diulang}
+        {--include-skipped : Sertakan koreksi hari libur yang sebelumnya dilewati, termasuk koreksi satu tanggal/bermetadata lama}
         {--apply : Simpan perbaikan setelah membuat cadangan}';
 
     protected $description = 'Pratinjau/perbaiki absensi otomatis pada hari libur dari koreksi rentang yang sudah disetujui';
@@ -38,7 +39,11 @@ class RepairHolidayCorrections extends Command
             }
             $employees = array_values(array_unique(array_filter($this->option('employee'))));
             $apply = (bool) $this->option('apply');
-            $result = DB::transaction(function () use ($from, $to, $employees, $apply, $attendance, $facts): array {
+            $includeSkipped = (bool) $this->option('include-skipped');
+            if ($includeSkipped) {
+                $this->warn('Mode perluasan: koreksi disetujui pada hari libur disertakan meskipun bukan rentang atau memiliki metadata lama. Sumber selain attendance-error-approved tetap dipertahankan.');
+            }
+            $result = DB::transaction(function () use ($from, $to, $employees, $apply, $includeSkipped, $attendance, $facts): array {
                 $requests = AttendanceRequest::query()->where('request_type', 'ATTENDANCE_ERROR')
                     ->where('status', 'APPROVED')
                     ->whereBetween('attendance_date', [$from->toDateString(), $to->toDateString()])
@@ -57,17 +62,26 @@ class RepairHolidayCorrections extends Command
                     if ($records->isEmpty()) {
                         continue;
                     }
-                    if (! $this->canRepair($dayRequests, $records)) {
-                        $this->warn($first->employee_id.' | '.$first->attendance_date->toDateString().' dilewati: asal catatan tidak dapat dipastikan sebagai absensi otomatis rentang.');
+                    $exclusionReason = $this->repairExclusionReason($dayRequests, $records);
+                    $selected = $records;
+                    if ($exclusionReason !== null && $includeSkipped) {
+                        $selected = $records->filter(fn ($record) => $record->source === 'attendance-error-approved'
+                            && in_array($record->action, ['CHECK_IN', 'CHECK_OUT'], true))->values();
+                    }
+                    if (($exclusionReason !== null && ! $includeSkipped) || $selected->isEmpty()) {
+                        $this->warn($first->employee_id.' | '.$first->attendance_date->toDateString().' dilewati: '.($exclusionReason ?? 'tidak ada catatan koreksi yang sesuai').'.');
                         $skipped++;
                         continue;
                     }
                     $candidates[] = ['employee_id' => $first->employee_id,
                         'date' => $first->attendance_date->toDateString(),
-                        'requests' => $dayRequests, 'attendances' => $records,
+                        'requests' => $dayRequests, 'attendances' => $selected,
+                        'preserved_attendances' => $records->whereNotIn('id', $selected->modelKeys())->values(),
+                        'expanded_selection_reason' => $includeSkipped ? $exclusionReason : null,
                         'facts' => AttendanceDailyFact::where('employee_id', $first->employee_id)
                             ->where('attendance_date', $first->attendance_date->toDateString())->get()];
-                    $this->line($first->employee_id.' | '.$first->attendance_date->toDateString().' | '.$records->count().' catatan koreksi');
+                    $this->line($first->employee_id.' | '.$first->attendance_date->toDateString().' | '.$selected->count().' catatan koreksi'
+                        .($includeSkipped && $exclusionReason !== null ? ' | disertakan: '.$exclusionReason : ''));
                 }
                 if (! $apply || $candidates === []) {
                     return ['days' => count($candidates), 'deleted' => 0, 'skipped' => $skipped, 'backup' => null];
@@ -76,6 +90,7 @@ class RepairHolidayCorrections extends Command
                 $backup = 'backups/holiday-corrections-'.now()->format('Ymd-His').'-'.str()->uuid().'.json';
                 $payload = json_encode(['created_at' => now()->toIso8601String(),
                     'from' => $from->toDateString(), 'to' => $to->toDateString(), 'employees' => $employees,
+                    'include_skipped' => $includeSkipped,
                     'days' => $candidates], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
                 if (! Storage::disk('local')->put($backup, $payload)) {
                     throw new RuntimeException('Cadangan gagal disimpan. Tidak ada data yang diperbaiki.');
@@ -85,7 +100,7 @@ class RepairHolidayCorrections extends Command
                 foreach ($candidates as $candidate) {
                     $deleted += Attendance::whereIn('id', $candidate['attendances']->modelKeys())->delete();
                     foreach ($candidate['requests'] as $request) {
-                        $note = '[Perbaikan hari libur '.now()->format('d/m/Y H:i').'] Absensi otomatis dari rentang dibatalkan; riwayat persetujuan dipertahankan.';
+                        $note = '[Perbaikan hari libur '.now()->format('d/m/Y H:i').'] Catatan absensi koreksi pada hari libur dibatalkan; riwayat persetujuan dipertahankan.';
                         $request->update(['admin_note' => trim(($request->admin_note ?? '')."\n".$note)]);
                     }
                     // Any failure rolls back every deletion and request annotation.
@@ -120,30 +135,34 @@ class RepairHolidayCorrections extends Command
         throw new RuntimeException('--'.$key.' wajib diisi dengan tanggal YYYY-MM-DD yang valid.');
     }
 
-    private function canRepair(Collection $requests, Collection $records): bool
+    private function repairExclusionReason(Collection $requests, Collection $records): ?string
     {
         if ($requests->contains(fn ($request) => ! $request->isCorrectionRangeMember())) {
-            return false;
+            return 'pengajuan tidak teridentifikasi sebagai rentang tanggal';
         }
         foreach ($records as $record) {
-            if ($record->source !== 'attendance-error-approved'
-                || ! in_array($record->action, ['CHECK_IN', 'CHECK_OUT'], true)
-                || ! $record->created_at || ! $record->updated_at
+            if ($record->source !== 'attendance-error-approved') {
+                return 'ada catatan dari sumber selain koreksi disetujui';
+            }
+            if (! in_array($record->action, ['CHECK_IN', 'CHECK_OUT'], true)) {
+                return 'jenis catatan bukan clock in/out';
+            }
+            if (! $record->created_at || ! $record->updated_at
                 || ! $record->created_at->equalTo($record->updated_at)) {
-                return false;
+                return 'waktu pembuatan/perubahan berbeda atau tidak tersedia';
             }
             // Corrections can retain GPS/photo metadata from a real attendance.
             foreach (['office_id', 'latitude', 'longitude', 'accuracy_m', 'distance_m', 'geofence_status', 'user_agent', 'face_score', 'face_verified_at', 'face_model_version'] as $field) {
                 if ($record->{$field} !== null) {
-                    return false;
+                    return 'catatan menyimpan metadata '.$field;
                 }
             }
             $prefix = 'Koreksi '.($record->action === 'CHECK_IN' ? 'clock in' : 'clock out').' disetujui admin: ';
             if (! $requests->contains(fn ($request) => $record->note === $prefix.$request->reason)) {
-                return false;
+                return 'keterangan catatan tidak sama dengan alasan pengajuan';
             }
         }
 
-        return true;
+        return null;
     }
 }
